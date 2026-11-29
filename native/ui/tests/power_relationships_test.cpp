@@ -367,6 +367,89 @@ void read_only_table_tests() {
        "A translated inspection-only V40 class stays read-only even with matching INFO");
 }
 
+std::vector<uint8_t> gm204_policy_fixture(uint16_t device=0x13c0) {
+ constexpr size_t table=0x5d00, header=0x1f, stride=0x2e, count=15;
+ auto rom=fixture(false,device);
+ dword(rom,0x22c,table);
+ std::fill_n(rom.begin()+table,header+stride*count,uint8_t{0});
+ rom[table]=0x30;rom[table+1]=header;rom[table+2]=stride;rom[table+3]=count;
+ const auto unknown=table+header;
+ rom[unknown]=2;rom[unknown+1]=5;
+ dword(rom,unknown+2,25000);dword(rom,unknown+6,250000);dword(rom,unknown+10,250000);
+ const auto board=table+header+stride*5;
+ rom[board]=0x21; // Class 1 with an unrelated high flag; unit bit 4 is clear.
+ rom[board+1]=3;
+ dword(rom,board+2,120000);dword(rom,board+6,263200);dword(rom,board+10,330000);
+ return rom;
+}
+
+void gm204_policy_inspection_tests() {
+ constexpr size_t table=0x5d00, header=0x1f, stride=0x2e, count=15;
+ auto rom=gm204_policy_fixture();
+ const auto original=rom;
+ const auto inspected=inspect_power_weight_image(rom,0x13c0);
+ check(inspected.ok && inspected.table_offset==table && inspected.table_version==0x30 &&
+       inspected.header_size==header && inspected.stride==stride && inspected.count==count &&
+       inspected.table_size==header+stride*count && rom==original,
+       "Synthetic GM204 table is inspected at its exact V30 shape without changing the image");
+ check(inspected.ok && !inspected.relationships_available && inspected.relationships.empty(),
+       "GM204 policy inspection does not invent firmware relationship weights");
+ if (!inspected.ok || inspected.policies.size()!=count) return;
+ const auto& board=inspected.policies[5];
+ check(board.index==5 && board.bios_type==1 && board.metadata &&
+       board.metadata->policy==5 && board.metadata->type==0 && board.metadata->channel==3 &&
+       board.metadata->unit==0 && board.metadata->minimum==120000 &&
+       board.metadata->default_value==263200 && board.metadata->maximum==330000 &&
+       !board.qualified,
+       "GM204 class-1 board row exposes its mW bounds for read-only inspection");
+ check(inspected.policies[0].bios_type==2 && !inspected.policies[0].metadata &&
+       !inspected.policies[0].qualified,
+       "An unknown GM204 class is retained without an invented translation");
+
+ const PowerRelationshipIdentity identity{"0000:29:00.0",4,0x13c0,0};
+ const PowerRelationshipLayout layout{0x20802618,5520,0x3c,0x84};
+ std::vector<uint8_t> info(layout.info_size);
+ dword(info,4,1u<<5);dword(info,0x10bc,1);
+ const auto target=layout.policy_base+5*layout.policy_stride;
+ info[target]=0x30;info[target+5]=3;
+ dword(info,target+8,120000);dword(info,target+12,263200);dword(info,target+16,330000);
+ info[0x10c1]=5;word(info,0x10c4,4096);
+ check(decode_power_relationships(layout,info).available,
+       "The fabricated matching RM26 packet is independently decodable");
+ const auto plan=plan_power_relationship_weights(rom,identity,layout,info,{{0,1.25,4096}});
+ check(!plan.ok && plan.patches.empty(),
+       "Matching synthetic INFO cannot turn GM204 policy inspection into a weight write");
+
+ auto changed=rom;
+ changed[table+5*stride+header]=0x31;
+ const auto current=inspect_power_weight_image(changed,0x13c0);
+ check(current.ok && current.policies[5].metadata && current.policies[5].metadata->unit==1 &&
+       !current.policies[5].qualified,
+       "Only V30 row bit 4 changes the inspected unit from mW to mA");
+ for (const auto [field,value] : {std::pair<size_t,uint8_t>{0,0x40},{1,0x20},{2,0x2f}}) {
+  changed=rom;changed[table+field]=value;
+  check(!inspect_power_weight_image(changed,0x13c0).ok,
+        "GM204 inspection requires the exact version, header and stride");
+ }
+ changed=rom;changed[table+3]=0;
+ check(!inspect_power_weight_image(changed,0x13c0).ok,
+       "An empty GM204 policy table is rejected");
+
+ check(!inspect_power_weight_image(rom,0x13c1).ok &&
+       inspect_power_weight_image(gm204_policy_fixture(0x4318),0x4318).ok,
+       "GM204 inspection pairs the supplied PCI ID without a board allowlist");
+ changed=rom;dword(changed,0x22c,0x5f00);
+ std::copy_n(rom.begin()+table,4,changed.begin()+0x5f00);
+ check(!inspect_power_weight_image(changed,0x13c0).ok,
+       "A GM204 table whose declared rows cross the legacy image is rejected");
+ changed=rom;changed.resize(0x7000);
+ image(changed,0x6000,0x1000,0xe0,0x13c0);
+ std::copy_n(rom.begin()+table,header+stride*count,changed.begin()+0x6200);
+ dword(changed,0x22c,0x6200);
+ check(!inspect_power_weight_image(changed,0x13c0).ok,
+       "A GM204-shaped table in an adjacent nonlegacy image has the wrong owner");
+}
+
 void modern_pairing_tests() {
  const auto c=power_case();
  for (const auto& layout : {PowerRelationshipLayout{0x2080a618,20000,0xcc,0xfc},
@@ -521,4 +604,4 @@ void power_tests(){PowerRelationshipLayout layout;
  c.identity.architecture=10;c.identity.device_id=0x1234;c.identity.subsystem_id=0x76543210;c.identity.slot="0000:7b:01.1";for(const auto at:{0x86u,0x1086u,0x2706u,0x3086u})word(c.image,at,0x1234);dword(c.image,0x220c,0x1234);check(plan_power_relationship_weights(c.image,c.identity,layout,c.info,{{0,1,{}}}).ok,"Alternate current architecture/identity not selected by board or driver lists");
 }
 }
-int main(){power_tests();short_v30_tests();legacy_info_tests();rm26_tests();read_only_table_tests();modern_pairing_tests();individual_policy_readbacks();older_relationship_rows();extended_relationship_info();std::printf("Power relationships: %d checks, %d failures\n",checks,failures);return failures?1:0;}
+int main(){power_tests();short_v30_tests();legacy_info_tests();rm26_tests();read_only_table_tests();gm204_policy_inspection_tests();modern_pairing_tests();individual_policy_readbacks();older_relationship_rows();extended_relationship_info();std::printf("Power relationships: %d checks, %d failures\n",checks,failures);return failures?1:0;}

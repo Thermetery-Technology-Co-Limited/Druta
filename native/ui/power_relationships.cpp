@@ -62,6 +62,8 @@ struct PolicyClass {
 };
 using Classes = std::initializer_list<PolicyClass>;
 constexpr Classes v30_policy_only = {{1,0}};
+// GM204's short V30 rows expose class-1 bounds, but no qualified weight/write path.
+constexpr Classes v30_gm204_inspection = {{1,0,false}};
 constexpr Classes v30_short = {{1,0},{4,3},{5,4},{8,9},{10,11}};
 constexpr Classes v30_ampere = {{1,0},{4,3},{5,4},{16,15},{17,16}};
 constexpr Classes v30_pascal = {{1,0},{4,3},{10,11}};
@@ -105,10 +107,12 @@ struct PowerTableFormat {
  const PolicyFields& fields;
  Classes classes;
  const RelationFormat* relations;
+ bool legacy_image_only = false;
 
  bool uses_objects() const { return version == 0x40; }
 };
 constexpr PowerTableFormat power_tables[] = {
+ {0x30,0x1f,0x2e,v30_fields,v30_gm204_inspection,nullptr,true},
  {0x30,0x32,0x53,extended_v30_fields,v30_policy_only,nullptr},
  {0x30,0x34,0x5b,extended_v30_fields,v30_policy_only,nullptr},
  {0x30,0x2c,0x4b,extended_v30_fields,v30_policy_only,nullptr},
@@ -192,6 +196,9 @@ public:
   require(format && count, "Unrecognized power table geometry");
   const uint32_t size = header + stride * count;
   own(at,size,0x13);
+  if (format->legacy_image_only)
+   require(at < image_regions.front().size && size <= image_regions.front().size - at,
+           "GM204 power table must belong to the legacy image");
   out.table_offset=at; out.table_version=version; out.header_size=header;
   out.stride=stride; out.count=count; out.table_size=size;
   for (uint32_t i=0; i<count; ++i)

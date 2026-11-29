@@ -1189,6 +1189,11 @@ struct App {
                 command.enabled=view.controls_unlocked;
                 command.pascal_clock_edits=std::make_shared<const std::vector<PascalClockEdit>>(std::move(intent.clock_edits));break;}
             case PowerWeightsIntent::Operation::read:command.operation=Command::Operation::power_weights_read;break;
+            case PowerWeightsIntent::Operation::maxwell_read:command.operation=Command::Operation::maxwell_power_read;break;
+            case PowerWeightsIntent::Operation::maxwell_preview:
+                if(!intent.maxwell_edit)throw std::runtime_error("Read and select a Maxwell power-table maximum first");
+                command.operation=Command::Operation::maxwell_power_preview;
+                command.maxwell_power_edit=std::make_shared<const MaxwellPowerEdit>(*intent.maxwell_edit);break;
             case PowerWeightsIntent::Operation::preview:command.operation=Command::Operation::power_weights_preview;command.power_weight_requests=std::make_shared<const std::vector<PowerWeightRequest>>(std::move(intent.requests));break;
             case PowerWeightsIntent::Operation::inspect:
                 if(!current->data.connected&&selected_receipt){const auto found=discover_weight_receipt({},selected_receipt->identity.slot,selected_receipt->uuid);auto data=std::make_shared<PowerWeightsData>();

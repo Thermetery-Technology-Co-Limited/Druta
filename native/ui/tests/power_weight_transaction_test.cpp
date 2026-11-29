@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_weight_transaction.h"
+#include "maxwell_power_receipt_fixture.h"
 #define main unused_weight_transaction_service_fixture_main
 #include "power_weights_service_test.cpp"
 #undef main
@@ -22,6 +23,180 @@ struct TransactionFake {
   a.fresh_verify=[this](const PowerWeightReceipt& r,bool original){++verifies;if(!verify_status.ok||verify_status.reboot_required||verify_status.timed_out||verify_status.cleanup_pending||verify_status.uncertain)return verify_status;const auto derived=derive_weight_receipt(r);const auto checked=verify_power_relationship_weights(derived.plan,weights.current.identity,weights.current.layout,weights.current.info,&weights.current.image,original);return PowerWeightBoundaryResult{checked.ok,false,false,false,false,checked.message};};return a;
  }
 };
+struct MaxwellTransactionFake {
+ PowerWeightCapture current=test::maxwell_power_receipt_capture();
+ std::optional<PowerWeightReceipt> durable;
+ bool active=false,offline=false,tamper_during_write=false,tamper_after_refresh=false;
+ unsigned persists=0,writes=0,restarts=0,verifies=0;
+ int fail_persist=0,fail_write=0;
+ PowerWeightReceipt receipt(uint32_t maximum=350000) {
+  return make_maxwell_power_receipt(current,{5,330000,maximum});
+ }
+ PowerWeightTransactionApi api() {
+  PowerWeightTransactionApi out;
+  out.capture=[this](dc_gpu*,bool registry) {
+   weight_check(registry,"Maxwell transaction captures the selected registry with the ROM");
+   if(offline)throw VoltageEquationEvidenceError("Selected GPU temporarily unavailable",VoltagePolicyAvailability::transient);
+   return current;
+  };
+  out.recovery_registry=[this](const PowerWeightReceipt&) {
+   return PowerWeightRegistryRecovery{*current.windows,*current.registry};
+  };
+  out.persist=[this](const PowerWeightReceipt& r,bool create) {
+   ++persists;
+   if(static_cast<int>(persists)==fail_persist)throw std::runtime_error("Maxwell journal unavailable");
+   if(create){weight_check(!active,"Maxwell create requires a free active slot");active=true;}
+   else weight_check(active&&durable&&durable->id==r.id,"Maxwell progress belongs to its active receipt");
+   durable=decode_weight_receipt(encode_weight_receipt(r));
+  };
+  out.clear_active=[this](const PowerWeightReceipt& r) {
+   weight_check(active&&durable&&durable->id==r.id&&durable->phase=="removed"&&!durable->uncertain,
+                "Maxwell pointer clears after durable original proof");
+   active=false;return true;
+  };
+  out.write=[this](const VoltageScaffoldWindowsTarget& target,const PowerWeightRegistrySnapshot& expected,
+                   const PowerWeightRegistrySnapshot& desired,
+                   const std::function<bool(const std::wstring&,std::string&)>& journal) {
+   PowerWeightRegistryWriteApi writer;
+   writer.read=[this](const std::wstring&){return *current.registry;};
+   writer.write=[this](const std::wstring&,const std::wstring& name,
+                       const std::optional<PowerWeightRegistryValue>& value,std::string& error) {
+    weight_check(active&&durable&&
+                 std::find(durable->issued_names.begin(),durable->issued_names.end(),name)!=durable->issued_names.end(),
+                 "Maxwell issued-name journal is durable before each registry effect");
+    ++writes;
+    auto& values=*current.registry;
+    auto found=std::find_if(values.begin(),values.end(),[&](const auto& row){return row.name==name;});
+    if(value){if(found==values.end())values.push_back(*value);else *found=*value;}
+    else if(found!=values.end())values.erase(found);
+    if(tamper_during_write)current.image[0x250]^=1;
+    if(static_cast<int>(writes)==fail_write){error="Accepted Maxwell registry effect reported failure";return false;}
+    return true;
+   };
+   return write_power_weight_registry(target,expected,desired,journal,writer);
+  };
+  out.restart=[this](const VoltageScaffoldWindowsTarget& target) {
+   weight_check(active&&durable&&durable->refresh_requested&&durable->uncertain&&
+                target.instance_id==durable->windows.instance_id,
+                "Selected Maxwell refresh follows a durable intent");
+   ++restarts;
+   const auto plan=derive_weight_receipt(*durable);
+   current.image=durable->restoring?durable->image:plan.maxwell_plan.expected_image;
+   if(tamper_after_refresh)current.image[0x250]^=1;
+   offline=false;
+   return PowerWeightBoundaryResult{true,false,false,false,false,"selected GPU refreshed"};
+  };
+  out.fresh_verify=[this](const PowerWeightReceipt& r,bool original) {
+   ++verifies;
+   const auto plan=derive_weight_receipt(r);
+   const bool image=current.image==(original?r.image:plan.maxwell_plan.expected_image);
+   const bool registry=power_weight_verify_registry(r,*current.registry,original);
+   return PowerWeightBoundaryResult{image&&registry,false,false,false,false,
+                                    image&&registry?"complete image and registry verified":"complete image or registry differs"};
+  };
+  return out;
+ }
+};
+
+void maxwell_transaction_tests() {
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto applied=transaction.run(PowerWeightOperation::apply,saved);
+  if(!applied.ok)std::fprintf(stderr,"Maxwell Apply: %s\n",applied.message.c_str());
+  weight_check(applied.ok&&applied.receipt->is_maxwell_power()&&applied.receipt->phase=="active"&&
+               fake.active&&fake.writes==1&&fake.restarts==1&&fake.verifies==1&&
+               fake.current.image==derive_weight_receipt(saved).maxwell_plan.expected_image,
+               "One Maxwell maximum activates after owned registry write, refresh and exact complete-image proof");
+  fake.current.image[0x250]^=1;
+  const auto writes=fake.writes,restarts=fake.restarts;
+  const auto tampered=transaction.run(PowerWeightOperation::verify,*applied.receipt);
+  weight_check(!tampered.ok&&tampered.recovery_required&&fake.writes==writes&&fake.restarts==restarts,
+               "Unrelated byte tamper fails read-only complete-image verification and retains recovery");
+  fake.current.image[0x250]^=1;
+  const auto verified=transaction.run(PowerWeightOperation::verify,*tampered.receipt);
+  weight_check(verified.ok&&verified.receipt->phase=="active"&&fake.writes==writes&&fake.restarts==restarts,
+               "Verify can resume from an intact active Maxwell image without another write");
+  fake.current.registry->push_back({L"vbios",4,{9}});
+  const auto removed=transaction.run(PowerWeightOperation::remove,*verified.receipt);
+  if(!removed.ok)std::fprintf(stderr,"Maxwell Remove: %s\n",removed.message.c_str());
+  weight_check(removed.ok&&!fake.active&&fake.writes==2&&fake.restarts==2&&fake.verifies==4&&
+               fake.current.image==saved.image&&fake.current.registry->size()==2&&
+               fake.current.registry->back().name==L"vbios",
+               "Maxwell removal restores the exact original image and only its owned registry name");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt(330000);
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto result=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(result.ok&&result.no_change&&fake.persists==0&&fake.writes==0&&fake.restarts==0&&
+               fake.verifies==0&&!fake.active,
+               "Same-value Maxwell maximum creates no receipt, registry effect, refresh or verification child");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();fake.current.image[0x250]^=1;
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto result=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(!result.ok&&fake.persists==0&&fake.writes==0&&fake.restarts==0,
+               "Stale Maxwell complete image refuses Apply before journal or registry mutation");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();const auto opened=fake.current.adapter;fake.current.adapter.uuid[4]='X';
+  PowerWeightTransaction transaction(fake.api(),nullptr,opened);
+  const auto result=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(!result.ok&&fake.persists==0&&fake.writes==0,
+               "Changed selected Maxwell UUID refuses Apply before any effect");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();fake.fail_persist=1;
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto result=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(!result.ok&&result.recovery_required&&fake.writes==0&&fake.restarts==0,
+               "Failed initial Maxwell journal prevents all effects");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();fake.fail_write=1;
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto pending=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(!pending.ok&&pending.may_have_changed&&pending.receipt->uncertain&&
+               fake.durable&&fake.durable->issued_names.size()==1&&fake.restarts==0,
+               "Accepted but failed Maxwell registry write leaves a durable owned-name recovery path");
+  fake.offline=true;fake.fail_write=0;
+  const auto removed=transaction.run(PowerWeightOperation::remove,*pending.receipt);
+  weight_check(removed.ok&&!fake.active&&fake.current.image==saved.image&&fake.restarts==1,
+               "Disconnected Maxwell removal uses bound registry recovery and exact original proof");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();fake.tamper_during_write=true;
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto pending=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(!pending.ok&&pending.recovery_required&&fake.writes==1&&fake.restarts==0,
+               "Changed complete image during registry staging prevents the Maxwell refresh");
+  fake.tamper_during_write=false;
+  const auto removed=transaction.run(PowerWeightOperation::remove,*pending.receipt);
+  weight_check(removed.ok&&!fake.active&&fake.current.image==saved.image,
+               "Interrupted Maxwell staging can restore its owned registry name and original image");
+ }
+ {
+  MaxwellTransactionFake fake;
+  const auto saved=fake.receipt();fake.tamper_after_refresh=true;
+  PowerWeightTransaction transaction(fake.api(),nullptr,fake.current.adapter);
+  const auto pending=transaction.run(PowerWeightOperation::apply,saved);
+  weight_check(!pending.ok&&pending.recovery_required&&pending.receipt->phase=="verifying"&&fake.active,
+               "Fresh proof refuses a tampered post-refresh Maxwell image while keeping the recovery pointer");
+  fake.tamper_after_refresh=false;
+  const auto removed=transaction.run(PowerWeightOperation::remove,*pending.receipt);
+  weight_check(removed.ok&&!fake.active&&fake.current.image==saved.image,
+               "Removal can restore the original image after failed complete-image activation proof");
+ }
+}
 void legacy_transaction_test(uint32_t architecture,uint8_t header,uint8_t stride,uint8_t relation_stride) {
  TransactionFake f(true);
  auto& capture=f.weights.current;
@@ -75,7 +250,7 @@ void transaction_tests(){for(bool alternate:{false,true}){TransactionFake f(alte
  {TransactionFake f;auto saved=f.receipt();PowerWeightTransaction transaction(f.api(),nullptr,f.weights.current.adapter);f.weights.current.adapter.uuid[4]='X';auto result=transaction.run(PowerWeightOperation::apply,saved);weight_check(!result.ok&&f.writes==0&&f.persists==0,"Changed live UUID cannot use removal-only fallback during Apply");}
 }
 }
-int main(){transaction_tests();
+int main(){transaction_tests();maxwell_transaction_tests();
  legacy_transaction_test(6,0x2c,0x42,14);
  legacy_transaction_test(7,0x2c,0x47,14);
  legacy_transaction_test(4,0x25,0x2e,10);

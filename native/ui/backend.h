@@ -26,6 +26,7 @@ struct PolicyAnnotationEffect;
 struct PerfViewModel;
 struct PowerArbitrationModel;
 struct PowerWeightsData;struct PowerWeightRequest;
+struct MaxwellPowerEdit;
 struct PascalClockTable;
 struct VbiosOverrideInventory;
 struct PascalClockEdit;
@@ -211,6 +212,7 @@ struct Command {
         power_saving_read,power_saving_apply,power_saving_undo,power_saving_restore,power_saving_recover,power_saving_release,power_saving_save,
         clock_gating_read,clock_gating_apply,clock_gating_undo,clock_gating_restore,clock_gating_recover,clock_gating_release,clock_gating_save, save_fan_profile,
         power_weights_read,power_weights_preview,power_weights_prepare,power_weights_inspect,
+        maxwell_power_read,maxwell_power_preview,
         save_full_profile,timings_forget_helper,
         // Python restore_raised_limits_now and the headroom setting turned off:
         // take this session's hold raise off; the hold stays.
@@ -251,6 +253,7 @@ struct Command {
     std::shared_ptr<const std::vector<ClockGatingFamily>> clock_gating_selection;
     uint32_t voltage_families = 3;
     std::shared_ptr<const std::vector<PowerWeightRequest>> power_weight_requests;
+    std::shared_ptr<const MaxwellPowerEdit> maxwell_power_edit;
     std::string power_weight_receipt_id;
     std::shared_ptr<const std::vector<PascalClockEdit>> pascal_clock_edits;
     std::shared_ptr<const std::vector<VoltageTableRequest>> voltage_table_requests;

@@ -67,7 +67,7 @@ add_library(druta_ui_session STATIC core_client.cpp session.cpp profile_io.cpp p
   power_arbitration_service.cpp power_integral_service.cpp voltage_policy_service.cpp voltage_tables_service.cpp voltage_limits_service.cpp voltage_evidence_provider.cpp vbios_voltage_graph.cpp vbios_rail_clamps.cpp vbios_override_inventory.cpp
   installed_voltage_scaffold.cpp voltage_variable_capture.cpp voltage_scaffold_receipt.cpp voltage_scaffold_provider.cpp
   voltage_offsets_service.cpp voltage_offsets_capture.cpp voltage_offsets_profile.cpp
-  pascal_clock_table.cpp power_relationships.cpp power_weight_registry.cpp power_weight_registry_host.cpp power_weight_capture.cpp power_weights_service.cpp
+  pascal_clock_table.cpp power_relationships.cpp maxwell_power_table.cpp power_weight_registry.cpp power_weight_registry_host.cpp power_weight_capture.cpp power_weights_service.cpp
   power_weight_receipt.cpp power_weight_registry_write.cpp power_weight_transaction.cpp power_weight_host.cpp
   clock_recovery_boot_bcd.cpp clock_recovery_logon.cpp profile_startup.cpp
   power_saving_service.cpp clock_gating_service.cpp device_restart.cpp device_recovery.cpp)
@@ -185,7 +185,7 @@ add_test(NAME druta-ui-test-signing-view COMMAND druta-ui-test-signing-view-test
 add_executable(druta-ui-timing-setup-host-test tests/timing_setup_host_test.cpp timing_setup_host.cpp timings_view.cpp test_signing_view.cpp)
 target_link_libraries(druta-ui-timing-setup-host-test PRIVATE druta_ui_session druta_ui_vendor druta_ui_shunt comdlg32)
 add_test(NAME druta-ui-timing-setup-host COMMAND druta-ui-timing-setup-host-test)
-foreach(weight_test IN ITEMS pascal_clock_table pascal_clock_transaction pascal_clock_client power_relationships power_weight_registry power_weight_registry_host power_weight_capture power_weights_service power_weights_client power_weight_receipt power_weight_registry_write power_weight_transaction power_weight_host clock_recovery_boot_bcd clock_recovery_logon power_weights_activation_client)
+foreach(weight_test IN ITEMS pascal_clock_table pascal_clock_transaction pascal_clock_client power_relationships maxwell_power_table power_weight_registry power_weight_registry_host power_weight_capture power_weights_service power_weights_client power_weight_receipt power_weight_registry_write power_weight_transaction power_weight_host clock_recovery_boot_bcd clock_recovery_logon power_weights_activation_client)
   add_executable(druta-ui-${weight_test}-test tests/${weight_test}_test.cpp)
   target_link_libraries(druta-ui-${weight_test}-test PRIVATE druta_ui_session)
   add_test(NAME druta-ui-${weight_test} COMMAND druta-ui-${weight_test}-test)

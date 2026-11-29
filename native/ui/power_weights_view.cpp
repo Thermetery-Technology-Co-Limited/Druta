@@ -13,6 +13,7 @@ namespace druta::ui {
 void sync_power_weights_view(PowerWeightsViewState& view,const PowerWeightsData* data,uint64_t generation){
  if(!view.initialized||view.generation!=generation){view={};view.initialized=true;view.generation=generation;}
  if(!data)return;
+ if(data->maxwell_current&&!view.maxwell_dirty)view.maxwell_w=(data->maxwell_current->expected_max_mw+500)/1000;
  for(const auto& row:data->rows){auto it=std::find_if(view.drafts.begin(),view.drafts.end(),[&](const auto& d){return d.index==row.index;});
   if(it==view.drafts.end()){view.drafts.push_back({});it=view.drafts.end()-1;it->index=row.index;}
   if(!it->dirty&&!row.stale&&row.weight_raw){it->multiplier=*row.weight_raw/4096.0;it->expected=row.weight_raw;}
@@ -190,6 +191,53 @@ std::vector<PowerWeightsIntent> draw_power_weights(PowerWeightsViewState& view,c
   for(const auto& r:data->report.linked_references){ImGui::Text("Policy %u -> relationship %u",r.policy,r.relationship);if(!r.available)ImGui::TextWrapped("%s",r.reason.c_str());}
   for(const auto& r:data->report.range_references){ImGui::Text("Policy %u -> %u..%u",r.policy,r.first,r.last);if(!r.available)ImGui::TextWrapped("%s",r.reason.c_str());}
  }
+ ImGui::PopID();return intents;
+}
+std::vector<PowerWeightsIntent> draw_maxwell_power(PowerWeightsViewState& view,const PowerWeightsData* data,uint64_t generation,bool busy,bool unlocked,bool connected){
+ sync_power_weights_view(view,data,generation);std::vector<PowerWeightsIntent> intents;ImGui::PushID("maxwell-power-table");
+ ImGui::TextColored(ImVec4(1.0f,0.74f,0.26f,1.0f),"EXPERIMENTAL — Maxwell BIOS power-table maximum");
+ ImGui::TextWrapped("Changes a selected ROM policy through a driver override, then refreshes the selected GPU. It does not flash the BIOS. The request persists until Remove verifies the original image. A larger configured limit is not proof of greater physical power delivery.");
+ ImGui::BeginDisabled(busy||!connected);if(ImGui::Button("Read Maxwell power table"))intents.push_back({PowerWeightsIntent::Operation::maxwell_read,{}});ImGui::EndDisabled();
+ if(!view.status.empty())ImGui::TextWrapped("%s",view.status.c_str());
+ if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());
+ if(data&&data->maxwell_power&&data->maxwell_current){
+  const auto& row=*data->maxwell_current;const int low=static_cast<int>((data->maxwell_rated_mw+999)/1000);
+  const int high=static_cast<int>(data->maxwell_max_request_mw/1000);
+  ImGui::Text("Policy %u: minimum %.3f W, rated %.3f W, maximum %.3f W",row.policy,
+              data->maxwell_min_mw/1000.0,data->maxwell_rated_mw/1000.0,row.expected_max_mw/1000.0);
+  ImGui::Text("Experiment range: %d..%d W (at most 10%% above this image's maximum)",low,high);
+  int requested=static_cast<int>(view.maxwell_w);ImGui::SetNextItemWidth(classic_px(110));
+  ImGui::BeginDisabled(busy||!connected||low>high);
+  if(ImGui::InputInt("Maximum (W)",&requested,1,10)){view.maxwell_w=static_cast<uint32_t>(std::max(0,requested));view.maxwell_dirty=true;}
+  ImGui::SameLine();if(ImGui::Button("Initial")){view.maxwell_w=(row.expected_max_mw+500)/1000;view.maxwell_dirty=false;}
+  ImGui::EndDisabled();
+  const bool valid=view.maxwell_w>=static_cast<uint32_t>(low)&&view.maxwell_w<=static_cast<uint32_t>(high)&&view.maxwell_w<=UINT32_MAX/1000;
+  ImGui::BeginDisabled(busy||!connected||!valid);
+  if(ImGui::Button("Preview maximum")){PowerWeightsIntent intent;intent.operation=PowerWeightsIntent::Operation::maxwell_preview;
+   intent.maxwell_edit=MaxwellPowerEdit{row.policy,row.expected_max_mw,view.maxwell_w*1000};intents.push_back(std::move(intent));}
+  ImGui::EndDisabled();
+  if(!valid)ImGui::TextWrapped("Enter a whole W value inside the displayed experiment range.");
+ }
+ if(data&&data->preview&&data->preview->maxwell_edit){const auto& preview=*data->preview;ImGui::Separator();
+  ImGui::TextWrapped("%s",preview.message.c_str());
+  if(preview.ok){ImGui::TextWrapped("Original image SHA-256: %s",preview.image_sha256.c_str());
+   ImGui::TextWrapped("Expected image SHA-256: %s",preview.expected_image_sha256.c_str());
+   ImGui::Text("Registry records to add: %zu",preview.registry_added.size());
+   ImGui::BeginDisabled(busy||!connected||!unlocked||preview.no_change||(data->receipt&&data->receipt->phase!="removed"));
+   if(ImGui::Button("Apply experiment and refresh GPU"))intents.push_back({PowerWeightsIntent::Operation::prepare,{}});
+   ImGui::EndDisabled();}
+ }
+ if(data&&data->receipt&&data->receipt->is_maxwell_power()){const auto& receipt=*data->receipt;ImGui::Separator();
+  ImGui::TextWrapped("Saved experiment: %s | %s",receipt.id.c_str(),receipt.phase.c_str());
+  ImGui::TextWrapped("%s",receipt.message.c_str());
+  ImGui::BeginDisabled(busy||receipt.phase=="removed");if(ImGui::Button("Verify saved experiment"))intents.push_back({PowerWeightsIntent::Operation::verify,{}});ImGui::EndDisabled();
+  ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||receipt.phase=="removed");
+  if(connected&&receipt.phase=="prepared"&&!receipt.uncertain&&receipt.issued_names.empty()){
+   if(ImGui::Button("Activate saved experiment"))intents.push_back({PowerWeightsIntent::Operation::activate_saved,{}});ImGui::SameLine();}
+  if(ImGui::Button("Remove and restore original"))intents.push_back({PowerWeightsIntent::Operation::remove,{}});
+  ImGui::EndDisabled();
+ }
+ ImGui::BeginDisabled(busy);if(ImGui::Button("Inspect saved experiment"))intents.push_back({PowerWeightsIntent::Operation::inspect,{}});ImGui::EndDisabled();
  ImGui::PopID();return intents;
 }
 }

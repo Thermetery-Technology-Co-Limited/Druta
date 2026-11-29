@@ -233,7 +233,17 @@ PowerWeightReceiptDerived derive_weight_receipt(const PowerWeightReceipt& r) {
  PowerWeightReceiptDerived out;
  uint32_t version=0;uint8_t oem=0;
  std::vector<PowerWeightRegistryPatch> patches;
- if(r.is_pascal_clocks()) {
+ if(r.is_maxwell_power()) {
+  require(r.identity.architecture==3&&r.requests.empty()&&r.clocks.empty()&&r.previous_clocks.empty()&&r.info.empty(),
+          "Maxwell power receipt contains unrelated edits or INFO");
+  require(r.image[0]==0x55&&r.image[1]==0xaa,
+          "Live Maxwell power activation requires an unwrapped PCI ROM image");
+  out.maxwell_plan=plan_maxwell_power_table(r.image,r.identity.architecture,r.identity.device_id,*r.maxwell_power);
+  require(out.maxwell_plan.ok,out.maxwell_plan.message.c_str());
+  require(out.maxwell_plan.expected_image.size()==r.image.size(),"Maxwell power planner changed ROM length");
+  version=out.maxwell_plan.selector_version;oem=out.maxwell_plan.selector_oem;
+  patches=out.maxwell_plan.patches;
+ } else if(r.is_pascal_clocks()) {
   require(clock_override_architecture(r.identity.architecture)&&r.requests.empty()&&r.info.empty()&&r.clocks.size()<=maximum_clock_edits(),
           "Clock receipt geometry or architecture invalid");
   const auto table=inspect_pascal_clocks(r.image,r.identity.architecture);
@@ -263,8 +273,17 @@ PowerWeightReceiptDerived derive_weight_receipt(const PowerWeightReceipt& r) {
    for(const auto& p:out.plan.patches)patches.push_back({p.offset,p.before,p.after});
   }
  }
- if(patches.empty())out.after=r.before;
- else out.after=project_power_weight_registry(r.before,r.image,version,oem,patches).after;
+ if(patches.empty()) {
+  if(r.is_maxwell_power())require(out.maxwell_plan.expected_image==r.image,
+                                 "No-op Maxwell plan changed the complete image");
+  out.after=r.before;
+ }
+ else {
+  auto projection=project_power_weight_registry(r.before,r.image,version,oem,patches);
+  if(r.is_maxwell_power())require(projection.expected_image==out.maxwell_plan.expected_image,
+                                 "Maxwell registry projection differs from selected complete image");
+  out.after=std::move(projection.after);
+ }
  std::set<std::string> issued;
  for(const auto& n:r.issued_names) {
   const auto key=fold(utf8(n));
@@ -283,6 +302,12 @@ PowerWeightReceipt make_weight_receipt(const PowerWeightCapture& c,const std::ve
   require(found!=plan.selected.end(),"Weight request missing from plan");request.expected_raw=found->before_raw;
  }
  derive_weight_receipt(r);return r;
+}
+PowerWeightReceipt make_maxwell_power_receipt(const PowerWeightCapture& c,const MaxwellPowerEdit& edit) {
+ auto r=captured_receipt(c);
+ r.maxwell_power=edit;
+ derive_weight_receipt(r);
+ return r;
 }
 PowerWeightReceipt make_pascal_clock_receipt(const PowerWeightCapture& c,const std::vector<PascalClockEdit>& edits) {
  require(!edits.empty(),"Select at least one Pascal clock change");
@@ -361,7 +386,12 @@ std::string encode_weight_receipt(const PowerWeightReceipt& r) {
          {"windows",{{"slot",r.windows.slot},{"instance_id",r.windows.instance_id},{"driver_key",r.windows.driver_key}}},
          {"image",hex(r.image)},{"before",before},{"phase",r.phase},{"message",r.message},{"issued_names",issued},
          {"refresh_requested",r.refresh_requested},{"uncertain",r.uncertain},{"restoring",r.restoring}};
- if(r.is_pascal_clocks()) {
+ if(r.is_maxwell_power()) {
+  const auto& edit=*r.maxwell_power;
+  requests.push_back({{"policy",edit.policy},{"expected_max_mw",edit.expected_max_mw},
+                      {"requested_max_mw",edit.requested_max_mw}});
+  j["format"]="druta.maxwell-power-receipt";
+ } else if(r.is_pascal_clocks()) {
   requests=encode_clock_edits(r.clocks);
   if(!r.previous_clocks.empty())j["previous_requests"]=encode_clock_edits(r.previous_clocks);
   j["format"]="druta.pascal-clock-session";
@@ -378,10 +408,11 @@ PowerWeightReceipt decode_weight_receipt(const std::string& bytes) {
  auto j=parse(bytes);
  const auto format=string(j.at("format"),64);
  const bool clock=format=="druta.pascal-clock-session";
+ const bool maxwell=format=="druta.maxwell-power-receipt";
  const auto version=number(j.at("version"));
- require((clock&&(version==1||version==2))||(format=="druta.power-weight-receipt"&&version==1),"Unsupported receipt format");
+ require((clock&&(version==1||version==2))||((maxwell||format=="druta.power-weight-receipt")&&version==1),"Unsupported receipt format");
  if(clock&&version==2)keys(j,{"format","version","id","uuid","identity","windows","image","requests","previous_requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
- else if(clock)keys(j,{"format","version","id","uuid","identity","windows","image","requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
+ else if(clock||maxwell)keys(j,{"format","version","id","uuid","identity","windows","image","requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
  else keys(j,{"format","version","id","uuid","identity","windows","layout","image","info","requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
  PowerWeightReceipt r;r.id=string(j["id"],32);r.uuid=string(j["uuid"],160);
  const auto& i=j["identity"];keys(i,{"slot","architecture","device_id","subsystem_id"});
@@ -389,10 +420,14 @@ PowerWeightReceipt decode_weight_receipt(const std::string& bytes) {
  const auto& w=j["windows"];keys(w,{"slot","instance_id","driver_key"});
  r.windows={string(w["slot"],23),string(w["instance_id"],32768),string(w["driver_key"],512)};
  r.image=unhex(j["image"],0xfa000);
- require(j["requests"].is_array()&&!j["requests"].empty()&&j["requests"].size()<=(clock?maximum_clock_edits():32u),"Receipt request inventory invalid");
+ require(j["requests"].is_array()&&!j["requests"].empty()&&j["requests"].size()<=(maxwell?1u:clock?maximum_clock_edits():32u),"Receipt request inventory invalid");
  if(clock) {
   r.clocks=decode_clock_edits(j["requests"]);
   if(version==2)r.previous_clocks=decode_clock_edits(j["previous_requests"]);
+ } else if(maxwell) {
+  const auto& q=j["requests"][0];
+  keys(q,{"policy","expected_max_mw","requested_max_mw"});
+  r.maxwell_power=MaxwellPowerEdit{number(q["policy"]),number(q["expected_max_mw"]),number(q["requested_max_mw"])};
  } else {
   const auto& l=j["layout"];keys(l,{"info_command","info_size","policy_base","policy_stride"});
   r.layout={number(l["info_command"]),number(l["info_size"]),number(l["policy_base"]),number(l["policy_stride"])};

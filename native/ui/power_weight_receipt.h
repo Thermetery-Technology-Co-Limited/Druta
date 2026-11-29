@@ -3,6 +3,7 @@
 #pragma once
 #include "power_weight_capture.h"
 #include "pascal_clock_table.h"
+#include "maxwell_power_table.h"
 #include <optional>
 namespace druta::ui {
 inline constexpr size_t power_weight_receipt_max_bytes=8u*1024u*1024u;
@@ -14,9 +15,11 @@ struct PowerWeightReceipt {
  std::vector<uint8_t> image,info;
  std::vector<PowerWeightRequest> requests;
  std::vector<PascalClockEdit> clocks;
+ std::optional<MaxwellPowerEdit> maxwell_power;
  // A revision retains the original image and derives its pre-restart image from the previous edits.
  std::vector<PascalClockEdit> previous_clocks;
  bool is_pascal_clocks() const { return !clocks.empty(); }
+ bool is_maxwell_power() const { return maxwell_power.has_value(); }
  PowerWeightRegistrySnapshot before;
  std::vector<std::wstring> issued_names;
  bool refresh_requested=false,uncertain=false,restoring=false;
@@ -28,10 +31,12 @@ std::optional<PascalTimingSample> receipt_timing_sample(const PowerWeightReceipt
 struct PowerWeightReceiptDerived {
  PowerWeightPlan plan;
  PascalClockPlan clock_plan;
+ MaxwellPowerPlan maxwell_plan;
  std::vector<uint8_t> clock_source_image;
  PowerWeightRegistrySnapshot after;
 };
 PowerWeightReceipt make_weight_receipt(const PowerWeightCapture&,const std::vector<PowerWeightRequest>&);
+PowerWeightReceipt make_maxwell_power_receipt(const PowerWeightCapture&,const MaxwellPowerEdit&);
 PowerWeightReceipt make_pascal_clock_receipt(const PowerWeightCapture&,const std::vector<PascalClockEdit>&);
 PowerWeightReceipt revise_pascal_clock_receipt(const PowerWeightCapture&,const PowerWeightReceipt& active,
                                                const std::vector<PascalClockEdit>&);

@@ -2556,7 +2556,14 @@ void live_semantic_controls(ViewState& state, bool classic) {
     if (ImGui::Button("Policy workspace...")) state.policy_workspace.open=true;
     if(policy_navigation)ImGui::SetNextItemOpen(weights_navigation);
     state.open_power_weights_requested=false;
-    if(ImGui::CollapsingHeader("Power relationship weights")) power_weights_panel(state, classic);
+    if(state.live && state.live->data.clock_architecture==3u) {
+        if(ImGui::CollapsingHeader("Experimental Maxwell power table")) {
+            const auto data=state.live->data.power_weights;
+            auto intents=draw_maxwell_power(state.power_weights_view,data.get(),state.live->generation,
+                                            state.live->busy||state.live->opening,state.controls_unlocked,state.live->data.connected);
+            state.power_weights_intents.insert(state.power_weights_intents.end(),std::make_move_iterator(intents.begin()),std::make_move_iterator(intents.end()));
+        }
+    } else if(ImGui::CollapsingHeader("Power relationship weights")) power_weights_panel(state, classic);
     if(ImGui::CollapsingHeader("Tuning support")) tuning_support_panel(state);
     if (show_pascal_clocks(state)) {
         if (policy_navigation) ImGui::SetNextItemOpen(clocks_navigation);
@@ -2671,7 +2678,14 @@ void classic_advanced_sections(ViewState& state) {
         "Firmware clock settings last for the driver session."}) {
         if (show_pascal_clocks(state))
             sub(advanced_clock_title(*state.live), clocks, true, [&]{ pascal_clock_panel(state); });
-        sub("Power relationship weights", weights, true, [&]{ power_weights_panel(state, true); });
+        if(state.live && state.live->data.clock_architecture==3u)
+            sub("Experimental Maxwell power table", weights, true, [&]{
+                const auto data=state.live->data.power_weights;
+                auto intents=draw_maxwell_power(state.power_weights_view,data.get(),state.live->generation,
+                                                state.live->busy||state.live->opening,state.controls_unlocked,state.live->data.connected);
+                state.power_weights_intents.insert(state.power_weights_intents.end(),std::make_move_iterator(intents.begin()),std::make_move_iterator(intents.end()));
+            });
+        else sub("Power relationship weights", weights, true, [&]{ power_weights_panel(state, true); });
         sub("Tuning support", false, false, [&]{ tuning_support_panel(state); });
         // registry_panel.py build_registry "DIFR configured state". Its reader
         // (lpwr_runtime.read) has no native port yet, so the subsection says so

@@ -3293,6 +3293,8 @@ public:
             if(!weights_api.create_receipt)weights_api.create_receipt=[](const PowerWeightReceipt& r){create_weight_receipt({},r);};
             if(!weights_api.discover_receipt)weights_api.discover_receipt=[](const std::string& slot,const std::string& uuid){return discover_weight_receipt({},slot,uuid);};
             if(!weights_api.read_receipt)weights_api.read_receipt=[](const std::string& id){return read_weight_receipt({},id);};}
+        if(!weights_api.firmware_capture){PowerWeightCaptureApi capture;capture.evidence=api_.voltage_evidence;
+            capture.clock_bind=api_.clock_bind;weights_api.firmware_capture=make_power_weight_capture(std::move(capture),opened_,true);}
         power_weights_=std::make_unique<PowerWeightsService>(std::move(weights_api),gpu_,opened_);
         last_.power_weights=std::make_shared<PowerWeightsData>(power_weights_->state());
         power_integral_ = std::make_unique<PowerIntegralService>(api_.power_integral, gpu_, opened_);
@@ -3857,9 +3859,11 @@ public:
             last_.model_inputs = std::move(model_inputs);
             return result;
         }
-        if(cmd.operation==Command::Operation::power_weights_read||cmd.operation==Command::Operation::power_weights_preview||cmd.operation==Command::Operation::power_weights_prepare||cmd.operation==Command::Operation::power_weights_inspect){
+        if(cmd.operation==Command::Operation::power_weights_read||cmd.operation==Command::Operation::power_weights_preview||cmd.operation==Command::Operation::power_weights_prepare||cmd.operation==Command::Operation::power_weights_inspect||cmd.operation==Command::Operation::maxwell_power_read||cmd.operation==Command::Operation::maxwell_power_preview){
             if(!power_weights_){result.message="Power relationship service unavailable";return result;}
             if(cmd.operation==Command::Operation::power_weights_read){const auto& data=power_weights_->read();result.ok=data.info_availability==VoltagePolicyAvailability::available;result.message=data.message;}
+            else if(cmd.operation==Command::Operation::maxwell_power_read){const auto& data=power_weights_->read_maxwell_power();result.ok=data.maxwell_power;result.message=data.message;}
+            else if(cmd.operation==Command::Operation::maxwell_power_preview&&cmd.maxwell_power_edit){const auto preview=power_weights_->preview_maxwell_power(*cmd.maxwell_power_edit);result.ok=preview.ok;result.message=preview.message;}
             else if(cmd.operation==Command::Operation::power_weights_inspect){const auto inspected=power_weights_->inspect_receipt(cmd.power_weight_receipt_id);result.ok=inspected.ok;result.message=inspected.message;}
             else if(cmd.operation==Command::Operation::power_weights_prepare){if(!cmd.enabled)result.message="Unlock controls before activation";else{const auto prepared=power_weights_->prepare_activation();result.ok=prepared.ok;result.message=prepared.message;}}
             else if(cmd.power_weight_requests){const auto preview=power_weights_->preview(*cmd.power_weight_requests);result.ok=preview.ok;result.message=preview.message;}

@@ -26,6 +26,7 @@ std::string hash(const std::vector<uint8_t>& b){return druta::sha256_hex(b.data(
 struct PowerWeightsPreview::State {
  std::shared_ptr<int> session;mutable std::atomic_bool valid{true};
  PowerWeightCapture original;PowerWeightPlan plan;PowerWeightRegistryProjection registry;
+ std::optional<MaxwellPowerPlan> maxwell_plan;
  bool no_change=false;
 };
 struct PowerWeightsService::Impl {
@@ -39,6 +40,7 @@ struct PowerWeightsService::Impl {
   require(c.target.size==sizeof(c.target)&&c.target.handle==id.nvapi_handle&&c.target.handle&&text(c.target.slot)==text(id.slot)&&c.target.device_id==id.nvapi_devid&&c.target.subsystem_id==id.nvapi_subsys&&c.identity.slot==text(id.slot)&&c.identity.architecture==c.target.architecture&&c.identity.device_id==c.target.device_id&&c.identity.subsystem_id==c.target.subsystem_id,"Power weight capture target differs from paired adapter");
  }
  PowerWeightCapture capture(bool registry){if(!api.capture)fail("Power weight capture interface unavailable",Availability::unsupported);for(unsigned attempt=0;attempt<2;++attempt)try{auto c=api.capture(gpu,registry);binding(c);return c;}catch(const VoltageEquationEvidenceError& e){if(e.kind!=Availability::transient||attempt)throw;}fail("Power weight bounded capture failed",Availability::transient);}
+ PowerWeightCapture firmware_capture(bool registry){if(!api.firmware_capture)fail("Firmware power capture unavailable",Availability::unsupported);for(unsigned attempt=0;attempt<2;++attempt)try{auto c=api.firmware_capture(gpu,registry);binding(c);return c;}catch(const VoltageEquationEvidenceError& e){if(e.kind!=Availability::transient||attempt)throw;}fail("Firmware power bounded capture failed",Availability::transient);}
  PowerWeightCapture sample(bool registry){try{return capture(registry);}catch(const VoltageEquationEvidenceError& e){unavailable(e.kind,e.what());throw;}catch(const std::exception& e){unavailable(Availability::invalid,e.what());throw;}}
  bool same_read(const PowerWeightCapture& a,const PowerWeightCapture& b){return same_target(a.target,b.target)&&same_layout(a.layout,b.layout)&&a.image_availability==Availability::available&&b.image_availability==Availability::available&&a.info_availability==Availability::available&&b.info_availability==Availability::available&&a.image==b.image&&a.info==b.info;}
  void unavailable(Availability kind,const std::string& message){data.image_stale=data.image.ok;data.info_stale=data.report.policies_available;data.image_availability=data.info_availability=kind;data.image_message=data.info_message=message;for(auto& r:data.rows){r.stale=r.weight_raw.has_value();r.eligible_for_preview=false;r.availability=kind;r.message=message;}data.message=message;cancel_preview();++data.revision;}
@@ -67,6 +69,22 @@ PowerWeightsService::PowerWeightsService(PowerWeightsApi api,dc_gpu* gpu,const d
 PowerWeightsService::~PowerWeightsService()=default;
 const PowerWeightsData& PowerWeightsService::state()const{return impl_->data;}
 const PowerWeightsData& PowerWeightsService::read(){auto& p=*impl_;try{auto current=p.capture(false);p.publish(current,false);}catch(const VoltageEquationEvidenceError& e){p.unavailable(e.kind,e.what());}catch(const std::exception& e){p.unavailable(Availability::invalid,e.what());}return p.data;}
+const PowerWeightsData& PowerWeightsService::read_maxwell_power(){auto& p=*impl_;p.cancel_preview();p.data.maxwell_current.reset();p.data.maxwell_power=false;
+ try {auto current=p.firmware_capture(false);require(current.identity.architecture==3,"Experimental power-table control is for Maxwell only");
+  require(current.image_availability==Availability::available,current.image_message.c_str());
+  auto image=inspect_maxwell_power_table(current.image,current.identity.architecture,current.identity.device_id);
+  require(image.ok,image.message.c_str());require(image.rows.size()==1,"No unique class-1 board-power policy in this Maxwell image");
+  const auto& row=image.rows.front();MaxwellPowerEdit edit{row.policy,row.max_mw,row.max_mw};
+  auto chosen=plan_maxwell_power_table(current.image,current.identity.architecture,current.identity.device_id,edit);
+  require(chosen.ok,chosen.message.c_str());
+  p.data.image_stale=false;p.data.image_availability=Availability::available;
+  p.data.image_message=current.image_message;p.data.maxwell_power=true;p.data.maxwell_current=edit;
+  p.data.maxwell_min_mw=chosen.min_mw;p.data.maxwell_rated_mw=chosen.rated_mw;
+  p.data.maxwell_max_request_mw=static_cast<uint32_t>(std::min<uint64_t>(UINT32_MAX,uint64_t(chosen.before_max_mw)*110/100));
+  p.data.message="Experimental Maxwell power-table maximum read from the selected GPU; effect is unverified";
+ }catch(const VoltageEquationEvidenceError& e){p.data.image_availability=e.kind;p.data.message=e.what();}
+  catch(const std::exception& e){p.data.image_availability=Availability::invalid;p.data.message=e.what();}
+ ++p.data.revision;return p.data;}
 PowerWeightsPreview PowerWeightsService::preview(const std::vector<PowerWeightRequest>& requests){auto& p=*impl_;PowerWeightsPreview out;p.cancel_preview();try{auto current=p.sample(true);p.publish(current,true);p.complete(current);auto plan=plan_power_relationship_weights(current.image,current.identity,current.layout,current.info,requests);require(plan.ok,plan.message.c_str());
   auto state=std::make_shared<PowerWeightsPreview::State>();state->session=p.session;state->original=current;state->plan=plan;state->no_change=plan.patches.empty();
   if(state->no_change)state->registry={*current.registry,current.image};else{std::vector<PowerWeightRegistryPatch> patches;for(const auto& patch:plan.patches)patches.push_back({patch.offset,patch.before,patch.after});const auto image=inspect_power_weight_image(current.image);state->registry=project_power_weight_registry(*current.registry,current.image,image.selector_version,image.selector_oem,patches);}
@@ -74,7 +92,34 @@ PowerWeightsPreview PowerWeightsService::preview(const std::vector<PowerWeightRe
   const auto originals=registry_map(*current.registry);for(const auto& value:state->registry.after){auto folded=value.name;for(auto& c:folded)c=static_cast<wchar_t>(std::towlower(c));if(!originals.count(folded))out.registry_added.push_back(value);}
   out.state=std::move(state);out.ok=true;out.message=out.no_change?"Selected weights already match; no registry changes":"Selected exact weight spans and registry additions previewed; no writes or activation";
  }catch(const std::exception& e){out.message=e.what();}p.data.preview=std::make_shared<const PowerWeightsPreview>(out);p.data.message=out.message;++p.data.revision;return out;}
-PowerWeightsResult PowerWeightsService::validate_preview(const PowerWeightsPreview& preview){auto& p=*impl_;const auto retained_state=preview.state;PowerWeightsResult result;try{require(retained_state&&retained_state->session==p.session&&retained_state->valid,"Preview is invalid or belongs to another service generation");const auto& saved=*retained_state;auto current=p.sample(true);p.publish(current,true);p.complete(current);require(saved.valid&&p.same_read(saved.original,current)&&same_windows(saved.original.windows,current.windows)&&same_registry(saved.original.registry,current.registry),"Preview evidence changed; create a fresh Preview");result.ok=true;result.message="Original target, complete image, INFO and registry still match Preview; no activation performed";
+PowerWeightsPreview PowerWeightsService::preview_maxwell_power(const MaxwellPowerEdit& edit){auto& p=*impl_;PowerWeightsPreview out;p.cancel_preview();
+ try {auto current=p.firmware_capture(true);require(current.identity.architecture==3,"Experimental power-table control is for Maxwell only");
+  require(current.image_availability==Availability::available&&current.registry_availability==Availability::available&&
+          current.registry&&current.windows,"Selected GPU image or registry snapshot unavailable");
+  require(current.image.size()>=2&&current.image[0]==0x55&&current.image[1]==0xaa,
+          "Live override offsets require an unwrapped ROM image; this capture is inspection-only");
+  require(current.windows->slot==current.identity.slot,"Firmware registry target differs from selected GPU");
+  auto plan=plan_maxwell_power_table(current.image,current.identity.architecture,current.identity.device_id,edit);
+  require(plan.ok,plan.message.c_str());
+  auto state=std::make_shared<PowerWeightsPreview::State>();state->session=p.session;state->original=current;
+  state->maxwell_plan=plan;state->no_change=plan.patches.empty();
+  if(state->no_change)state->registry={*current.registry,current.image};
+  else state->registry=project_power_weight_registry(*current.registry,current.image,plan.selector_version,plan.selector_oem,plan.patches);
+  require(state->registry.expected_image==plan.expected_image,"Projected firmware image differs from the bounded power plan");
+  out.no_change=state->no_change;out.maxwell_edit=edit;out.windows=*current.windows;
+  out.image_sha256=hash(current.image);out.expected_image_sha256=hash(plan.expected_image);
+  const auto originals=registry_map(*current.registry);for(const auto& value:state->registry.after){auto folded=value.name;for(auto& c:folded)c=static_cast<wchar_t>(std::towlower(c));if(!originals.count(folded))out.registry_added.push_back(value);}
+  out.state=std::move(state);out.ok=true;out.message=out.no_change?"Power-table maximum already matches":"Experimental maximum and exact image delta previewed; driver behavior remains unverified";
+ }catch(const std::exception& e){out.message=e.what();}
+ p.data.preview=std::make_shared<const PowerWeightsPreview>(out);p.data.message=out.message;++p.data.revision;return out;}
+PowerWeightsResult PowerWeightsService::validate_preview(const PowerWeightsPreview& preview){auto& p=*impl_;const auto retained_state=preview.state;PowerWeightsResult result;try{require(retained_state&&retained_state->session==p.session&&retained_state->valid,"Preview is invalid or belongs to another service generation");const auto& saved=*retained_state;
+ auto current=saved.maxwell_plan?p.firmware_capture(true):p.sample(true);
+ if(!saved.maxwell_plan){p.publish(current,true);p.complete(current);}
+ require(saved.valid&&(saved.maxwell_plan ? same_target(saved.original.target,current.target) : p.same_read(saved.original,current))&&
+         same_windows(saved.original.windows,current.windows)&&same_registry(saved.original.registry,current.registry),
+         "Preview evidence changed; create a fresh Preview");
+ if(saved.maxwell_plan)require(current.image_availability==Availability::available&&saved.original.image==current.image&&current.identity.architecture==3,"Maxwell image or adapter changed since Preview");
+ result.ok=true;result.message=saved.maxwell_plan?"Selected GPU, complete image and registry still match Preview":"Original target, complete image, INFO and registry still match Preview; no activation performed";
  }catch(const std::exception& e){if(retained_state&&retained_state->session==p.session)retained_state->valid=false;p.cancel_preview();result.message=e.what();}p.data.message=result.message;++p.data.revision;return result;}
 PowerWeightsResult PowerWeightsService::inspect_receipt(const std::string& id){auto& p=*impl_;PowerWeightsResult result;try{
  require(bool(p.api.discover_receipt),"Weight recovery store unavailable");
@@ -91,9 +136,13 @@ PowerWeightsResult PowerWeightsService::prepare_activation(){auto& p=*impl_;Powe
  require(p.data.preview&&p.data.preview->ok&&p.data.preview->state&&!p.data.preview->state->no_change,"Create a changed weight Preview first");
  const auto preview=p.data.preview;const auto verified=validate_preview(*preview);require(verified.ok,verified.message.c_str());
  require(!p.api.discover_receipt(text(p.opened.slot),text(p.opened.uuid)),"A saved override exists; inspect, verify or remove it first");
- const auto& original=preview->state->original;std::vector<PowerWeightRequest> requests;
- for(const auto& row:preview->state->plan.selected)requests.push_back({row.index,row.after_raw/4096.0,row.before_raw});
- auto receipt=make_weight_receipt(original,requests);p.api.create_receipt(receipt);
+ const auto& original=preview->state->original;
+ PowerWeightReceipt receipt;
+  if(preview->state->maxwell_plan){require(preview->maxwell_edit.has_value(),"Maxwell power Preview lost its selected edit");receipt=make_maxwell_power_receipt(original,*preview->maxwell_edit);}
+ else {std::vector<PowerWeightRequest> requests;
+  for(const auto& row:preview->state->plan.selected)requests.push_back({row.index,row.after_raw/4096.0,row.before_raw});
+  receipt=make_weight_receipt(original,requests);}
+ p.api.create_receipt(receipt);
  p.data.receipt=std::make_shared<const PowerWeightReceipt>(std::move(receipt));p.cancel_preview();
  result.ok=true;result.message="Recovery record saved; ready for explicit activation and driver refresh";
  }catch(const std::exception& e){result.message=e.what();}

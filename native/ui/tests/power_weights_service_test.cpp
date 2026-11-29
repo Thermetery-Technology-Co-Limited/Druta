@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_weights_service.h"
+#include "maxwell_power_receipt_fixture.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -69,5 +70,42 @@ void policy_only_reads() {
  capture.info_availability=VoltagePolicyAvailability::transient;
  weight_check(service.read().info_stale && service.state().report.policies[9],"A later read failure marks retained policy-only data stale");
 }
+void maxwell_power_service_checks() {
+ auto current=druta::ui::test::maxwell_power_receipt_capture();
+ std::optional<PowerWeightReceipt> saved;
+ unsigned captures=0;
+ PowerWeightsApi api;
+ api.firmware_capture=[&](dc_gpu*,bool with_registry) {
+  ++captures;
+  auto answer=current;
+  if(!with_registry){answer.registry.reset();answer.windows.reset();answer.registry_availability=VoltagePolicyAvailability::unknown;}
+  return answer;
+ };
+ api.create_receipt=[&](const PowerWeightReceipt& receipt){saved=receipt;};
+ api.discover_receipt=[](const std::string&,const std::string&)->std::optional<PowerWeightReceipt>{return std::nullopt;};
+ PowerWeightsService service(api,reinterpret_cast<dc_gpu*>(1),current.adapter);
+ const auto& read=service.read_maxwell_power();
+ weight_check(captures==1&&read.maxwell_power&&read.maxwell_current&&
+              read.maxwell_current->expected_max_mw==330000&&read.maxwell_rated_mw==263200&&
+              read.maxwell_max_request_mw==363000,"Maxwell read exposes only the selected board maximum");
+ auto excessive=service.preview_maxwell_power({5,330000,364000});
+ weight_check(!excessive.ok,"Preview refuses a value above the bounded experiment range");
+ auto wrong_policy=service.preview_maxwell_power({4,330000,350000});
+ weight_check(!wrong_policy.ok,"Preview refuses a different policy index");
+ auto preview=service.preview_maxwell_power({5,330000,350000});
+ weight_check(preview.ok&&!preview.no_change&&preview.maxwell_edit&&
+              preview.registry_added.size()==1&&preview.image_sha256!=preview.expected_image_sha256,
+              "Maxwell Preview projects one exact ROM record without writing it");
+ current.registry->front().bytes[0]^=1;
+ weight_check(!service.validate_preview(preview).ok,"Registry drift invalidates Maxwell Preview");
+ current.registry->front().bytes[0]^=1;
+ preview=service.preview_maxwell_power({5,330000,350000});
+ current.image[0x280]^=1;
+ weight_check(!service.validate_preview(preview).ok,"Unrelated ROM-byte drift invalidates Maxwell Preview");
+ current.image[0x280]^=1;
+ preview=service.preview_maxwell_power({5,330000,350000});
+ weight_check(preview.ok&&service.prepare_activation().ok&&saved&&saved->is_maxwell_power(),
+              "Only a fresh Maxwell Preview creates a durable recovery receipt");
 }
-int main(){weight_tests();policy_only_reads();std::printf("Power weights service: %u checks\n",weight_checks);return 0;}
+}
+int main(){weight_tests();policy_only_reads();maxwell_power_service_checks();std::printf("Power weights service: %u checks\n",weight_checks);return 0;}

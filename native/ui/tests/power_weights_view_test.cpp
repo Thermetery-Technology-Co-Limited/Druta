@@ -8,6 +8,7 @@
 using namespace druta::ui;
 #define CHECK(x) do{if(!(x)){std::fprintf(stderr,"%d: %s\n",__LINE__,#x);std::abort();}}while(false)
 std::vector<PowerWeightsIntent> frame(PowerWeightsViewState& v,PowerWeightsData& d,uint64_t generation,bool busy,bool classic,const char* click=nullptr){auto& io=ImGui::GetIO();io.DisplaySize={1600,1200};if(click){auto* w=ImGui::FindWindowByName("Weights test");CHECK(w);auto id=ImHashStr("power-weights",0,w->ID);ImGui::ActivateItemByID(ImHashStr(click,0,id));}ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1000});ImGui::Begin("Weights test");auto out=draw_power_weights(v,&d,generation,busy,classic);ImGui::End();ImGui::Render();return out;}
+std::vector<PowerWeightsIntent> maxwell_frame(PowerWeightsViewState& v,PowerWeightsData& d,const char* click=nullptr){auto& io=ImGui::GetIO();io.DisplaySize={1600,1200};if(click){auto* w=ImGui::FindWindowByName("Maxwell test");CHECK(w);auto id=ImHashStr("maxwell-power-table",0,w->ID);ImGui::ActivateItemByID(ImHashStr(click,0,id));}ImGui::NewFrame();ImGui::Begin("Maxwell test");auto out=draw_maxwell_power(v,&d,1,false,true,true);ImGui::End();ImGui::Render();return out;}
 void firmware_policy_view(bool classic) {
  PowerWeightsData data;
  PowerWeightsViewState view;
@@ -42,6 +43,13 @@ void firmware_policy_view(bool classic) {
  CHECK(stale.find("Awaiting fresh comparison")!=std::string::npos && stale.find("Matches driver definition")==std::string::npos);
 }
 int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.f/60;unsigned char* pixels;int w,h;io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
+ {PowerWeightsViewState view;PowerWeightsData data;maxwell_frame(view,data);auto read=maxwell_frame(view,data,"Read Maxwell power table");CHECK(read.size()==1&&read[0].operation==PowerWeightsIntent::Operation::maxwell_read);
+  data.maxwell_power=true;data.maxwell_current=MaxwellPowerEdit{5,330000,330000};data.maxwell_min_mw=120000;data.maxwell_rated_mw=263200;data.maxwell_max_request_mw=363000;
+  maxwell_frame(view,data);CHECK(view.maxwell_w==330);view.maxwell_w=350;view.maxwell_dirty=true;
+  auto preview=maxwell_frame(view,data,"Preview maximum");CHECK(preview.size()==1&&preview[0].operation==PowerWeightsIntent::Operation::maxwell_preview&&
+      preview[0].maxwell_edit&&preview[0].maxwell_edit->policy==5&&preview[0].maxwell_edit->expected_max_mw==330000&&
+      preview[0].maxwell_edit->requested_max_mw==350000);
+  view.maxwell_w=364;CHECK(maxwell_frame(view,data,"Preview maximum").empty());}
  firmware_policy_view(false);
  firmware_policy_view(true);
  for(bool classic:{false,true}){PowerWeightsViewState view;PowerWeightsData data;PowerWeightRow row;row.index=4;row.target=2;row.weight_raw=4096;row.eligible_for_preview=true;data.rows.push_back(row);CHECK(frame(view,data,1,false,classic).empty()&&view.drafts.size()==1&&view.drafts[0].expected==4096);
