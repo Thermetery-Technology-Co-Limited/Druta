@@ -4109,7 +4109,111 @@ public:
         const ControlId control = undoing ? undo_.back().control : cmd.control;
         dc_gpu_identity id{}; if (!identity(id)) { result.message = "GPU identity read failed or changed; no write issued"; return result; }
         if (control == ControlId::power) {
+            // A client-power SET can echo an extended request even when the
+            // adapter's effective board status stays at its nominal maximum and
+            // its coupled policies receive requests beyond their own bounds.
+            std::optional<BoardPowerBounds> nominal_bounds;
+            std::optional<uint32_t> prior_enforced_mw, prior_native_mw;
+            const auto enforced = [&]() -> std::optional<uint32_t> {
+                if (!api_.enforced_power) return std::nullopt;
+                int32_t has = 0; uint32_t mw = 0;
+                if (retry(api_.enforced_power, gpu_, &has, &mw) != DC_OK || !has || !mw) return std::nullopt;
+                return mw;
+            };
+            const auto native = [&]() -> std::optional<uint32_t> {
+                if (!api_.native_power) return std::nullopt;
+                dc_cl_statics st = power_statics();
+                int32_t has = 0; uint32_t mw = 0; char error[256]{}; size_t needed = 0;
+                if (retry(api_.native_power, gpu_, &st, &has, &mw, error, sizeof(error), &needed) != DC_OK || !has || !mw)
+                    return std::nullopt;
+                return mw;
+            };
+            if (!undoing && cmd.operation == Command::Operation::apply &&
+                (api_.enforced_power || api_.native_power)) {
+                dc_cl_statics st = power_statics();
+                const auto nominal = read_board_power_bounds(st, nullptr, PowerRange::nominal);
+                const auto requested = board_power_mw(cmd.value);
+                if (nominal && requested && *requested > nominal->high_mw) {
+                    nominal_bounds = nominal;
+                    prior_enforced_mw = enforced();
+                    prior_native_mw = native();
+                }
+            }
             result=execute_power(cmd,undoing);
+            if (nominal_bounds && result.may_have_changed && !undo_.empty() &&
+                undo_.back().control == ControlId::power) {
+                const auto collapsed = [&]() -> std::optional<std::pair<bool,uint32_t>> {
+                    const auto e = enforced();
+                    if (e && prior_enforced_mw && *prior_enforced_mw >= nominal_bounds->low_mw &&
+                        *e < nominal_bounds->low_mw && *e < *prior_enforced_mw)
+                        return std::pair{true, *e};
+                    const auto n = native();
+                    if (n && prior_native_mw && *prior_native_mw >= nominal_bounds->low_mw &&
+                        *n < nominal_bounds->low_mw && *n < *prior_native_mw)
+                        return std::pair{false, *n};
+                    return std::nullopt;
+                };
+                const auto newly_exceeded_peer = [&]() -> std::optional<uint32_t> {
+                    if (!prior_native_mw || *prior_native_mw < nominal_bounds->low_mw) return std::nullopt;
+                    const auto effective = native();
+                    if (!effective || *effective > nominal_bounds->high_mw) return std::nullopt;
+                    const PowerSnapshot& before = undo_.back().power;
+                    PowerSnapshot after; std::string why;
+                    if (!power_capture(after, why) || !power_geometry(before, after) ||
+                        after.board <= nominal_bounds->high_mw) return std::nullopt;
+                    std::optional<uint32_t> overrange_peer;
+                    bool status_at_floor = false;
+                    for (size_t i = 0; i < after.rows.size(); ++i) {
+                        const auto& old = before.rows[i]; const auto& now = after.rows[i];
+                        if (old.board || !old.consistent || !now.consistent ||
+                            old.minimum != now.minimum || old.maximum != now.maximum) continue;
+                        if (!overrange_peer && old.requested >= old.minimum && old.requested <= old.maximum &&
+                            now.requested > now.maximum && now.requested > old.requested)
+                            overrange_peer = now.policy;
+                        if (old.requested == now.requested && old.limit > old.minimum &&
+                            now.limit == now.minimum && now.limit < old.limit)
+                            status_at_floor = true;
+                    }
+                    return status_at_floor ? overrange_peer : std::nullopt;
+                };
+                const auto after = collapsed();
+                const auto peer = after ? std::optional<uint32_t>{} : newly_exceeded_peer();
+                if (after || peer) {
+                    // Recheck transient status and policy rows before touching Undo.
+                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+                    const auto confirmed = after ? (after->first ? enforced() : native()) : std::nullopt;
+                    const auto confirmed_peer = peer ? newly_exceeded_peer() : std::nullopt;
+                    const bool cap_failed = after && confirmed && *confirmed < nominal_bounds->low_mw &&
+                        *confirmed < *(after->first ? prior_enforced_mw : prior_native_mw);
+                    const bool peer_failed = peer && confirmed_peer && *peer == *confirmed_peer;
+                    if (cap_failed || peer_failed) {
+                        const auto watts = [](double value) {
+                            std::ostringstream out; out.imbue(std::locale::classic()); out << value;
+                            return out.str();
+                        };
+                        const auto attempted = result.message;
+                        Command restore{}; restore.operation = Command::Operation::undo;
+                        const auto restored = execute_power(restore, true);
+                        const auto recovered = cap_failed && after->first ? enforced() : native();
+                        result.ok = false;
+                        result.may_have_changed = true;
+                        result.readback = restored.readback;
+                        const std::string failure = cap_failed ?
+                            std::string(after->first ? "NVML enforced" : "native effective") +
+                                " cap fell to " + watts(*confirmed / 1000.0) +
+                                " W, below this adapter's nominal minimum" :
+                            "native board status stayed within the nominal maximum while policy " +
+                                std::to_string(*confirmed_peer) + " newly exceeded its reported maximum " +
+                                "and another policy's reported limit fell to its minimum";
+                        result.message = "After extended board request " + watts(cmd.value) +
+                            " W (" + attempted + "), the " + failure + ". " +
+                            (restored.ok ? "Prior board and explicit policy requests restored by Undo" :
+                                           "Automatic power Undo incomplete; manual Undo retained: " + restored.message) +
+                            (recovered ? "; cap now " + watts(*recovered / 1000.0) + " W" :
+                                         "; cap readback unavailable");
+                    }
+                }
+            }
             // Explicit power operations refresh their coupled policies even without
             // ordinary telemetry polling (including paused/minimized sessions).
             if (result.may_have_changed || result.ok) read(true);
