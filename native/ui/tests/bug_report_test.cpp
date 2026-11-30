@@ -64,7 +64,7 @@ int main(int argc, char** argv) {
           events.find("C:\\Users") == std::string::npos && events.find("GPU-other-private-uuid") == std::string::npos,
           "bounded event log retains failures without paths or GPU UUIDs");
     const auto info = ProfileJson::parse(file(report, "session.json"));
-    check(info.at("app_version") == "1.10.1c" && info.at("windows_version") == "6.1.7601" &&
+    check(info.at("app_version") == "1.10.1" && info.at("windows_version") == "6.1.7601" &&
           info.at("adapter").at("nvapi_device_id") == 0x13c0 &&
           info.at("controls").at("board_power").at("current") == 263.2 &&
           info.at("power_policies").at(0).at("policy") == 7 &&

@@ -5,9 +5,10 @@
 Future releases use the C++ frontend. The Python frontend is deprecated.
 Python remains supported for plug-in experiment scripts.
 
-**Version 1.10.0** is the latest stable release of the native C++ application.
-It adds BIOS power relationship weight overrides and clock controls for
-qualified older NVIDIA drivers. See the [1.10.0 release notes](releases/RELEASE-NOTES-1.10.0.md).
+**Version 1.10.1** is the latest stable release of the native C++ application.
+It extends driver compatibility, adds the experimental GM204 power-table editor,
+and can export a local diagnostic ZIP for GitHub reports. See the
+[1.10.1 release notes](releases/RELEASE-NOTES-1.10.1.md).
 
 See the [release-note archive](releases/README.md) for earlier versions.
 

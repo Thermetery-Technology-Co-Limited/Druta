@@ -3,6 +3,7 @@
 Notes are listed newest first. Historical prerelease and unpublished-build notes
 remain available with their original scope and validation claims.
 
+- [1.10.1](RELEASE-NOTES-1.10.1.md) — latest stable native release
 - [1.10.1c](RELEASE-NOTES-1.10.1c.md) — native diagnostic prerelease
 - [1.10.1b](RELEASE-NOTES-1.10.1b.md) — native prerelease
 - [1.10.1a](RELEASE-NOTES-1.10.1a.md) — native prerelease
