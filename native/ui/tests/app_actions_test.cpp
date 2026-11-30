@@ -144,6 +144,19 @@ ImGuiWindow* open_menu(ViewState& v,const char* label){
     const auto& stack=ImGui::GetCurrentContext()->OpenPopupStack;
     return stack.empty()?nullptr:stack.back().Window;
 }
+void bug_report_menu(){
+    auto live=std::make_shared<SessionSnapshot>(fixture());
+    for(const auto presentation:{Presentation::classic,Presentation::focused}){
+        ViewState v;v.presentation=presentation;v.preview=false;v.live=live;
+        frame(v);
+        if(auto* menu=open_menu(v,"Device")){
+            ImGui::ActivateItemByID(menu->GetID("Create GitHub bug report ZIP..."));frame(v);
+            check(v.app_actions.save_bug_report_requested&&v.commands.empty(),
+                "both presentations request a local bug ZIP without submitting hardware commands");
+        }else check(false,"Device menu exposes bug report export");
+        ImGui::ClosePopupsExceptModals();frame(v);
+    }
+}
 ImGuiWindow* open_profile_popup(ViewState& v,const char* label="Profile actions"){
     auto* workspace=ImGui::FindWindowByName("Druta workspace");
     if(!workspace)return nullptr;
@@ -929,6 +942,6 @@ int main(int argc,char** argv) {
     ImGui::CreateContext();ImPlot::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.0f/60;
     ImFontConfig config;config.SizePixels=18;io.Fonts->AddFontDefault(&config);
     unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);apply_theme(1);
-    rendering();history_menu();clock_verification_menu();classic_menus();classic_device_and_help_menus();classic_header_and_profile_wording();classic_profile_selector();classic_quick_profiles();classic_profile_save();ImPlot::DestroyContext();ImGui::DestroyContext();
+    rendering();bug_report_menu();history_menu();clock_verification_menu();classic_menus();classic_device_and_help_menus();classic_header_and_profile_wording();classic_profile_selector();classic_quick_profiles();classic_profile_save();ImPlot::DestroyContext();ImGui::DestroyContext();
     std::printf("App actions: %d failures\n",failures);return failures?1:0;
 }

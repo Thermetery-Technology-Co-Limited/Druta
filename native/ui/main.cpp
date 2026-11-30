@@ -13,6 +13,7 @@
 #include "imgui_freetype.h"
 #include "refresh_policy.h"
 #include "ui_view.h"
+#include "bug_report.h"
 #include "device_recovery.h"
 #include "power_weight_host.h"
 #include <future>
@@ -46,6 +47,15 @@ constexpr wchar_t window_class[] = L"DrutaNativePreview";
 double now_seconds() {
     static const double frequency = [] { LARGE_INTEGER n{}; QueryPerformanceFrequency(&n); return double(n.QuadPart); }();
     LARGE_INTEGER n{}; QueryPerformanceCounter(&n); return double(n.QuadPart) / frequency;
+}
+std::string windows_version() {
+    OSVERSIONINFOW version{}; version.dwOSVersionInfoSize = sizeof(version);
+    const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+    using RtlGetVersion = LONG (WINAPI*)(OSVERSIONINFOW*);
+    const auto read = ntdll ? reinterpret_cast<RtlGetVersion>(GetProcAddress(ntdll, "RtlGetVersion")) : nullptr;
+    if (!read || read(&version) != 0) return "unavailable";
+    return std::to_string(version.dwMajorVersion) + "." + std::to_string(version.dwMinorVersion)
+        + "." + std::to_string(version.dwBuildNumber);
 }
 double process_seconds() {
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -1056,6 +1066,33 @@ struct App {
                 } else if(CommDlgExtendedError())actions.status="The report save dialog could not open.";
                 policy.note_activity(now_seconds());
             }
+        }
+        if(actions.save_bug_report_requested) {
+            actions.save_bug_report_requested=false;
+            const auto before=session?session->snapshot():view.live;
+            if(!before || view.preview || view.select_slot)
+                actions.status="No selected GPU session is available for a bug report.";
+            else try {
+                const auto report=druta::ui::capture_bug_report(*before,windows_version());
+                wchar_t filename[32768]=L"Druta-bug-report.zip";
+                OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
+                dialog.lpstrFile=filename;dialog.nMaxFile=static_cast<DWORD>(std::size(filename));
+                dialog.lpstrFilter=L"Bug report ZIP (*.zip)\0*.zip\0\0";dialog.lpstrDefExt=L"zip";
+                dialog.lpstrTitle=L"Save Druta bug report for GitHub";
+                dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT;
+                if(GetSaveFileNameW(&dialog)) {
+                    const auto after=session?session->snapshot():view.live;
+                    if(!after || view.select_slot || !druta::ui::app_target_matches(report.target,*after))
+                        actions.status="Adapter/session changed during the dialog; no bug report was saved.";
+                    else {
+                        const auto zip=druta::ui::encode_bug_report_zip(report);
+                        if(write_bytes(filename,zip.data(),static_cast<DWORD>(zip.size())))
+                            actions.status="Bug report ZIP saved locally. Review its files before attaching it to GitHub.";
+                        else actions.status="Could not write the bug report ZIP.";
+                    }
+                } else if(CommDlgExtendedError())actions.status="The bug report save dialog could not open.";
+                policy.note_activity(now_seconds());
+            } catch(const std::exception& error) { actions.status=std::string("Could not create bug report: ")+error.what(); }
         }
         if(actions.second_window) {
             const auto target=*actions.second_window;actions.second_window.reset();

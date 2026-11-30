@@ -94,9 +94,12 @@ add_library(druta_ui_shunt STATIC shunt_model.cpp shunt_view.cpp)
 target_link_libraries(druta_ui_shunt PUBLIC druta_ui_session druta_ui_vendor)
 add_library(druta_ui_monitor STATIC monitor_model.cpp monitor_view.cpp clock_monitor_view.cpp)
 target_link_libraries(druta_ui_monitor PUBLIC druta_ui_shunt)
-add_library(druta_ui_app_actions STATIC app_actions.cpp app_actions_view.cpp perf_diagnostics_view.cpp frequency_lock_view.cpp
+add_library(druta_ui_app_actions STATIC app_actions.cpp app_actions_view.cpp bug_report.cpp perf_diagnostics_view.cpp frequency_lock_view.cpp
   power_arbitration_view.cpp power_integral_view.cpp power_weights_view.cpp pascal_clock_view.cpp voltage_policy_view.cpp voltage_tables_view.cpp voltage_limits_view.cpp power_saving_view.cpp clock_gating_view.cpp)
 target_link_libraries(druta_ui_app_actions PUBLIC druta_ui_monitor druta_ui_vendor)
+add_executable(druta-ui-bug-report-test tests/bug_report_test.cpp)
+target_link_libraries(druta-ui-bug-report-test PRIVATE druta_ui_app_actions)
+add_test(NAME druta-ui-bug-report COMMAND druta-ui-bug-report-test)
 add_library(druta_ui_scoped_profile_view STATIC scoped_profile_view.cpp profile_catalog_view.cpp profile_capture_request.cpp policy_workspace_view.cpp)
 target_link_libraries(druta_ui_scoped_profile_view PUBLIC druta_ui_session druta_ui_vendor)
 if(MSVC)

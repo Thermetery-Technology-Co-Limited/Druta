@@ -19,6 +19,19 @@ Version 1.9.1 is the reference for ports of existing UI behavior. Future fronten
 C++, and Python remains available for plug-in experiment scripts. Vista/7
 qualification remains open.
 
+## Bug reports
+
+Choose **Device → Create GitHub bug report ZIP...** in either presentation.
+Choose a local destination, then review the four files in the ZIP before
+attaching it to an issue. The archive contains the selected device's cached
+readings, control availability and request ranges, driver and VBIOS versions,
+power-policy and rail evidence, and up to 100 retained operation entries.
+Creating it makes no new hardware request and does not upload anything.
+GPU UUIDs and lines containing local paths are omitted, but free-form driver
+messages should still be reviewed before public posting. Missing or stale
+readings are identified as such; a configured request does not prove physical
+effect.
+
 ## Live controls and profiles
 
 - **Clocks → Frequency locks / legacy P0** shows current-adapter lockable lists,

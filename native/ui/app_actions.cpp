@@ -42,7 +42,8 @@ std::wstring ascii(const std::string& text) {
 }
 AppTarget app_target(const SessionSnapshot& s) { return {s.generation,s.selected_slot,s.data.identity.uuid}; }
 void cancel_pending_app_actions(AppActionsState& state) {
-    state.restart_device.reset();state.second_window.reset();state.save_report_requested=false;state.exit_requested=false;
+    state.restart_device.reset();state.second_window.reset();state.save_report_requested=false;
+    state.save_bug_report_requested=false;state.exit_requested=false;
 }
 bool app_target_matches(const AppTarget& t,const SessionSnapshot& s) {
     return t.generation==s.generation && t.slot==s.selected_slot && t.uuid==s.data.identity.uuid;

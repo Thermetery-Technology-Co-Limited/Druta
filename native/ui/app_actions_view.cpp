@@ -174,6 +174,7 @@ void classic_device_menu(ViewState& state){
         if(state.classic_log_lines.size()>200)state.classic_log_lines.erase(state.classic_log_lines.begin());
     }
     if(ImGui::MenuItem("Save device report...")){capture_report(state);actions.save_report_requested=true;}
+    if(ImGui::MenuItem("Create GitHub bug report ZIP..."))actions.save_bug_report_requested=true;
     ImGui::EndDisabled();
     ImGui::BeginDisabled(!snapshot||snapshot->opening||snapshot->busy||bool(state.select_slot));
     if(ImGui::MenuItem("Refresh capabilities"))state.capability_refresh_requested=true;
@@ -689,6 +690,7 @@ void draw_app_actions_menu(ViewState& state) {
         if(ImGui::MenuItem("Device report...")){capture_report(state);actions.report_open=true;}
         if(ImGui::MenuItem("Copy device report")){capture_report(state);ImGui::SetClipboardText(actions.report->text.c_str());actions.status="Selected-device report copied.";}
         if(ImGui::MenuItem("Save device report...")){capture_report(state);actions.save_report_requested=true;}
+        if(ImGui::MenuItem("Create GitHub bug report ZIP..."))actions.save_bug_report_requested=true;
         ImGui::EndDisabled();
         ImGui::BeginDisabled(!state.live || state.live->opening || state.live->busy || bool(state.select_slot));
         if(ImGui::MenuItem("Refresh capabilities"))state.capability_refresh_requested=true;
