@@ -6,6 +6,15 @@
 Work on this repo alternates between those agents, so when either file gains a
 newer standing instruction, bring the other one up to date.
 
+## Release version names
+
+Follow the shared `x.y.z` convention: `x` changes only for a major release,
+`y` for added features, and `z` for fixes to the preceding release. Suffix a
+diagnostic prerelease with a Latin letter (`a`–`z`) when its cause or solution
+is established, or a Greek letter (`α`–`ω`) when the cause is uncertain and
+the build is gathering evidence. Greek diagnostics may not resolve the issue.
+Stable releases have no diagnostic suffix.
+
 ## Session-only tuning
 
 The C++ frontend is the release target. Python 1.9.1 provides a behavioral
