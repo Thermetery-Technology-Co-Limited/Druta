@@ -39,6 +39,17 @@ and boost packets for each tested mask width. The ordinary bug report contains
 cached parsed points, which cannot recover an unknown packet layout. Review the
 probe report before sharing it.
 
+If the app crashes, a separate Win32 window says **Oops! Druta has crashed**.
+It can close the failed process or restart a fresh session without reapplying
+tuning. A watchdog also offers **Keep waiting** if the app's window stops
+responding for roughly 30 seconds. A stalled worker that leaves the window
+responsive does not trigger this watchdog. The optional dump checkbox is off
+by default. When selected, the reporter saves a minidump and a small text
+summary under `%LOCALAPPDATA%\Druta\CrashReports`; click Close or Restart
+again after the save confirmation. Nothing is uploaded. Dumps can contain
+private process data, so inspect both files before sharing them. Closing or
+restarting Druta does not reset driver-held GPU settings.
+
 ## Live controls and profiles
 
 - **Clocks → Frequency locks / legacy P0** shows current-adapter lockable lists,
