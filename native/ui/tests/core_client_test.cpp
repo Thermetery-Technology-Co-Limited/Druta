@@ -1012,7 +1012,13 @@ TEST_NOINLINE void nominal_board_only_tests(const CoreApi& pa) {
     auto client = create_core_backend_for_test(a); std::string error; CHECK(client->open("0000:02:00.0", error));
     Command apply{Command::Operation::apply, ControlId::power, 250}, undo{Command::Operation::undo};
     const auto ready = client->read(true);
-    CHECK(ready.controls[2].writable && ready.controls[2].high == 500 && ready.power_policies.empty());
+    CHECK(ready.controls[2].writable && ready.controls[2].high == 500 &&
+          ready.controls[2].current == 200 && ready.power_policies.empty());
+    board = 350000;
+    const auto refreshed = client->read(true);
+    CHECK(refreshed.controls[2].writable && refreshed.controls[2].current == 350 &&
+          refreshed.power_policies.empty());
+    board = 200000;
     const auto pins_before = pin_writes, full_before = power_writes;
     CHECK(client->execute(apply).ok && nominal_sets == 1 && board == 250000);
     pin_present = true;

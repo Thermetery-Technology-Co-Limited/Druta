@@ -592,8 +592,12 @@ DC_API dc_status DC_CALL dc_cl_power_policies_read(dc_gpu* handle, dc_cl_confirm
                 put_error(transient, error);
                 return DC_E_UNAVAILABLE;
             }
+            // A missing Maxwell current-policy profile does not disable the
+            // independently qualified nominal NVML board-power route. The UI
+            // still requires no policy pins and exact board-request readback.
             const bool nominal = r.legacy_power_pair && handle->pl.nominal_nvml_available();
-            return put_message(nominal ? druta::backend::RmErrorKind::unsupported : druta::backend::RmErrorKind::invalid,
+            const bool unsupported = r.maxwell_nominal_only || nominal;
+            return put_message(unsupported ? druta::backend::RmErrorKind::unsupported : druta::backend::RmErrorKind::invalid,
                                *r.error, error);
         }
         if (r.remember) handle->cp.set_board_policy(r.remember);

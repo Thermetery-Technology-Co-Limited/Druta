@@ -730,7 +730,7 @@ class Client final : public IBackend {
         *st = in->statics; if (in->client->api_.power(in->client->gpu_, st, has, &value, &err) != DC_OK) return 1;
         *mw = value; in->statics = *st; return 0;
     }
-    enum class PowerCaptureFailure { other, legacy_nominal, transient_table };
+    enum class PowerCaptureFailure { other, unsupported_nominal, transient_table };
     bool power_capture(PowerSnapshot& out, std::string& why, bool allow_nominal = false,
                        PowerCaptureFailure* failure = nullptr) {
         if (!power_api()) { why = "Power policy interfaces unavailable"; return false; }
@@ -768,10 +768,10 @@ class Client final : public IBackend {
             status = read_table();
         }
         if (status != DC_OK) {
-            const bool legacy = status == DC_E_FAILED && error.kind == DC_ERR_UNSUPPORTED;
-            if (failure && legacy) *failure = PowerCaptureFailure::legacy_nominal;
+            const bool unsupported = status == DC_E_FAILED && error.kind == DC_ERR_UNSUPPORTED;
+            if (failure && unsupported) *failure = PowerCaptureFailure::unsupported_nominal;
             if (failure && transient()) *failure = PowerCaptureFailure::transient_table;
-            if (allow_nominal && legacy &&
+            if (allow_nominal && unsupported &&
                 count == 0 && pins == 0 && api_.power_set_nvml) {
                 const auto nominal = read_board_power_bounds(st, nullptr, PowerRange::nominal);
                 if (nominal && nominal->contains(*board)) {
@@ -1018,7 +1018,7 @@ class Client final : public IBackend {
         }
         const bool stock = cmd.operation == Command::Operation::stock;
         if (captured && current.nominal_only) bounds = current.nominal_only;
-        if (!captured && (!stock || failure == PowerCaptureFailure::legacy_nominal)) { result.message = "Power capture failed; no write issued: " + why; return result; }
+        if (!captured && (!stock || failure == PowerCaptureFailure::unsupported_nominal)) { result.message = "Power capture failed; no write issued: " + why; return result; }
         if (cmd.expected_power_state && (!captured || *cmd.expected_power_state != power_state_token(current))) { result.message = "Power requests or pins changed during profile application; no write issued"; return result; }
         if (cmd.expected_binding && (!captured || !binding_matches(cmd, board_binding(current)))) { result.message = "Board policy geometry changed; no write issued"; return result; }
         if (!bounds) { result.message = "Power bounds or XOC state unavailable. No write issued."; return result; }
