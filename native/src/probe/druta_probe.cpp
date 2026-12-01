@@ -13,7 +13,8 @@
 // from XP up and names what is missing instead of failing to load.
 //
 // Output goes to the console and to druta-probe-report.txt beside the EXE
-// (or in %TEMP%). Send that file back.
+// (or in %TEMP%). The complete returned V/F getter buffers are written to
+// the report file; inspect that file before sharing it.
 #include <windows.h>
 
 #include <algorithm>
@@ -69,6 +70,29 @@ public:
     void section(const char* title) {
         line("");
         line("== %s", title);
+    }
+
+    void vf_packet(unsigned gpu, std::uint32_t id, unsigned width, int status,
+                   const std::uint32_t request_masks[4], const void* reply,
+                   std::size_t size) {
+        // Keep the complete bounded reply, including unknown header fields and
+        // the tail. A guessed row layout cannot explain a getter that returns
+        // success with records in different positions on another GPU.
+        FILE* dest = file_ ? file_ : stdout;
+        std::fprintf(dest,
+                     "BEGIN_VF_PACKET gpu=%u id=0x%08X width=%u status=%d bytes=%u "
+                     "request_masks=%08X,%08X,%08X,%08X\n",
+                     gpu, id, width, status, static_cast<unsigned>(size),
+                     request_masks[0], request_masks[1], request_masks[2], request_masks[3]);
+        const auto* data = static_cast<const unsigned char*>(reply);
+        for (std::size_t offset = 0; offset < size; offset += 32) {
+            std::fprintf(dest, "%04X:", static_cast<unsigned>(offset));
+            for (std::size_t j = offset; j < std::min(size, offset + 32); ++j)
+                std::fprintf(dest, "%02X", data[j]);
+            std::fputc('\n', dest);
+        }
+        std::fputs("END_VF_PACKET\n", dest);
+        std::fflush(dest);
     }
 
 private:
@@ -808,7 +832,8 @@ void report_nvapi(Report& out) {
                 VfpCurve curve{};
                 curve.version = nvapi_ver<VfpCurve>(1);
                 for (std::uint32_t bit = 0; bit < width; ++bit) curve.masks[bit / 32] |= 1u << (bit % 32);
-                const auto requested = curve.masks[0];
+                const std::uint32_t requested_masks[4]{curve.masks[0], curve.masks[1],
+                                                        curve.masks[2], curve.masks[3]};
                 const int st = get_curve(handles[i], &curve);
                 std::uint32_t valid = 0, markers = 0;
                 if (!st) for (std::uint32_t row = 0; row < width; ++row) {
@@ -817,10 +842,11 @@ void report_nvapi(Report& out) {
                     markers += entry.u0 == 1 && !entry.freq_kHz && !entry.volt_uV;
                 }
                 out.line("  VfpCurve mask=%u status=%d version=0x%08X mask0=0x%08X expected0=0x%08X valid=%u marker=%u first=(%u,%u,%u) last=(%u,%u,%u)",
-                         width, st, curve.version, curve.masks[0], requested, valid, markers,
+                         width, st, curve.version, curve.masks[0], requested_masks[0], valid, markers,
                          curve.entries[0].u0, curve.entries[0].freq_kHz, curve.entries[0].volt_uV,
                          curve.entries[width - 1].u0, curve.entries[width - 1].freq_kHz,
                          curve.entries[width - 1].volt_uV);
+                out.vf_packet(i, 0x21537AD4, width, st, requested_masks, &curve, sizeof curve);
             }
         }
         if (auto get_boost = reinterpret_cast<PstatesFn>(query(0x23F1B133))) {
@@ -828,7 +854,8 @@ void report_nvapi(Report& out) {
                 BoostTable table{};
                 table.version = nvapi_ver<BoostTable>(1);
                 for (std::uint32_t bit = 0; bit < width; ++bit) table.masks[bit / 32] |= 1u << (bit % 32);
-                const auto requested = table.masks[0];
+                const std::uint32_t requested_masks[4]{table.masks[0], table.masks[1],
+                                                        table.masks[2], table.masks[3]};
                 const int st = get_boost(handles[i], &table);
                 std::uint32_t deltas = 0, markers = 0;
                 if (!st) for (std::uint32_t row = 0; row < width; ++row) {
@@ -838,9 +865,10 @@ void report_nvapi(Report& out) {
                         std::all_of(entry.w + 1, entry.w + 9, [](std::int32_t word) { return word == 0; });
                 }
                 out.line("  BoostTable mask=%u status=%d version=0x%08X mask0=0x%08X expected0=0x%08X nonzero_deltas=%u marker=%u first=(%d,%d) last=(%d,%d)",
-                         width, st, table.version, table.masks[0], requested, deltas, markers,
+                         width, st, table.version, table.masks[0], requested_masks[0], deltas, markers,
                          table.rows[0].w[0], table.rows[0].w[5],
                          table.rows[width - 1].w[0], table.rows[width - 1].w[5]);
+                out.vf_packet(i, 0x23F1B133, width, st, requested_masks, &table, sizeof table);
             }
         }
     }

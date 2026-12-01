@@ -32,6 +32,13 @@ messages should still be reviewed before public posting. Missing or stale
 readings are identified as such; a configured request does not prove physical
 effect.
 
+For an unavailable or misparsed V/F curve, also run the bundled
+`druta-probe.exe` and attach `druta-probe-report.txt` alongside the ZIP.
+The probe makes read-only getter calls and records the complete returned V/F
+and boost packets for each tested mask width. The ordinary bug report contains
+cached parsed points, which cannot recover an unknown packet layout. Review the
+probe report before sharing it.
+
 ## Live controls and profiles
 
 - **Clocks → Frequency locks / legacy P0** shows current-adapter lockable lists,

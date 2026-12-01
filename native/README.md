@@ -23,7 +23,9 @@ results, driver refusals and remaining qualification scope.
   package](ui/README.md#standalone-compatibility-on-older-windows).
 - `src/probe/`: `druta-probe.exe`, a read-only capability report for one
   Windows installation (see the file header). Run it on a legacy machine and
-  send back `druta-probe-report.txt`.
+  send back `druta-probe-report.txt`. It includes complete returned V/F and
+  boost getter packets for each bounded mask width, so a future parser can
+  inspect unknown layouts instead of inferring them from summary counts.
 
 ## Build
 
