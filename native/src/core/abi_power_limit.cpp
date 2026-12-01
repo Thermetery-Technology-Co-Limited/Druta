@@ -130,6 +130,25 @@ DC_API dc_status DC_CALL dc_pl_bounds(dc_gpu* handle, dc_cl_statics* statics, in
     });
 }
 
+DC_API dc_status DC_CALL dc_pl_nvml_bounds(dc_gpu* handle, int64_t* low, int64_t* high, dc_error* error) {
+    if (!handle || !low || !high || !error_ok(error)) return DC_E_ARGUMENT;
+    return guarded(error, [&]() -> dc_status {
+        druta::LockGuard guard(handle->gpu.lock());
+        const auto result = handle->pl.direct_nvml_bounds();
+        if (!result.range) {
+            const bool transient = result.error_kind == druta::backend::RmErrorKind::transient;
+            put_error(transient ? "NVML board range or request temporarily unreadable"
+                                : "NVML board control unavailable",
+                      transient ? DC_ERR_TRANSIENT : DC_ERR_UNSUPPORTED, error);
+            return DC_E_UNAVAILABLE;
+        }
+        *low = result.range->low;
+        *high = result.range->high;
+        put_error("", DC_ERR_NONE, error);
+        return DC_OK;
+    });
+}
+
 DC_API dc_status DC_CALL dc_pl_read_nvml(dc_gpu* handle, int32_t* has, uint32_t* mw) {
     if (!handle || !has || !mw) return DC_E_ARGUMENT;
     return guarded(nullptr, [&]() -> dc_status {

@@ -98,6 +98,8 @@ struct CoreApi {
     decltype(&dc_gpu_lock) lock = nullptr;
     decltype(&dc_gpu_unlock) unlock = nullptr;
     decltype(&dc_pl_bounds) power_bounds = nullptr;
+    decltype(&dc_pl_nvml_bounds) power_nvml_bounds = nullptr;
+    decltype(&dc_pl_read_nvml) power_read_nvml = nullptr;
     decltype(&dc_pl_set) power_set = nullptr;
     decltype(&dc_pl_set_nvml) power_set_nvml = nullptr;
     decltype(&dc_pl_message_get) power_message = nullptr;

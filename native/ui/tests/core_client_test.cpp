@@ -997,6 +997,20 @@ dc_status DC_CALL native_limit(dc_gpu*, dc_cl_statics* st, int32_t* has, uint32_
 int nominal_error_kind = DC_ERR_UNSUPPORTED;
 int nominal_sets = 0;
 bool nominal_mismatch = false;
+int direct_bounds_reads = 0, direct_request_reads = 0;
+int64_t direct_high_mw = 300000;
+bool direct_bounds_transient = false, direct_request_missing = false;
+dc_status DC_CALL direct_nvml_bounds(dc_gpu*, int64_t* low, int64_t* high, dc_error* error) {
+    ++direct_bounds_reads;
+    if (direct_bounds_transient) { error->kind = DC_ERR_TRANSIENT; return DC_E_UNAVAILABLE; }
+    *low = 100000; *high = direct_high_mw; return DC_OK;
+}
+dc_status DC_CALL direct_nvml_read(dc_gpu*, int32_t* has, uint32_t* mw) {
+    ++direct_request_reads;
+    *has = direct_request_missing ? 0 : 1;
+    *mw = direct_request_missing ? 0 : board;
+    return DC_OK;
+}
 dc_status DC_CALL no_private_table(dc_gpu*, dc_cl_confirm_fn, void*, dc_cl_policy_inputs_fn, void*,
                                    dc_policy_row*, uint32_t, uint32_t* count, dc_error* error) {
     *count = 0; error->kind = nominal_error_kind; return DC_E_FAILED;
@@ -1062,6 +1076,69 @@ TEST_NOINLINE void nominal_board_only_tests(const CoreApi& pa) {
     CHECK(!table_without_policy_writers->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
     CHECK(!table_without_policy_writers->execute(apply).may_have_changed && nominal_sets == partial_before + 2);
     board = previous; pin_present = previous_pin;
+}
+TEST_NOINLINE void pre_pascal_direct_nvml_power_tests(const CoreApi& pa) {
+    const auto prior_board = board;
+    const auto prior_arch = legacy_test_arch;
+    const auto prior_pin = pin_present;
+    board = 200000; pin_present = true; direct_high_mw = 300000;
+    direct_bounds_transient = direct_request_missing = false;
+    direct_bounds_reads = direct_request_reads = nominal_sets = 0;
+    auto direct = pa;
+    direct.frequency.architecture = legacy_arch; direct.i2c.architecture = legacy_arch;
+    direct.power_nvml_bounds = direct_nvml_bounds;
+    direct.power_read_nvml = direct_nvml_read;
+    direct.power_set_nvml = nominal_nvml_set;
+    direct.power = nullptr; direct.power_bounds = nullptr; direct.power_set = nullptr;
+    direct.policy_read = nullptr; direct.policy_set = nullptr;
+    direct.pins_get = nullptr; direct.pins_set = nullptr;
+    direct.capabilities = nullptr;
+    for (uint32_t architecture : {2u, 3u}) {
+        legacy_test_arch = architecture;
+        auto client = create_core_backend_for_test(direct);
+        std::string error; CHECK(client->open("0000:02:00.0", error));
+        const auto state = client->read(true);
+        CHECK(state.controls[static_cast<size_t>(ControlId::power)].writable &&
+              state.controls[static_cast<size_t>(ControlId::power)].high == 300 &&
+              state.controls[static_cast<size_t>(ControlId::power)].current == 200 &&
+              state.power_policies.empty());
+        const int baseline = nominal_sets;
+        const Command apply{Command::Operation::apply, ControlId::power, 250};
+        const Command undo{Command::Operation::undo};
+        CHECK(client->execute(apply).ok && board == 250000 && nominal_sets == baseline + 1);
+        CHECK(client->execute(undo).ok && board == 200000 && nominal_sets == baseline + 2);
+        CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 301}).may_have_changed &&
+              nominal_sets == baseline + 2);
+    }
+    legacy_test_arch = 3;
+    auto client = create_core_backend_for_test(direct);
+    std::string error; CHECK(client->open("0000:02:00.0", error));
+    direct_high_mw = 240000;
+    CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed &&
+          board == 200000);
+    direct_high_mw = 300000; direct_bounds_transient = true;
+    CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed &&
+          board == 200000);
+    direct_bounds_transient = false; direct_request_missing = true;
+    CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed &&
+          board == 200000);
+    direct_request_missing = false;
+    auto with_default = direct;
+    with_default.capabilities = capabilities;
+    auto stock_client = create_core_backend_for_test(with_default);
+    CHECK(stock_client->open("0000:02:00.0", error));
+    CHECK(stock_client->read(true).controls[static_cast<size_t>(ControlId::power)].stock_writable);
+    CHECK(stock_client->execute(Command{Command::Operation::apply, ControlId::power, 250}).ok && board == 250000);
+    CHECK(stock_client->execute(Command{Command::Operation::stock, ControlId::power}).ok && board == 200000);
+    nominal_mismatch = true;
+    CHECK(!stock_client->execute(Command{Command::Operation::apply, ControlId::power, 250}).ok && board == 251000);
+    nominal_mismatch = false;
+    CHECK(stock_client->execute(Command{Command::Operation::undo}).ok && board == 200000);
+    legacy_test_arch = 4;
+    auto newer = create_core_backend_for_test(direct); CHECK(newer->open("0000:02:00.0", error));
+    CHECK(!newer->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
+    CHECK(!newer->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed);
+    board = prior_board; pin_present = prior_pin; legacy_test_arch = prior_arch;
 }
 int transient_policy_failures = 0, transient_policy_attempts = 0;
 uint32_t external_board_on_transient = 0;
@@ -2169,6 +2246,7 @@ int main() {
     extended_power_collapse_tests(advanced_api);
     watt_policy_readback_tests(pa);
     nominal_board_only_tests(pa);
+    pre_pascal_direct_nvml_power_tests(pa);
     transient_board_power_tests(pa);
     native_power_limit_tests(pa);
     policy_refresh_tests(pa);
