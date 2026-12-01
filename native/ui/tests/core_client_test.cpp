@@ -20,7 +20,7 @@ int current = 40, writes = 0, mode = 0, range_fail = 0;
 int core_low = -1000, core_high = 2000, mem_low = -1000, mem_high = 2000, telemetry_fail = 0; uint32_t memory_p0 = 8000, memory_clock = 0; bool changed_id = false, no_device = false;
 int curve_div = 1, voltage_shift = 0, base_shift = 0, layout_shift = 0, curve_read_fail = 0;
 int clock_step_fail = 0; uint32_t test_clock_step = 1000; int32_t test_clock_measured = 1; bool nonlinear_curve = false;
-int core_value = 30, boost_value = 10, delta = 123, delta2 = 456, curve_failure = 0, curve_writes = 0, fan_mode = 0, fan_level = 40; bool fan_auto = false, fan_refuse = false, fan_post_fail = false, curve_corrupt = false, curve_geometry_corrupt = false; int fan_read_fail = 0;
+int core_value = 30, boost_value = 10, delta = 123, delta2 = 456, curve_failure = 0, curve_writes = 0, fan_mode = 0, fan_level = 40, last_core_preserve = -1; bool fan_auto = false, fan_refuse = false, fan_post_fail = false, curve_corrupt = false, curve_geometry_corrupt = false; int fan_read_fail = 0;
 dc_gpu* handle = reinterpret_cast<dc_gpu*>(1);
 uint32_t DC_CALL version() { return DC_ABI_VERSION; }
 dc_status DC_CALL enumerate(dc_gpu_entry*, size_t, size_t* n) { *n = 0; return DC_OK; }
@@ -51,8 +51,8 @@ int32_t DC_CALL clock_blackwell(dc_gpu*) { ++blackwell_calls; return requests_on
 dc_status DC_CALL scale(dc_gpu*, dc_mem_offset_scale* out) { out->scale = 2; std::memcpy(out->unit, "MHz eff", sizeof("MHz eff")); return DC_OK; }
 uint32_t DC_CALL step(dc_gpu*) { return 2; }
 dc_status DC_CALL setter(dc_gpu*, uint32_t type, double value, int32_t preserve, dc_outcome* out) {
-    CHECK(preserve == 1); ++writes;
-    if (type == 0) { core_value = static_cast<int>(value); delta = 999; out->ok = 1; return DC_OK; }
+    CHECK(preserve == 0 || preserve == 1); ++writes;
+    if (type == 0) { last_core_preserve = preserve; core_value = static_cast<int>(value); delta = 999; out->ok = 1; return DC_OK; }
     if (mode == 1) { current = static_cast<int>(value * 2) - 2; out->ok = 1; }
     else if (mode == 2) { out->ok = 0; }
     else { current = static_cast<int>(value * 2); out->ok = 1; }
@@ -323,6 +323,8 @@ dc_status DC_CALL perf_read_group(dc_gpu*,const char* name,uint32_t attempts,dc_
 }
 bool freq_locked=false, freq_reset_fails=false; uint32_t freq_min=0,freq_max=0; int freq_sets=0,freq_resets=0;
 dc_status DC_CALL freq_arch(dc_gpu*,uint32_t* value) {*value=7;return DC_OK;}
+uint32_t legacy_test_arch = 3;
+dc_status DC_CALL legacy_arch(dc_gpu*,uint32_t* value) {*value=legacy_test_arch;return DC_OK;}
 dc_status DC_CALL freq_export(const char*,const char*,void** out) {*out=reinterpret_cast<void*>(1);return DC_OK;}
 dc_status DC_CALL freq_caps(dc_gpu*,dc_capabilities* c) {c->present=DC_C_GFX_MIN|DC_C_GFX_MAX;c->gfx_min=300;c->gfx_max=900;return DC_OK;}
 dc_status DC_CALL freq_table(dc_gpu*,dc_clock_row* rows,size_t capacity,size_t* count) {
@@ -1043,6 +1045,22 @@ TEST_NOINLINE void nominal_board_only_tests(const CoreApi& pa) {
     nominal_mismatch = false;
     CHECK(client->execute(undo).ok && board == 200000 && nominal_sets == 4);
     CHECK(pin_writes == pins_before && power_writes == full_before);
+    // An opaque legacy table does not need the unrelated policy or extended
+    // power writers to set a qualified nominal NVML board request.
+    auto partial = a;
+    partial.power_set = nullptr; partial.power_message = nullptr;
+    partial.policy_set = nullptr; partial.policy_message = nullptr; partial.pins_set = nullptr;
+    auto nominal_without_policy_writers = create_core_backend_for_test(partial);
+    CHECK(nominal_without_policy_writers->open("0000:02:00.0", error));
+    CHECK(nominal_without_policy_writers->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
+    const int partial_before = nominal_sets;
+    CHECK(nominal_without_policy_writers->execute(apply).ok && board == 250000 && nominal_sets == partial_before + 1);
+    CHECK(nominal_without_policy_writers->execute(undo).ok && board == 200000 && nominal_sets == partial_before + 2);
+    partial.policy_read = policies;
+    auto table_without_policy_writers = create_core_backend_for_test(partial);
+    CHECK(table_without_policy_writers->open("0000:02:00.0", error));
+    CHECK(!table_without_policy_writers->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
+    CHECK(!table_without_policy_writers->execute(apply).may_have_changed && nominal_sets == partial_before + 2);
     board = previous; pin_present = previous_pin;
 }
 int transient_policy_failures = 0, transient_policy_attempts = 0;
@@ -2114,6 +2132,37 @@ int main() {
     CHECK(pb->execute(curve).ok && delta == 150000 && pb->read(true).curve[1].freq_mhz == 2160); CHECK(pb->execute(undo).ok && delta == 0 && delta2 == 0); nonlinear_curve = false; curve_div = 2; curve.expected_curve_freq_div = 2; delta = 123; delta2 = 456;
     CoreApi no_layout = pa; no_layout.curve_layout = nullptr; auto without_layout = create_core_backend_for_test(no_layout); CHECK(without_layout->open("0000:02:00.0", error)); auto layout_state = without_layout->read(false); CHECK(!layout_state.controls[0].writable && layout_state.controls[1].writable);
     CoreApi no_curve = pa; no_curve.curve = nullptr; auto without_curve = create_core_backend_for_test(no_curve); CHECK(without_curve->open("0000:02:00.0", error)); auto no_curve_state = without_curve->read(false); CHECK(!no_curve_state.controls[0].writable && no_curve_state.controls[1].writable);
+    CoreApi legacy_api = pa; legacy_api.frequency.architecture = legacy_arch; legacy_api.i2c.architecture = legacy_arch;
+    legacy_api.curve_layout = nullptr; legacy_api.curve = nullptr; legacy_api.snapshot = nullptr; legacy_api.apply_deltas = nullptr;
+    auto legacy = create_core_backend_for_test(legacy_api); CHECK(legacy->open("0000:02:00.0", error));
+    core_value = 30; delta = 123; const int legacy_writes = writes, legacy_curve_writes = curve_writes;
+    auto legacy_state = legacy->read(true); CHECK(legacy_state.controls[0].writable && legacy_state.curve.empty());
+    Command legacy_core{Command::Operation::apply, ControlId::core, 60};
+    const auto legacy_set = legacy->execute(legacy_core);
+    CHECK(legacy_set.ok && core_value == 60 && last_core_preserve == 0 && writes == legacy_writes + 1 && curve_writes == legacy_curve_writes && legacy_set.message.find("only the core offset was verified") != std::string::npos);
+    CHECK(legacy->execute(undo).ok && core_value == 30 && last_core_preserve == 0 && curve_writes == legacy_curve_writes && delta == 999);
+    for (uint32_t old_arch : {1u, 2u}) {
+        legacy_test_arch = old_arch;
+        auto older = create_core_backend_for_test(legacy_api); CHECK(older->open("0000:02:00.0", error));
+        CHECK(older->read(true).controls[0].writable);
+        CHECK(older->execute(legacy_core).ok && core_value == 60 && last_core_preserve == 0);
+        CHECK(older->execute(undo).ok && core_value == 30);
+    }
+    legacy_test_arch = 4;
+    auto newer = create_core_backend_for_test(legacy_api); CHECK(newer->open("0000:02:00.0", error));
+    CHECK(!newer->read(true).controls[0].writable);
+    const int newer_writes = writes; CHECK(!newer->execute(legacy_core).ok && writes == newer_writes);
+    legacy_test_arch = 0;
+    auto unidentified = create_core_backend_for_test(legacy_api); CHECK(unidentified->open("0000:02:00.0", error));
+    CHECK(!unidentified->read(true).controls[0].writable);
+    CHECK(!unidentified->execute(legacy_core).may_have_changed && writes == newer_writes);
+    legacy_test_arch = 3;
+    CoreApi legacy_with_curve = pa; legacy_with_curve.frequency.architecture = legacy_arch; legacy_with_curve.i2c.architecture = legacy_arch;
+    auto transient_curve = create_core_backend_for_test(legacy_with_curve); CHECK(transient_curve->open("0000:02:00.0", error));
+    CHECK(transient_curve->read(true).curve.size() == 2);
+    curve_read_fail = 3; const int transient_writes = writes;
+    CHECK(!transient_curve->execute(legacy_core).ok && writes == transient_writes);
+    curve_read_fail = 0; delta = 123; delta2 = 456;
     CoreApi no_reset = pa; no_reset.reset_curve = nullptr; auto partial_curve = create_core_backend_for_test(no_reset); CHECK(partial_curve->open("0000:02:00.0", error)); auto partial_state = partial_curve->read(true); CHECK(partial_state.curve_writable && !partial_state.curve_reset_writable);
     fresh = pb->read(true); curve.operation = Command::Operation::reset_curve; curve.expected_curve = fresh.curve; curve.curve_deltas.clear(); CHECK(pb->execute(curve).ok && delta == 0 && delta2 == 0); CHECK(pb->execute(undo).ok && delta == 123 && delta2 == 456);
     power_and_actions_tests(pa, advanced_api, undo, power, policy_cmd);

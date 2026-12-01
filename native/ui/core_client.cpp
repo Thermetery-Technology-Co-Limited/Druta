@@ -375,6 +375,7 @@ class Client final : public IBackend {
     }
     std::optional<uint32_t> clock_architecture_;
     bool clock_architecture_attempted_ = false, clock_step_measured_ = false, hold_architecture_attempted_ = false;
+    bool curve_ever_valid_ = false;
     uint32_t clock_step_khz_ = 0;
     uint64_t clock_sample_ = 0;
     void clock_tick(const dc_telemetry* telemetry) {
@@ -403,7 +404,7 @@ class Client final : public IBackend {
     // Integral receipts include the full adapter identity. Keep them immutable
     // on the heap so unrelated, recursively grouped Undo paths do not pay that
     // stack cost for every local record.
-    struct Undo { ControlId control; int32_t value = 0; uint32_t scale = 1; dc_vf_delta_snapshot curve{}; dc_vf_layout curve_layout{}; dc_fan_snapshot fan{}; std::optional<dc_fan_snapshot> fan_after; std::vector<dc_vf_point> curve_points; PowerSnapshot power; std::vector<Undo> group,completed; std::shared_ptr<const PolicyAnnotationPlan> annotation; bool curve_entry = false; bool advanced_entry = false; AdvancedId advanced{}; dc_clkdom_layout advanced_layout{}; bool rail_entry = false; RailUndo rail{}; std::optional<TimingBatchPlan> catalog_timing; std::optional<IcxProfileReceipt> catalog_icx; std::optional<I2cProfileReceipt> catalog_i2c; std::shared_ptr<const PowerIntegralPlan> catalog_integral; std::optional<VoltagePolicyReceipt> catalog_voltage_policy; std::optional<VoltageTablesReceipt> catalog_voltage_tables; std::optional<VoltageLimitsReceipt> catalog_voltage_limits; std::optional<PowerSavingReceipt> catalog_power_saving; std::optional<ClockGatingReceipt> catalog_clock_gating; std::optional<int32_t> attempted_memory; bool timing_memory_group=false;
+    struct Undo { ControlId control; int32_t value = 0; uint32_t scale = 1; dc_vf_delta_snapshot curve{}; dc_vf_layout curve_layout{}; dc_fan_snapshot fan{}; std::optional<dc_fan_snapshot> fan_after; std::vector<dc_vf_point> curve_points; PowerSnapshot power; std::vector<Undo> group,completed; std::shared_ptr<const PolicyAnnotationPlan> annotation; bool curve_entry = false; bool core_curve_captured = false; bool advanced_entry = false; AdvancedId advanced{}; dc_clkdom_layout advanced_layout{}; bool rail_entry = false; RailUndo rail{}; std::optional<TimingBatchPlan> catalog_timing; std::optional<IcxProfileReceipt> catalog_icx; std::optional<I2cProfileReceipt> catalog_i2c; std::shared_ptr<const PowerIntegralPlan> catalog_integral; std::optional<VoltagePolicyReceipt> catalog_voltage_policy; std::optional<VoltageTablesReceipt> catalog_voltage_tables; std::optional<VoltageLimitsReceipt> catalog_voltage_limits; std::optional<PowerSavingReceipt> catalog_power_saving; std::optional<ClockGatingReceipt> catalog_clock_gating; std::optional<int32_t> attempted_memory; bool timing_memory_group=false;
         uint64_t max_hold_only=0;
         int32_t clock_mode = 0;
     };
@@ -702,8 +703,9 @@ class Client final : public IBackend {
         }
         return std::nullopt;
     }
-    bool power_base_api() const { return api_.lock && api_.unlock && api_.power && api_.capabilities && api_.power_bounds && api_.power_set && api_.power_message; }
-    bool power_api() const { return power_base_api() && api_.policy_read && api_.policy_set && api_.policy_message && api_.pins_get && api_.pins_set; }
+    bool power_bounds_api() const { return api_.power && api_.capabilities && api_.power_bounds; }
+    bool power_capture_api() const { return power_bounds_api() && api_.lock && api_.unlock && api_.policy_read && api_.pins_get; }
+    bool power_api() const { return power_capture_api() && api_.power_set && api_.power_message && api_.policy_set && api_.policy_message && api_.pins_set; }
     dc_cl_statics power_statics() {
         dc_cl_statics st{}; st.size = sizeof(st); dc_capabilities caps{}; caps.size = sizeof(caps);
         if (retry(api_.capabilities, gpu_, &caps) == DC_OK) {
@@ -733,7 +735,7 @@ class Client final : public IBackend {
     enum class PowerCaptureFailure { other, unsupported_nominal, transient_table };
     bool power_capture(PowerSnapshot& out, std::string& why, bool allow_nominal = false,
                        PowerCaptureFailure* failure = nullptr) {
-        if (!power_api()) { why = "Power policy interfaces unavailable"; return false; }
+        if (!power_capture_api()) { why = "Power policy read interfaces unavailable"; return false; }
         dc_cl_statics st{};
         std::optional<uint32_t> board;
         uint32_t ids[32]{}; int64_t values[32]{}; uint32_t pins = 0;
@@ -784,6 +786,7 @@ class Client final : public IBackend {
             why = error.message[0] ? error.message : "Could not read the power policy table";
             return false;
         }
+        if (!power_api()) { why = "Power policy write interfaces unavailable"; return false; }
         if (!count || count > 32) {
             why = !count ? "The driver returned an empty power policy table" : "Power policy count exceeds the supported table size";
             return false;
@@ -946,7 +949,7 @@ class Client final : public IBackend {
         return result;
     }
     ActionResult execute_power(const Command& cmd, bool undoing) {
-        ActionResult result{}; if (!power_base_api()) { result.message = "Power control interfaces unavailable"; return result; }
+        ActionResult result{}; if (!power_capture_api()) { result.message = "Power control read interfaces unavailable"; return result; }
         if (api_.lock(gpu_) != DC_OK) { result.message = "Could not lock GPU"; return result; }
         struct Unlock { CoreApi& api; dc_gpu* gpu; ~Unlock() { api.unlock(gpu); } } unlock{api_, gpu_};
         dc_cl_statics st{};
@@ -963,6 +966,7 @@ class Client final : public IBackend {
         if (undoing) {
             const PowerSnapshot saved = undo_.back().power;
             if (!captured || !power_geometry(saved, current)) { result.message = "Power Undo refused: " + (captured ? std::string("policy geometry changed") : why); return result; }
+            if (!saved.nominal_only && !power_api()) { result.message = "Power Undo requires the full policy write interfaces"; return result; }
             if (saved.nominal_only) {
                 if (!current.nominal_only->contains(saved.board)) { result.message = "Saved board request is outside the current NVML range"; return result; }
                 bool ok = true;
@@ -1019,6 +1023,7 @@ class Client final : public IBackend {
         const bool stock = cmd.operation == Command::Operation::stock;
         if (captured && current.nominal_only) bounds = current.nominal_only;
         if (!captured && (!stock || failure == PowerCaptureFailure::unsupported_nominal)) { result.message = "Power capture failed; no write issued: " + why; return result; }
+        if ((!captured || !current.nominal_only) && !power_api()) { result.message = "Full power policy write interfaces unavailable; no write issued"; return result; }
         if (cmd.expected_power_state && (!captured || *cmd.expected_power_state != power_state_token(current))) { result.message = "Power requests or pins changed during profile application; no write issued"; return result; }
         if (cmd.expected_binding && (!captured || !binding_matches(cmd, board_binding(current)))) { result.message = "Board policy geometry changed; no write issued"; return result; }
         if (!bounds) { result.message = "Power bounds or XOC state unavailable. No write issued."; return result; }
@@ -1670,7 +1675,18 @@ class Client final : public IBackend {
             if (!point || !delta) { why = "Incomplete V/F point geometry"; return false; }
         }
         for (uint32_t i = 0; i < curve.count; ++i) { auto it = std::find_if(snap.deltas, snap.deltas + snap.count, [&](const dc_vf_delta& d) { return d.idx == curve.points[i].idx; }); if (it == snap.deltas + snap.count || it->delta_khz != curve.points[i].delta_khz) { why = "V/F reads disagree"; return false; } }
-        points.assign(curve.points, curve.points + curve.count); if (captured_layout) *captured_layout = layout; return true;
+        points.assign(curve.points, curve.points + curve.count); if (captured_layout) *captured_layout = layout;
+        curve_ever_valid_ = true;
+        return true;
+    }
+    bool legacy_core_offset_architecture() {
+        uint32_t architecture = 0;
+        if (api_.frequency.architecture && retry(api_.frequency.architecture, gpu_, &architecture) == DC_OK && architecture)
+            clock_architecture_ = architecture;
+        // An unknown architecture never weakens the curve requirement. This
+        // fallback is for a paired legacy GPU with an independently readable
+        // P0 core offset, not for a failed V/F read on a newer architecture.
+        return clock_architecture_ && *clock_architecture_ >= 1 && *clock_architecture_ <= 3;
     }
     static bool same_curve_layout(const dc_vf_layout& a, const dc_vf_layout& b) {
         if (!a.n_entries || a.n_entries != b.n_entries || a.gpu_count != b.gpu_count || a.other_count != b.other_count || a.freq_div != b.freq_div) return false;
@@ -1762,7 +1778,11 @@ class Client final : public IBackend {
             if (!api_.set_offset || !api_.range || retry(api_.range, gpu_, memory ? 2u : 0u, &r) != DC_OK || !r.present) { why = "offset range unavailable"; return false; }
             uint32_t step = 1, grid = 0; int32_t measured = 0;
             if (memory) { if (!api_.scale || !api_.step || retry(api_.scale, gpu_, &scale) != DC_OK || !scale.scale || !(step = api_.step(gpu_))) { why = "memory scale or step unavailable"; return false; } }
-            else if (!api_.snapshot || !api_.apply_deltas || !api_.clock_step || retry(api_.clock_step, gpu_, &grid, &measured) != DC_OK || !grid || !curve_table(item.undo.curve, item.undo.curve_points, why, &item.undo.curve_layout)) { why = "core curve or grid unavailable"; return false; }
+            else {
+                if (!api_.clock_step || retry(api_.clock_step, gpu_, &grid, &measured) != DC_OK || !grid) { why = "core clock grid unavailable"; return false; }
+                item.undo.core_curve_captured = curve_table(item.undo.curve, item.undo.curve_points, why, &item.undo.curve_layout);
+                if (!item.undo.core_curve_captured && (!legacy_core_offset_architecture() || curve_ever_valid_)) { why = "core curve unavailable after a prior valid read, or architecture is not legacy"; return false; }
+            }
             auto encoded = [grid](double value) { const double whole = std::trunc(value); const double want = std::nearbyint(whole / (grid / 1000.0)) * (grid / 1000.0); return std::ceil(want); };
             if (r.current < r.low || r.current > r.high || (memory ? (static_cast<int64_t>(r.current) % step != 0 || (static_cast<double>(r.current) / scale.scale) * scale.scale != r.current) : encoded(r.current) != r.current)) { why = "prior offset cannot be restored"; return false; }
             item.undo.value = r.current; item.undo.scale = scale.scale;
@@ -1895,7 +1915,7 @@ class Client final : public IBackend {
         ScopedSnapshot snapshot; snapshot.target = {id.uuid, id.slot};
         bool xoc = false; const bool xoc_known = effective_xoc(xoc);
         dc_cl_statics power_st = power_statics();
-        const auto bounds = power_base_api() && xoc_known ? read_board_power_bounds(power_st) : std::nullopt;
+        const auto bounds = power_bounds_api() && xoc_known ? read_board_power_bounds(power_st) : std::nullopt;
         PowerSnapshot power; std::string why;
         if (power_capture(power, why)) {
             if (power_before) *power_before = power;
@@ -2695,10 +2715,11 @@ class Client final : public IBackend {
         }
         if(saved.rail_entry){if(!rail_service_)return false;return rail_undo_current(saved.rail,rail_service_->read());}
         if(saved.advanced_entry){auto current=std::make_unique<Undo>();std::string why;return advanced_capture(saved.advanced,*current,why)&&current->value==saved.value&&layout_equal(current->advanced_layout,saved.advanced_layout);}
-        if(saved.curve_entry||saved.control==ControlId::core){dc_vf_delta_snapshot curve{};dc_vf_layout layout{};std::vector<dc_vf_point> points;std::string why;
+        if(saved.curve_entry||(saved.control==ControlId::core&&saved.core_curve_captured)){dc_vf_delta_snapshot curve{};dc_vf_layout layout{};std::vector<dc_vf_point> points;std::string why;
             if(!curve_table(curve,points,why,&layout)||!same_curve(curve,saved.curve)||!same_curve_layout(layout,saved.curve_layout)||!same_curve_mapping(saved.curve_points,points,curve.freq_div))return false;
             if(saved.control==ControlId::core){dc_offset_range range{};if(retry(api_.range,gpu_,0u,&range)!=DC_OK||!range.present||range.current!=saved.value)return false;}return true;
         }
+        if(saved.control==ControlId::core){dc_offset_range range{};return retry(api_.range,gpu_,0u,&range)==DC_OK&&range.present&&range.current==saved.value;}
         if(saved.control==ControlId::memory){dc_offset_range range{};dc_mem_offset_scale scale{};return retry(api_.range,gpu_,2u,&range)==DC_OK&&range.present&&range.current==saved.value&&retry(api_.scale,gpu_,&scale)==DC_OK&&scale.scale==saved.scale;}
         if(saved.control==ControlId::boost){int32_t current=0;return retry(api_.boost,gpu_,&current)==DC_OK&&current==saved.value;}
         if(saved.control==ControlId::fan){
@@ -3064,7 +3085,7 @@ class Client final : public IBackend {
                 ProfileItem after; if (!profile_item(before.control,nullptr,after,why)) return false;
                 if (before.control==ControlId::power) return before.power.board==after.undo.power.board && before.power.pin_ids==after.undo.power.pin_ids && before.power.pin_values==after.undo.power.pin_values;
                 if (before.control==ControlId::fan) return std::memcmp(&before.fan,&after.undo.fan,sizeof(before.fan))==0;
-                if (before.control==ControlId::core) return before.value==after.undo.value && same_curve(before.curve,after.undo.curve) && same_curve_mapping(before.curve_points,after.undo.curve_points,after.undo.curve.freq_div);
+                if (before.control==ControlId::core) return before.value==after.undo.value && before.core_curve_captured==after.undo.core_curve_captured && (!before.core_curve_captured || (same_curve(before.curve,after.undo.curve) && same_curve_mapping(before.curve_points,after.undo.curve_points,after.undo.curve.freq_div)));
                 return before.value==after.undo.value && before.scale==after.undo.scale;
             };
             auto& group=undo_.back().group;
@@ -3433,7 +3454,7 @@ public:
     }
     void close() override {
         if (!prepare_close().ok) return;
-        clock_monitor_.reset(); clock_architecture_.reset(); clock_architecture_attempted_ = false; hold_architecture_attempted_ = false;
+        clock_monitor_.reset(); clock_architecture_.reset(); clock_architecture_attempted_ = false; hold_architecture_attempted_ = false; curve_ever_valid_ = false;
         offset_checks_.clear(); clock_driver_.clear(); clock_vbios_.clear(); verified_xoc_request_mw_.reset(); nominal_board_only_ = false;
         clear_power_capture_error();
         clock_step_measured_ = false; clock_step_khz_ = 0; clock_sample_ = 0;
@@ -3503,7 +3524,7 @@ public:
                 double div = mem ? scale.scale : 1; c.availability = Availability::available;
                 c.current = r.current / div; c.low = r.low / div; c.high = r.high / div; c.stock = 0;
                 c.unit = mem ? scale.unit : "MHz"; c.step = mem ? std::optional<double>(step / div) : std::nullopt;
-                c.writable = api_.set_offset && (mem || (api_.snapshot && api_.apply_deltas && api_.clock_step && api_.curve && api_.curve_layout)); c.stock_writable = c.writable; c.detail.clear();
+                c.writable = api_.set_offset && (mem || (api_.clock_step && ((api_.snapshot && api_.apply_deltas && api_.curve && api_.curve_layout) || (clock_architecture_ && *clock_architecture_ >= 1 && *clock_architecture_ <= 3 && !curve_ever_valid_)))); c.stock_writable = c.writable; c.detail.clear();
             } else failure(c, !api_.range || (mem && (!api_.scale || !api_.step)), "Fresh offset range or scale unavailable");
         }
         auto& fan = last_.controls[index(ControlId::fan)]; dc_fan_state fs{}; fs.size = sizeof(fs); dc_fan_capabilities fc{}; fc.size = sizeof(fc);
@@ -3533,8 +3554,8 @@ public:
         auto& power = last_.controls[index(ControlId::power)];
         // Use the same runtime bounds for the slider and Apply. The global
         // XOC ceiling does not establish an extended route on this adapter.
-        bool bounds_unsupported = !power_base_api();
-        auto bounds = power_base_api() ? read_board_power_bounds(st, &bounds_unsupported) : std::nullopt;
+        bool bounds_unsupported = !power_bounds_api();
+        auto bounds = power_bounds_api() ? read_board_power_bounds(st, &bounds_unsupported) : std::nullopt;
         if (!details && nominal_board_only_ && bounds && bounds->xoc)
             bounds = read_board_power_bounds(st, &bounds_unsupported, PowerRange::nominal);
         last_.xoc_power_range_note = bounds ? xoc_power_range_note(*bounds) : std::string();
@@ -3561,7 +3582,7 @@ public:
                 auto capture_failure = PowerCaptureFailure::other;
                 last_policy_capture_ = policy_now;
                 dc_current_row currents[32]{}; uint32_t current_count = 0; bool current_answered = false;
-                if (power_api() && api_.lock(gpu_) == DC_OK) {
+                if (power_capture_api() && api_.lock(gpu_) == DC_OK) {
                     captured_ok = power_capture(captured, reason, true, &capture_failure);
                     if (captured_ok && !captured.nominal_only && api_.current_limits) {
                         for (int attempt = 0; attempt < 2; ++attempt) { for (auto& row : currents) { row = {}; row.size = sizeof(row); } current_count = 0;
@@ -3900,8 +3921,8 @@ public:
             const auto fresh = read(true);
             if (!fresh.connected) { result.message = fresh.status; return result; }
             auto st = power_statics();
-            bool unsupported = !power_base_api();
-            const auto xoc = power_base_api() ? read_board_power_bounds(st, &unsupported, PowerRange::xoc) : std::nullopt;
+            bool unsupported = !power_bounds_api();
+            const auto xoc = power_bounds_api() ? read_board_power_bounds(st, &unsupported, PowerRange::xoc) : std::nullopt;
             const auto power_note = xoc ? xoc_power_range_note(*xoc) :
                 unsupported ? "XOC board request range unavailable." : "XOC board request range temporarily unreadable.";
             auto inventory = std::make_shared<VbiosOverrideInventory>();
@@ -4325,7 +4346,7 @@ public:
             if (undoing && result.ok) undo_.pop_back(); return result;
         }
         const bool memory = control == ControlId::memory;
-        if ((!memory && control != ControlId::core) || !api_.range || !api_.set_offset || (memory && (!api_.scale || !api_.step)) || (!memory && (!api_.snapshot || !api_.apply_deltas || !api_.clock_step))) { result.message = "Offset interface unavailable"; return result; }
+        if ((!memory && control != ControlId::core) || !api_.range || !api_.set_offset || (memory && (!api_.scale || !api_.step)) || (!memory && (!api_.clock_step || ((!api_.snapshot || !api_.apply_deltas) && !legacy_core_offset_architecture())))) { result.message = "Offset interface unavailable"; return result; }
         dc_offset_range before{}; dc_mem_offset_scale scale{}; scale.scale = 1;
         const uint32_t type = memory ? 2u : 0u;
         if (retry(api_.range, gpu_, type, &before) != DC_OK || !before.present || (memory && (retry(api_.scale, gpu_, &scale) != DC_OK || !scale.scale))) { result.message = "Offset readback or scale unavailable; no write issued"; return result; }
@@ -4339,8 +4360,21 @@ public:
         if (undoing && memory && undo_.back().scale != scale.scale) { result.message = "Memory offset scale changed; Undo retained with no write issued"; return result; }
         if(undoing&&memory&&undo_.back().attempted_memory&&before.current!=undo_.back().value&&before.current!=*undo_.back().attempted_memory){result.message="Selected memory request changed outside the catalog attempt; Undo retained";return result;}
         if (!memory) {
-            std::string why; if (!curve_table(prior.curve, prior.curve_points, why, &prior.curve_layout)) { result.message = "Complete V/F curve snapshot unavailable; no write issued"; return result; }
-            if (undoing && (!same_curve_geometry(prior.curve, undo_.back().curve) || !same_curve_layout(prior.curve_layout, undo_.back().curve_layout) || !same_curve_mapping(undo_.back().curve_points, prior.curve_points, prior.curve.freq_div))) { result.message = "V/F geometry changed; core Undo retained with no write issued"; return result; }
+            const bool saved_curve = undoing && undo_.back().core_curve_captured;
+            if (!undoing || saved_curve) {
+                std::string why;
+                prior.core_curve_captured = curve_table(prior.curve, prior.curve_points, why, &prior.curve_layout);
+                if (!prior.core_curve_captured && (saved_curve || !legacy_core_offset_architecture() || curve_ever_valid_)) {
+                    result.message = "Complete V/F curve snapshot unavailable; no write issued"; return result;
+                }
+                if (saved_curve && (!same_curve_geometry(prior.curve, undo_.back().curve) ||
+                    !same_curve_layout(prior.curve_layout, undo_.back().curve_layout) ||
+                    !same_curve_mapping(undo_.back().curve_points, prior.curve_points, prior.curve.freq_div))) {
+                    result.message = "V/F geometry changed; core Undo retained with no write issued"; return result;
+                }
+            } else if (!legacy_core_offset_architecture()) {
+                result.message = "Core offset-only Undo requires the same legacy architecture; no write issued"; return result;
+            }
         }
         double target = undoing ? static_cast<double>(undo_.back().value) / scale.scale : (cmd.operation == Command::Operation::stock ? 0.0 : cmd.value);
         double scaled = target * scale.scale;
@@ -4351,9 +4385,10 @@ public:
         if(memory&&catalog_memory_guard_)prior.attempted_memory=units;
         if (units == before.current && (!undoing || memory)) { result.ok = true; result.readback = target; result.message = "Offset already matches"; if (undoing) undo_.pop_back(); return result; }
         if(!undoing){if(memory)before_history("memory",[this]{return history_daily({ControlId::memory});});else before_full_history("core-offset");}
+        if (!memory && !undoing && !prior.core_curve_captured && curve_ever_valid_) { result.message = "V/F curve became readable during capture; refresh before changing the core offset"; return result; }
         if (!undoing) remember(prior);
         dc_outcome out{}; dc_status status = DC_OK;
-        if (units != before.current) { status = api_.set_offset(gpu_, type, target, 1, &out); result.may_have_changed = true; }
+        if (units != before.current) { status = api_.set_offset(gpu_, type, target, memory || (undoing ? undo_.back().core_curve_captured : prior.core_curve_captured), &out); result.may_have_changed = true; }
         dc_offset_range after{}; dc_gpu_identity check{};
         if (!identity(check) || retry(api_.range, gpu_, type, &after) != DC_OK || !after.present) { result.message = "Offset readback unavailable; Undo retained"; return result; }
         result.readback = static_cast<double>(after.current) / scale.scale;
@@ -4361,7 +4396,9 @@ public:
         result.message = out.message[0] ? out.message : (result.ok ? "Offset applied" : "Offset write failed");
         if (after.current != units) result.message += "; readback differs from requested value";
         if (!memory && units != target) result.message += "; request was snapped to the card's clock grid";
-        if (undoing && !memory && result.ok) {
+        if (!memory && !(undoing ? undo_.back().core_curve_captured : prior.core_curve_captured))
+            result.message += "; V/F shape was unavailable, so only the core offset was verified";
+        if (undoing && !memory && result.ok && undo_.back().core_curve_captured) {
             const auto& saved = undo_.back().curve; dc_outcome curve_out{};
             const auto curve_status = api_.apply_deltas(gpu_, saved.deltas, saved.count, &curve_out); result.may_have_changed = true;
             dc_vf_delta_snapshot got{}; dc_vf_layout got_layout{}; std::vector<dc_vf_point> got_points; std::string why;
