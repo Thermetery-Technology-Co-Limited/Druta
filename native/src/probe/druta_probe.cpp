@@ -798,6 +798,51 @@ void report_nvapi(Report& out) {
             const int st = get_ram_type(handles[i], &type);
             out.line("  RAM type: status=%d id=%u", st, type);
         }
+        // The main UI requires BOTH of these readers to return a complete
+        // point set. Inspect bounded masks to distinguish a missing getter,
+        // a different width, and the all-row placeholder response.
+        using namespace druta::backend;
+        constexpr std::uint32_t widths[]{1, 2, 4, 8, 16, 32, 64, 96, 128};
+        if (auto get_curve = reinterpret_cast<PstatesFn>(query(0x21537AD4))) {
+            for (std::uint32_t width : widths) {
+                VfpCurve curve{};
+                curve.version = nvapi_ver<VfpCurve>(1);
+                for (std::uint32_t bit = 0; bit < width; ++bit) curve.masks[bit / 32] |= 1u << (bit % 32);
+                const auto requested = curve.masks[0];
+                const int st = get_curve(handles[i], &curve);
+                std::uint32_t valid = 0, markers = 0;
+                if (!st) for (std::uint32_t row = 0; row < width; ++row) {
+                    const auto& entry = curve.entries[row];
+                    valid += entry.volt_uV > 0 && entry.freq_kHz >= 1000;
+                    markers += entry.u0 == 1 && !entry.freq_kHz && !entry.volt_uV;
+                }
+                out.line("  VfpCurve mask=%u status=%d version=0x%08X mask0=0x%08X expected0=0x%08X valid=%u marker=%u first=(%u,%u,%u) last=(%u,%u,%u)",
+                         width, st, curve.version, curve.masks[0], requested, valid, markers,
+                         curve.entries[0].u0, curve.entries[0].freq_kHz, curve.entries[0].volt_uV,
+                         curve.entries[width - 1].u0, curve.entries[width - 1].freq_kHz,
+                         curve.entries[width - 1].volt_uV);
+            }
+        }
+        if (auto get_boost = reinterpret_cast<PstatesFn>(query(0x23F1B133))) {
+            for (std::uint32_t width : widths) {
+                BoostTable table{};
+                table.version = nvapi_ver<BoostTable>(1);
+                for (std::uint32_t bit = 0; bit < width; ++bit) table.masks[bit / 32] |= 1u << (bit % 32);
+                const auto requested = table.masks[0];
+                const int st = get_boost(handles[i], &table);
+                std::uint32_t deltas = 0, markers = 0;
+                if (!st) for (std::uint32_t row = 0; row < width; ++row) {
+                    const auto& entry = table.rows[row];
+                    deltas += entry.w[5] != 0;
+                    markers += entry.w[0] == 1 &&
+                        std::all_of(entry.w + 1, entry.w + 9, [](std::int32_t word) { return word == 0; });
+                }
+                out.line("  BoostTable mask=%u status=%d version=0x%08X mask0=0x%08X expected0=0x%08X nonzero_deltas=%u marker=%u first=(%d,%d) last=(%d,%d)",
+                         width, st, table.version, table.masks[0], requested, deltas, markers,
+                         table.rows[0].w[0], table.rows[0].w[5],
+                         table.rows[width - 1].w[0], table.rows[width - 1].w[5]);
+            }
+        }
     }
 }
 
