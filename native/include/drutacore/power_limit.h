@@ -55,6 +55,9 @@ DC_API dc_status DC_CALL dc_pl_request_bounds(const dc_cl_statics* statics, int3
  * this interval. When using client bounds, the returned static default belongs to that route. */
 DC_API dc_status DC_CALL dc_pl_bounds(dc_gpu* gpu, dc_cl_statics* statics, int32_t xoc, int64_t* low,
                                       int64_t* high, dc_error* error);
+/* Independent NVML board range. Requires a live NVML setter, constraints and configured limit
+ * on the selected adapter. No power-policy table or pin capture is involved. */
+DC_API dc_status DC_CALL dc_pl_nvml_bounds(dc_gpu* gpu, int64_t* low, int64_t* high, dc_error* error);
 /* _read_power_limit_nvml: *has 0 is None. No live read. */
 DC_API dc_status DC_CALL dc_pl_read_nvml(dc_gpu* gpu, int32_t* has, uint32_t* mw);
 /* Configured board request on the established route. *has 0 means unavailable. */

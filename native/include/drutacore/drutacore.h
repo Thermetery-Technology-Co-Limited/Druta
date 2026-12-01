@@ -1141,7 +1141,8 @@ typedef int32_t (DC_CALL *dc_cl_policy_inputs_fn)(void* context, int32_t* has_bo
                                                   dc_cl_statics* statics);
 /* GPU.read_power_policies: DC_OK with the rows. A temporarily unreadable table returns
  * DC_E_UNAVAILABLE and DC_ERR_TRANSIENT. DC_E_FAILED reports DC_ERR_UNSUPPORTED for a witnessed
- * legacy power envelope with a qualified nominal NVML board request, DC_ERR_INVALID for other
+ * legacy power envelope or pre-Pascal policy gap with a qualified nominal NVML board request,
+ * DC_ERR_INVALID for other
  * table failures, or the guard's DC_ERR_TRANSIENT for an exception. Table failures return no rows
  * and put the diagnostic in error->message. DC_E_CALLER means inputs returned nonzero. confirm is
  * get_current_limits' callback; inputs must not be NULL. A unique board candidate is stored as

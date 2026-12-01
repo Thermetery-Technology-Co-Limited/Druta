@@ -47,7 +47,7 @@ std::string request_failed(const EscapeResult& r, std::uint32_t rm_status) {
 }
 
 // NVML's architecture enum, as _current_limit_state names the two legacy FE generations.
-constexpr std::uint32_t kArchTuring = 6, kArchAmpere = 7;
+constexpr std::uint32_t kArchFermi = 1, kArchMaxwell = 3, kArchTuring = 6, kArchAmpere = 7;
 
 // Python's format(value_ma / 1000, ".3f").rstrip("0").rstrip("."): three decimals of mA are exact.
 std::string amps(std::int64_t value_ma) {
@@ -758,6 +758,12 @@ ReadPoliciesResult CurrentLimits::read_power_policies(ConfirmDerivedClamp confir
                                                       ReadPolicyInputs inputs, void* inputs_context) {
     ReadPoliciesResult out;
     if (!rm_.profile_supported()) {
+        // Pre-Pascal generations have no validated current-policy descriptors.
+        // The separate nominal NVML board-power route may still qualify on
+        // this adapter; do not invent a current-policy row.
+        const auto architecture = telemetry_.arch();
+        out.legacy_nominal_only = architecture && *architecture >= kArchFermi &&
+                                  *architecture <= kArchMaxwell && rm_.generation_policies().empty();
         out.error = "current policies are not validated for this GPU generation";
         return out;
     }

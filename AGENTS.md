@@ -116,6 +116,16 @@ This file is shared by Codex, Grok and Claude Code (`CLAUDE.md` imports it).
 Work on this repo alternates between those agents, so when either file gains a
 newer standing instruction, bring the other one up to date.
 
+# Release version names
+
+Use `x.y.z` for stable releases. Increase `x` only for a major release,
+increase `y` when adding features, and increase `z` for fixes to the preceding
+release. A diagnostic prerelease may add one suffix after `z`: a Latin letter
+`a`–`z` when the cause or solution is established and the build verifies it,
+or a Greek letter `α`–`ω` when the cause is still uncertain and the build is
+primarily gathering evidence. A Greek build may fail to resolve the issue.
+Do not present a diagnostic suffix as a stable release.
+
 # Process management
 
 You can always terminate a working process if it's necessary for review, updates, or changes. Even `sudo kill -9` or an elevated `taskkill /f` are authorized.

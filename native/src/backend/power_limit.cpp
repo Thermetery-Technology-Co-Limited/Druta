@@ -80,6 +80,18 @@ std::string watts_g(std::int64_t mw) {
 
 std::optional<std::uint32_t> PowerLimit::read_nvml() { return telemetry_.read_power_limit_nvml(); }
 
+PowerBoundsResult PowerLimit::direct_nvml_bounds() {
+    if (!gpu_.nvml.ok || !gpu_.nvml.has(kSetExport))
+        return {std::nullopt, RmErrorKind::unsupported};
+    bool transient = false;
+    const auto bounds = telemetry_.read_power_bounds_nvml(transient, true);
+    const auto request = read_nvml();
+    if (!bounds || !request)
+        return {std::nullopt, transient || (bounds && !request) ? RmErrorKind::transient : RmErrorKind::unsupported};
+    if (!bounds->contains(*request)) return {std::nullopt, RmErrorKind::unsupported};
+    return {bounds};
+}
+
 bool PowerLimit::nominal_nvml_available() {
     if (live_owns_request() || !gpu_.nvml.ok || !gpu_.nvml.has(kSetExport)) return false;
     bool transient = false;

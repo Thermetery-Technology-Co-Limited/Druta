@@ -14,6 +14,7 @@
 #include "refresh_policy.h"
 #include "ui_view.h"
 #include "bug_report.h"
+#include "crash_reporter.h"
 #include "device_recovery.h"
 #include "power_weight_host.h"
 #include <future>
@@ -1285,7 +1286,11 @@ struct App {
                 view.shunt.status="Shunt display configuration saved; board-power requests are unchanged.";
             } catch(const std::exception& error) { view.shunt.status=error.what(); }
         }
-        if (view.select_slot) { session->select_device(*view.select_slot); view.select_slot.reset(); }
+        if (view.select_slot) {
+            druta::ui::crash_reporter_selection(*view.select_slot);
+            session->select_device(*view.select_slot);
+            view.select_slot.reset();
+        }
         if (view.reconnect_requested) {
             view.reconnect_requested = false;
             session->reconnect();
@@ -1836,6 +1841,7 @@ struct Smoke {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     {int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+     int crash_exit=2;if(args&&druta::ui::dispatch_crash_reporter(count,args,crash_exit)){LocalFree(args);return crash_exit;}
      int weight_exit=2;if(args&&druta::ui::dispatch_power_weight_host(count,args,weight_exit)){LocalFree(args);return weight_exit;}
      if(args&&count>1&&std::wstring(args[1])==L"--device-restart-child"){
         int result=2;if(count==4){const std::wstring slot=args[2];if(std::all_of(slot.begin(),slot.end(),[](wchar_t c){return c>0&&c<128;})){std::string ascii;for(wchar_t c:slot)ascii.push_back(static_cast<char>(c));result=druta::ui::device_restart_child(ascii,args[3]);}}
@@ -1856,6 +1862,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }catch(...){return 2;}
     }
     if(options.restart_child||options.parent_pid||!options.restart_instance.empty())return 2;
+    druta::ui::install_crash_reporter();
     ImGui_ImplWin32_EnableDpiAwareness();
     App app; active = &app;
     std::optional<druta::ui::StartupProfile> sign_in_binding;
@@ -1905,6 +1912,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (app.device) app.device->Release(); if (app.d3d) app.d3d->Release();
         if (app.window) DestroyWindow(app.window); UnregisterClassW(window_class, instance); active = nullptr; return 4;
     }
+    if (!options.preview && options.smoke_dir.empty())
+        druta::ui::start_crash_watchdog(app.window);
     IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImPlot::CreateContext();
     ImGuiIO& io = ImGui::GetIO(); io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; io.LogFilename = nullptr; // no automatic state/tuning persistence
@@ -1951,6 +1960,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
         }
         app.session->set_live_readouts(!app.startup_hidden && app.view.presentation == druta::ui::Presentation::classic);
+        if (!options.slot.empty()) druta::ui::crash_reporter_selection(options.slot);
         app.session->start(options.slot,options.expected_uuid);
         app.startup_launch.start(*app.session,std::move(sign_in_binding),app.startup_hidden);
         app.view.live = app.session->snapshot();
@@ -1971,6 +1981,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (app.quit) break;
         if (app.session) {
             app.view.live = app.session->snapshot();
+            if (app.view.live && app.view.live->data.connected &&
+                app.view.live->data.identity.slot[0]) {
+                const auto& id = app.view.live->data.identity;
+                druta::ui::crash_reporter_adapter(id.slot, id.name, id.driver);
+            }
             app.consume_annotation_completions();app.save_policy_notes();
             app.tick_startup_profile();
             app.poll_profile_library();
