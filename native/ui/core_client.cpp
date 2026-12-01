@@ -799,7 +799,10 @@ class Client final : public IBackend {
     }
     bool power_geometry(const PowerSnapshot& saved, const PowerSnapshot& now) {
         if (saved.nominal_only.has_value() != now.nominal_only.has_value() || saved.rows.size() != now.rows.size()) return false;
-        for (size_t i = 0; i < saved.rows.size(); ++i) { const auto& a = saved.rows[i]; const auto& b = now.rows[i]; if (a.policy != b.policy || a.type != b.type || a.channel != b.channel || a.unit != b.unit || a.board != b.board || a.named_current != b.named_current) return false; }
+        for (size_t i = 0; i < saved.rows.size(); ++i) { const auto& a = saved.rows[i]; const auto& b = now.rows[i]; if (a.policy != b.policy || a.type != b.type || a.channel != b.channel || a.unit != b.unit || a.board != b.board) return false;
+            // A current request above its own maximum is not recognised as the named current, so a
+            // row saved in that state may be named once the request is back in range.
+            if (a.named_current != b.named_current && !(!a.named_current && b.named_current && a.unit == 1 && a.requested > a.maximum)) return false; }
         return true;
     }
     std::string power_write_message(bool policy, char* initial, size_t needed, size_t capacity) {
@@ -813,6 +816,14 @@ class Client final : public IBackend {
     bool set_board(uint32_t mw, std::string& message) {
         dc_cl_statics st = power_statics(); int32_t ok = 0; char text[4096]{}; size_t needed = 0;
         bool xoc = false; if (!effective_xoc(xoc)) { message = "XOC session state unreadable; no power write issued"; return false; } dc_status status = api_.power_set(gpu_, &st, mw, xoc ? 1 : 0, &ok, text, sizeof(text), &needed);
+        message = power_write_message(false, text, needed, sizeof(text)); return status == DC_OK && ok;
+    }
+    // Asks the core for the request the board already holds, with XOC off. For a value outside the
+    // nominal range the core dispatches no board request; it only returns current policies above
+    // their own maximum to it.
+    bool recheck_board(uint32_t mw, std::string& message) {
+        dc_cl_statics st = power_statics(); int32_t ok = 0; char text[4096]{}; size_t needed = 0;
+        const dc_status status = api_.power_set(gpu_, &st, mw, 0, &ok, text, sizeof(text), &needed);
         message = power_write_message(false, text, needed, sizeof(text)); return status == DC_OK && ok;
     }
     bool set_nominal_board(uint32_t mw, const BoardPowerBounds& bounds, std::string& message) {
@@ -880,6 +891,12 @@ class Client final : public IBackend {
         for (size_t i = 0; i < power.pin_ids.size(); ++i) pins.emplace_back(power.pin_ids[i], power.pin_values[i]);
         std::sort(pins.begin(), pins.end()); for (const auto& pin : pins) out << ":pin:" << pin.first << ':' << pin.second;
         return out.str();
+    }
+    static bool current_above_maximum(const PowerSnapshot& power) {
+        return std::any_of(power.rows.begin(), power.rows.end(), [](const dc_policy_row& row) {
+            return row.unit == 1 && row.consistent && !row.board && row.maximum > 0 && row.minimum <= row.maximum &&
+                   row.requested > row.maximum && row.requested < UINT32_MAX;
+        });
     }
     static bool selected_policy(const PowerSnapshot& power, uint32_t policy) {
         return (power.selected_policy && *power.selected_policy == policy) || std::find(power.selected_policies.begin(), power.selected_policies.end(), policy) != power.selected_policies.end();
@@ -1035,7 +1052,26 @@ class Client final : public IBackend {
             mw = *request;
         }
         result.requested = mw / 1000.0;
-        if (captured && current.board == mw) { result.ok = true; result.readback = result.requested; result.message = "Board request already matches"; return result; }
+        if (captured && current.board == mw) {
+            // An extended request can leave a driver-derived current request above that policy's
+            // own maximum. The board request is not sent again and no Undo entry is recorded: the
+            // core is only asked to return such currents to their maximum.
+            const auto nominal = !current.nominal_only && current_above_maximum(current) ? read_board_power_bounds(st, nullptr, PowerRange::nominal) : std::nullopt;
+            if (!nominal || nominal->contains(mw)) { result.ok = true; result.readback = result.requested; result.message = "Board request already matches"; return result; }
+            dc_gpu_identity before_recheck{}; if (!identity(before_recheck)) { result.message = "GPU identity changed or unreadable; no write issued"; return result; }
+            std::string note; const bool rechecked = recheck_board(mw, note);
+            result.may_have_changed = true;
+            st = power_statics();
+            const auto got = read_board_request(st);
+            result.ok = rechecked && (!got || *got == mw);
+            // With XOC off the core refuses the request itself once it cannot confirm that the board
+            // still holds it. That refusal asks for XOC, which is not what failed here.
+            if (!rechecked && note.rfind("power request already configured", 0) != 0) note = "Current policies not checked: the configured board request could not be confirmed" + (note.empty() ? std::string() : " (" + note + ")");
+            result.message = note.empty() ? "Board request already matches" : note;
+            if (got) { result.readback = *got / 1000.0; if (*got != mw) result.message += "; readback differs from request"; }
+            else result.message += "; follow-up configured read unavailable";
+            return result;
+        }
         if (!bounds->contains(mw)) {
             result.message = "Power request is outside the current range (" + bounds->description() + "). No write issued.";
             return result;
@@ -4109,156 +4145,7 @@ public:
         const ControlId control = undoing ? undo_.back().control : cmd.control;
         dc_gpu_identity id{}; if (!identity(id)) { result.message = "GPU identity read failed or changed; no write issued"; return result; }
         if (control == ControlId::power) {
-            // An extended request can read back exactly while a watt policy's
-            // reported limit collapses. Repair only that policy's request.
-            std::optional<BoardPowerBounds> nominal_bounds;
-            std::optional<uint32_t> prior_enforced_mw, prior_native_mw;
-            const auto enforced = [&]() -> std::optional<uint32_t> {
-                if (!api_.enforced_power) return std::nullopt;
-                int32_t has = 0; uint32_t mw = 0;
-                if (retry(api_.enforced_power, gpu_, &has, &mw) != DC_OK || !has || !mw) return std::nullopt;
-                return mw;
-            };
-            const auto native = [&]() -> std::optional<uint32_t> {
-                if (!api_.native_power) return std::nullopt;
-                dc_cl_statics st = power_statics();
-                int32_t has = 0; uint32_t mw = 0; char error[256]{}; size_t needed = 0;
-                if (retry(api_.native_power, gpu_, &st, &has, &mw, error, sizeof(error), &needed) != DC_OK || !has || !mw)
-                    return std::nullopt;
-                return mw;
-            };
-            bool xoc = false;
-            if (!undoing && cmd.operation == Command::Operation::apply &&
-                effective_xoc(xoc) && xoc) {
-                dc_cl_statics st = power_statics();
-                const auto nominal = read_board_power_bounds(st, nullptr, PowerRange::nominal);
-                const auto requested = board_power_mw(cmd.value);
-                if (nominal && requested && *requested > nominal->high_mw) {
-                    nominal_bounds = nominal;
-                    prior_enforced_mw = enforced();
-                    prior_native_mw = native();
-                }
-            }
             result=execute_power(cmd,undoing);
-            if (nominal_bounds && result.may_have_changed && !undo_.empty() &&
-                undo_.back().control == ControlId::power) {
-                const PowerSnapshot before = undo_.back().power;
-                const auto collapsed = [&]() -> std::optional<std::pair<bool,uint32_t>> {
-                    const auto e = enforced();
-                    if (e && prior_enforced_mw && *prior_enforced_mw >= nominal_bounds->low_mw &&
-                        *e < nominal_bounds->low_mw && *e < *prior_enforced_mw)
-                        return std::pair{true, *e};
-                    const auto n = native();
-                    if (n && prior_native_mw && *prior_native_mw >= nominal_bounds->low_mw &&
-                        *n < nominal_bounds->low_mw && *n < *prior_native_mw)
-                        return std::pair{false, *n};
-                    return std::nullopt;
-                };
-                const auto severely_dropped = [&](const PowerSnapshot& after) -> std::optional<size_t> {
-                    for (size_t i = 0; i < after.rows.size(); ++i) {
-                        const auto& old = before.rows[i]; const auto& now = after.rows[i];
-                        if (old.board || old.unit != 0 ||
-                            !old.consistent || !now.consistent ||
-                            old.minimum != now.minimum || old.maximum != now.maximum ||
-                            old.requested != now.requested) continue;
-                        // A large, repeatable loss of an unchanged policy's
-                        // reported limit is an anomaly even when no peer's
-                        // requested field newly crosses its own range.
-                        if (old.limit >= 1000 && old.limit >= old.minimum &&
-                            old.limit <= old.maximum && now.limit >= 0 &&
-                            now.limit <= old.limit / 4)
-                            return i;
-                    }
-                    return std::nullopt;
-                };
-                PowerSnapshot first; std::string why;
-                const bool first_ok = power_capture(first, why) && power_geometry(before, first);
-                const auto policy = first_ok ? severely_dropped(first) : std::nullopt;
-                const auto cap = collapsed();
-                if (cap || policy) {
-                    // A transient status sample must not trigger a policy write.
-                    std::this_thread::sleep_for(std::chrono::milliseconds(50));
-                    PowerSnapshot confirmed; std::string confirm_why;
-                    const bool confirm_ok = policy && power_capture(confirmed, confirm_why) &&
-                        power_geometry(before, confirmed) && confirmed.board == first.board;
-                    const auto confirmed_policy = confirm_ok ? severely_dropped(confirmed) : std::nullopt;
-                    const auto confirmed_cap = cap ? (cap->first ? enforced() : native()) : std::nullopt;
-                    const bool cap_failed = cap && confirmed_cap && *confirmed_cap < nominal_bounds->low_mw &&
-                        *confirmed_cap < *(cap->first ? prior_enforced_mw : prior_native_mw);
-                    const bool policy_failed = policy && confirmed_policy && *policy == *confirmed_policy;
-                    if (cap_failed || policy_failed) {
-                        const auto watts = [](double value) {
-                            std::ostringstream out; out.imbue(std::locale::classic()); out << value;
-                            return out.str();
-                        };
-                        result.ok = false;
-                        result.message = "After extended board request " + watts(cmd.value) + " W, ";
-                        if (!policy_failed) {
-                            result.message += std::string(cap->first ? "NVML enforced" : "native effective") +
-                                " cap fell to " + watts(*confirmed_cap / 1000.0) +
-                                " W. No writable watt policy was confirmed; board request left unchanged.";
-                        } else {
-                            const auto& row = confirmed.rows[*confirmed_policy];
-                            const int64_t target = std::min<int64_t>(nominal_bounds->high_mw, row.maximum);
-                            result.message += "policy " + std::to_string(row.policy) +
-                                " reported limit fell to " + watts(row.limit / 1000.0) +
-                                " W with its request unchanged. ";
-                            if (!row.writable || row.named_current || target < row.minimum ||
-                                target == row.requested) {
-                                result.message += "No eligible policy-only adjustment; board request left unchanged.";
-                            } else if (api_.lock(gpu_) != DC_OK) {
-                                result.message += "Could not lock the GPU for policy repair; board request left unchanged.";
-                            } else {
-                                struct Unlock { CoreApi& api; dc_gpu* gpu; ~Unlock() { api.unlock(gpu); } } unlock{api_, gpu_};
-                                PowerSnapshot fresh; std::string fresh_why;
-                                dc_cl_statics st = power_statics();
-                                const auto current_nominal = read_board_power_bounds(st, nullptr, PowerRange::nominal);
-                                bool xoc_now = false;
-                                if (!identity(id) || !effective_xoc(xoc_now) || !xoc_now ||
-                                    !current_nominal || current_nominal->high_mw != nominal_bounds->high_mw ||
-                                    !power_capture(fresh, fresh_why) || !power_geometry(before, fresh) ||
-                                    fresh.board != confirmed.board || severely_dropped(fresh) != confirmed_policy ||
-                                    fresh.rows[*confirmed_policy].requested != row.requested) {
-                                    result.message += "Policy or adapter state changed before repair; no policy write issued.";
-                                } else {
-                                    const auto& selected = fresh.rows[*confirmed_policy];
-                                    const bool was_pinned = std::find(fresh.pin_ids.begin(), fresh.pin_ids.end(),
-                                                                      selected.policy) != fresh.pin_ids.end();
-                                    // One Undo covers the board request and selected policy.
-                                    undo_.back().power.selected_policy = selected.policy;
-                                    dc_policy_row desired = selected; desired.requested = target;
-                                    std::string note;
-                                    const bool wrote = set_policy(desired, note, was_pinned);
-                                    PowerSnapshot repaired; std::string read_why;
-                                    const bool read_ok = power_capture(repaired, read_why) &&
-                                        power_geometry(fresh, repaired);
-                                    bool isolated = read_ok && repaired.board == fresh.board;
-                                    if (isolated) {
-                                        PowerSnapshot expected = fresh; expected.selected_policy = selected.policy;
-                                        isolated = same_unselected_pins(expected, repaired);
-                                        for (size_t i = 0; i < fresh.rows.size(); ++i)
-                                            if (i != *confirmed_policy && fresh.rows[i].requested != repaired.rows[i].requested)
-                                                isolated = false;
-                                        const auto selected_pin = std::find(repaired.pin_ids.begin(), repaired.pin_ids.end(), selected.policy);
-                                        isolated = isolated && (was_pinned ?
-                                            selected_pin != repaired.pin_ids.end() &&
-                                                repaired.pin_values[static_cast<size_t>(selected_pin - repaired.pin_ids.begin())] == target :
-                                            selected_pin == repaired.pin_ids.end());
-                                    }
-                                    const int64_t floor = std::min<int64_t>(before.rows[*confirmed_policy].limit, target);
-                                    const bool recovered = wrote && isolated &&
-                                        repaired.rows[*confirmed_policy].requested == target &&
-                                        repaired.rows[*confirmed_policy].limit >= floor;
-                                    result.message += "Requested " + watts(target / 1000.0) + " W on that policy only: " + note + ". ";
-                                    result.message += recovered ?
-                                        "Policy limit recovered; board and other policy requests read back unchanged." :
-                                        "Policy recovery or isolation not verified; inspect the live table and use Undo if needed.";
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             // Explicit power operations refresh their coupled policies even without
             // ordinary telemetry polling (including paused/minimized sessions).
             if (result.may_have_changed || result.ok) read(true);

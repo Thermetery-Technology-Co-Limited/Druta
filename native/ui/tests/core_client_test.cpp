@@ -74,33 +74,7 @@ dc_status DC_CALL fan_restore(dc_gpu*, const dc_fan_snapshot* s, dc_outcome* o) 
 dc_status DC_CALL boost_get(dc_gpu*, int32_t* v) { *v = boost_value; return DC_OK; }
 dc_status DC_CALL boost_set(dc_gpu*, int64_t v, dc_outcome* o) { ++boost_writes; boost_value = static_cast<int>(v); o->ok = 1; return DC_OK; }
 uint32_t board = 200000; int64_t peer = 100, pinned_value = 100; bool table_fail = false, board_mismatch = false, peer_fail = false, geometry_change = false, xoc_live = false; bool pin_present = true; int power_writes = 0, policy_writes = 0, policy_reads = 0, pin_writes = 0; bool policy_external_test = false, policy_change_board = false, policy_drop_pin = false;
-int enforced_mode = 0, enforced_transient_reads = 0, policy_transient_reads = 0;
-int64_t collapsed_policy_request = 5001000;
-bool collapsed_policy_set_fail = false, collapsed_policy_status_stuck = false, collapsed_policy_changes_peer = false;
-dc_status DC_CALL xp_power_bounds(dc_gpu*, dc_cl_statics*, int32_t xoc, int64_t* low,
-                                  int64_t* high, dc_error*) {
-    *low = 125000; *high = xoc ? 1999000 : 300000;
-    return DC_OK;
-}
-dc_status DC_CALL xp_power_caps(dc_gpu*, dc_capabilities* caps) {
-    caps->present = DC_C_PL_MIN | DC_C_PL_MAX | DC_C_PL_DEF;
-    caps->pl_min_mw = 125000; caps->pl_max_mw = 300000; caps->pl_def_mw = 250000;
-    return DC_OK;
-}
-dc_status DC_CALL enforced_power_read(dc_gpu*, int32_t* has, uint32_t* mw) {
-    *has = 1;
-    *mw = board > 300000 ? (enforced_mode == 1 ||
-        (enforced_mode == 2 && enforced_transient_reads-- > 0) ? 40000u : 300000u) : board;
-    return DC_OK;
-}
-dc_status DC_CALL native_effective_power_read(dc_gpu*, dc_cl_statics*, int32_t* has, uint32_t* mw,
-                                              char* error, size_t, size_t* needed) {
-    *has = 1; *needed = 1; error[0] = 0;
-    *mw = board > 300000 ? (enforced_mode == 1 ? 40000u :
-        enforced_mode == 4 ? 350000u : 300000u) : board;
-    return DC_OK;
-}
-bool derived_test = false, derived_overrange_mode = false, callback_matches = true, callback_answer = false, mutable_bounds = false, power_throw = false;
+bool derived_test = false, callback_matches = true, callback_answer = false, mutable_bounds = false, power_throw = false;
 bool power_bounds_failed = false, power_bounds_unsupported = false, power_set_unverified = false;
 int power_post_read_failures = 0, power_reads_remaining_to_fail = 0;
 int mutate_power_at_policy_read = 0;
@@ -131,7 +105,8 @@ dc_status DC_CALL bounds(dc_gpu*, dc_cl_statics*, int32_t xoc, int64_t* low, int
     *high = xoc && xoc_live ? 1999000 : 500000;
     return DC_OK;
 }
-dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t, int32_t* ok, char*, size_t, size_t* needed) { ++power_writes; board = static_cast<uint32_t>(value) + (board_mismatch ? 1000 : 0); peer = derived_overrange_mode ? (board > 300000 && enforced_mode != 6 ? 600 : 100) : derived_test ? 700 : 200; if (power_throw) throw std::runtime_error("post-dispatch power failure"); power_reads_remaining_to_fail = power_post_read_failures; *ok = !power_set_unverified; *needed = 1; return DC_OK; }
+int last_power_xoc = -1;
+dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t xoc, int32_t* ok, char*, size_t, size_t* needed) { ++power_writes; last_power_xoc = xoc; board = static_cast<uint32_t>(value) + (board_mismatch ? 1000 : 0); peer = derived_test ? 700 : 200; if (power_throw) throw std::runtime_error("post-dispatch power failure"); power_reads_remaining_to_fail = power_post_read_failures; *ok = !power_set_unverified; *needed = 1; return DC_OK; }
 dc_status DC_CALL message(dc_gpu*, char* out, size_t, size_t* n) { out[0] = 0; *n = 1; return DC_OK; }
 dc_status DC_CALL pins_get(dc_gpu*, uint32_t* ids, int64_t* vals, uint32_t, uint32_t* n) { *n = pin_present ? 1 : 0; if (*n) { ids[0] = 1; vals[0] = pinned_value; } return DC_OK; }
 dc_status DC_CALL pins_set(dc_gpu*, const uint32_t* ids, const int64_t* values, uint32_t n) { ++pin_writes; if (n) { CHECK(n == 1 && ids[0] == 1); pinned_value = values[0]; } pin_present = n != 0; return DC_OK; }
@@ -144,32 +119,10 @@ dc_status DC_CALL policies(dc_gpu*, dc_cl_confirm_fn confirm, void* confirm_cont
     }
     if (derived_test) { uint32_t info = 42, control = 56; callback_answer = confirm(confirm_context, 1, 700, 500, &info, 1, &control, 1) != 0; }
     dc_cl_statics st{}; st.size = sizeof(st); int32_t has = 0; int64_t mw = 0; CHECK(input(context, &has, &mw, &st) == 0 && has && mw == board);
-    *n = derived_overrange_mode ? 3 : 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 350000; rows[0].requested = board;
-    rows[1].policy = 1; rows[1].unit = 1; rows[1].type = geometry_change ? 1 : 0; rows[1].minimum = 0; rows[1].maximum = geometry_change || (mutable_bounds && board != 200000) ? 501 : 500; rows[1].requested = peer; rows[1].writable = 1; rows[1].named_current = derived_test; rows[1].consistent = 1;
-    if (derived_overrange_mode) {
-        // Match the report's ordering: the collapsed policy is 0, while the
-        // board policy is 2. power_capture sorts them by policy identity.
-        rows[0].policy = 2;
-        rows[2].policy = 0; rows[2].type = 11; rows[2].channel = 1; rows[2].unit = 0;
-        rows[2].minimum = 1; rows[2].maximum = 5001000; rows[2].requested = collapsed_policy_request;
-        rows[2].limit = board > 300000 && (collapsed_policy_status_stuck ||
-            (collapsed_policy_request > 300000 && (enforced_mode == 3 || enforced_mode == 6 ||
-                (enforced_mode == 7 && policy_transient_reads-- > 0)))) ? 1 :
-            collapsed_policy_request <= 300000 ? collapsed_policy_request : 77254;
-        rows[2].consistent = 1; rows[2].writable = 1;
-    }
-    return DC_OK;
+    *n = 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 350000; rows[0].requested = board;
+    rows[1].policy = 1; rows[1].unit = 1; rows[1].type = geometry_change ? 1 : 0; rows[1].minimum = 0; rows[1].maximum = geometry_change || (mutable_bounds && board != 200000) ? 501 : 500; rows[1].requested = peer; rows[1].writable = 1; rows[1].named_current = derived_test; rows[1].consistent = 1; return DC_OK;
 }
 dc_status DC_CALL policy_set(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_cl_policy_inputs_fn, void*, int64_t id, int32_t whole, int64_t value, int32_t pin, int32_t, int32_t* ok, char*, size_t, size_t* needed) {
-    if (id == 0) {
-        CHECK(whole && !pin && (value == 300000 || value == 5001000));
-        ++policy_writes;
-        if (!collapsed_policy_set_fail) {
-            collapsed_policy_request = value;
-            if (collapsed_policy_changes_peer) peer = 555;
-        }
-        *ok = !collapsed_policy_set_fail; *needed = 1; return DC_OK;
-    }
     CHECK(confirm && id == 1 && whole && (policy_external_test || !pin_present)); ++policy_writes; *ok = !peer_fail; if (!peer_fail) { peer = value; if (pin) { pin_present = true; pinned_value = value; } if (policy_change_board) board += 1000; if (policy_drop_pin) pin_present = false; } *needed = 1; return DC_OK;
 }
 int domain_raw[32]{}, rail_raw[2]{}, advanced_writes = 0, xoc_flag = 0, advanced_fail_reads = 0, layout_version = 4; bool has_msvdd = false, advanced_refuse = false, flags_fail = false;
@@ -239,9 +192,10 @@ double rail_live_mv = 920, rail_effective_mv = 1080; bool rail_state_fail = fals
 dc_status DC_CALL rail_state(dc_gpu*, dc_rails_state_set* out) { ++rail_state_calls; if (rail_state_fail) return DC_E_FAILED; out->present = 1; out->rails[0].live = rail_live_mv; out->rails[0].effective = rail_effective_mv; out->rails[0].reliability = 1080; return DC_OK; }
 dc_status DC_CALL rail_initial_set(dc_gpu*, int32_t, int32_t rail, const dc_rails_reset_request* request, dc_outcome* out, dc_rails_setter_writes* write_info) { for (int i = 0; i < 4; ++i) if (request->field_mask & (1u << i)) raw_limits[rail][i] = (rail * 4 + i + 1) * 100; write_info->calls = 1; out->ok = 1; return DC_OK; }
 uint32_t current_index = 7; bool current_read_fails = false, current_generic_label = false;
+int64_t alternate_current_ma = 120000; int32_t alternate_named = 1;
 dc_status DC_CALL alternate_policies(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_cl_policy_inputs_fn, void*, dc_policy_row* rows, uint32_t, uint32_t* n, dc_error*) {
     CHECK(confirm); *n = 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 500000; rows[0].requested = board;
-    rows[1].policy = current_index; rows[1].channel = 17; rows[1].unit = 1; rows[1].minimum = 1000; rows[1].maximum = 500000; rows[1].default_value = 150000; rows[1].requested = 120000; rows[1].named_current = 1; rows[1].consistent = 1; return DC_OK;
+    rows[1].policy = current_index; rows[1].channel = 17; rows[1].unit = 1; rows[1].minimum = 1000; rows[1].maximum = 500000; rows[1].default_value = 150000; rows[1].requested = alternate_current_ma; rows[1].named_current = alternate_named; rows[1].consistent = 1; return DC_OK;
 }
 dc_status DC_CALL core_current(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_current_row* rows, uint32_t, uint32_t* n) {
     CHECK(confirm); if (current_read_fails) return DC_E_FAILED; *n = 1; rows[0].policy = current_index; rows[0].channel = 17; rows[0].minimum_ma = 1000; rows[0].maximum_ma = 500000; rows[0].requested_ma = 120000;
@@ -741,15 +695,37 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 2 && board == 1999000);
     CHECK(xp->read(false).xoc_power_range_note.find("written and read back in this session was 1999 W") != std::string::npos);
     CHECK(xp->read(false).inspected_xoc_note.find("written and read back in this session was 1999 W") != std::string::npos);
+    // The request the board already holds is not sent again. While a current policy sits above
+    // its own maximum the core is asked with XOC off, which dispatches no board request for a
+    // value outside the nominal range, and nothing is recorded for Undo.
+    CHECK(last_power_xoc == 1 && xp->execute(xoc_power).ok && power_writes == writes_before + 2);
+    alternate_current_ma = 600000;
+    const auto rechecked = xp->execute(xoc_power);
+    CHECK(rechecked.ok && rechecked.may_have_changed && rechecked.readback == 1999.0 && power_writes == writes_before + 3 && last_power_xoc == 0 && board == 1999000);
+    power_set_unverified = true; // a check the core could not complete is reported, and records nothing either
+    const auto unchecked = xp->execute(xoc_power);
+    CHECK(!unchecked.ok && unchecked.may_have_changed && unchecked.message.find("not checked") != std::string::npos && power_writes == writes_before + 4 && last_power_xoc == 0 && board == 1999000);
+    power_set_unverified = false;
+    alternate_current_ma = 120000;
+    CHECK(xp->execute(Command{Command::Operation::undo}).ok && board == 1000000 && power_writes == writes_before + 5); // undoes the 1,999 W request, not the checks
+    CHECK(xp->execute(xoc_power).ok && board == 1999000 && power_writes == writes_before + 6 && last_power_xoc == 1);
+    writes_before += 4;
     mode_on.enabled = false;
     CHECK(xp->execute(mode_on).ok);
     auto carry = xp->read(false);
     CHECK(carry.controls[2].high == 500.0 && carry.controls[2].current == 1999.0);
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 2); // exact request is a no-op
+    alternate_current_ma = 600000; // the check needs no XOC
+    CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 3 && last_power_xoc == 0 && board == 1999000);
+    ++writes_before;
+    alternate_current_ma = 120000;
     xoc_power.value = 900;
     CHECK(!xp->execute(xoc_power).ok && power_writes == writes_before + 2 && board == 1999000);
     xoc_power.value = 200;
     CHECK(xp->execute(xoc_power).ok && board == 200000 && xp->read(false).controls[2].high == 500.0);
+    alternate_current_ma = 600000; // inside the nominal range the core would send the request again, so it is not asked
+    CHECK(xp->execute(xoc_power).ok && !xp->execute(xoc_power).may_have_changed && power_writes == writes_before + 3);
+    alternate_current_ma = 120000;
     Command power_undo{Command::Operation::undo};
     const int pins_before = pin_writes;
     CHECK(!xp->execute(power_undo).ok && power_writes == writes_before + 3 && pin_writes == pins_before);
@@ -786,6 +762,29 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     CHECK(power_writes == writes_before && board == 128002);
     xoc_power.value = 200;
     CHECK(xp->execute(xoc_power).ok && board == 200000);
+    {
+        // A current request above its own maximum is not recognised as the named current. A row saved
+        // in that state may be named when Undo runs; any other change of that flag still refuses.
+        Command geometry_undo{Command::Operation::undo};
+        alternate_named = 0; alternate_current_ma = 600000; xoc_power.value = 240;
+        CHECK(xp->execute(xoc_power).ok && board == 240000);
+        alternate_named = 1; alternate_current_ma = 120000;
+        CHECK(xp->execute(geometry_undo).ok && board == 200000);
+        alternate_named = 0;
+        CHECK(xp->execute(xoc_power).ok && board == 240000);
+        alternate_named = 1;
+        const auto renamed = xp->execute(geometry_undo);
+        CHECK(!renamed.ok && renamed.message.find("policy geometry changed") != std::string::npos && board == 240000);
+        alternate_named = 0;
+        CHECK(xp->execute(geometry_undo).ok && board == 200000);
+        alternate_named = 1; alternate_current_ma = 600000;
+        CHECK(xp->execute(xoc_power).ok && board == 240000);
+        alternate_named = 0;
+        const auto unnamed = xp->execute(geometry_undo);
+        CHECK(!unnamed.ok && unnamed.message.find("policy geometry changed") != std::string::npos && board == 240000);
+        alternate_named = 1; alternate_current_ma = 120000;
+        CHECK(xp->execute(geometry_undo).ok && board == 200000);
+    }
     CoreApi derived_api = pa; derived_api.cpc_live_read = cpc_live; auto derived = create_core_backend_for_test(derived_api); CHECK(derived->open("0000:02:00.0", error));
     derived_test = true; mutable_bounds = true; pin_present = false; board = 200000; peer = 700; callback_matches = true;
     auto derived_before = derived->read(true); CHECK(callback_answer && derived_before.power_policies[1].state.current == 0.7);
@@ -851,114 +850,6 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     Command refresh_power{}; refresh_power.operation = Command::Operation::apply; refresh_power.control = ControlId::power; refresh_power.value = 250;
     CHECK(action_client->execute(refresh_power).ok && policy_reads > policy_before_power); const auto refreshed_power = action_client->read(false);
     CHECK(refreshed_power.power_policies.size() == 2 && refreshed_power.power_policies[1].state.current == 0.2);
-}
-TEST_NOINLINE void extended_power_collapse_tests(const CoreApi& advanced_api) {
-    std::string error;
-    CoreApi guarded = advanced_api;
-    guarded.capabilities = xp_power_caps;
-    guarded.power_bounds = xp_power_bounds;
-    guarded.enforced_power = enforced_power_read;
-    auto client = create_core_backend_for_test(guarded);
-    CHECK(client->open("0000:02:00.0", error));
-    board = 250000; peer = pinned_value = 100; pin_present = true; collapsed_policy_request = 5001000;
-    xoc_live = true; xoc_flag = 1; enforced_mode = 1;
-    Command request{Command::Operation::apply, ControlId::power, 301};
-    const int before = power_writes;
-    const auto collapsed = client->execute(request);
-    CHECK(!collapsed.ok && collapsed.may_have_changed && board == 301000 &&
-          peer == 200 && pin_present && pinned_value == 100 && power_writes == before + 1);
-    CHECK(collapsed.message.find("enforced cap fell to 40") != std::string::npos &&
-          collapsed.message.find("board request left unchanged") != std::string::npos &&
-          client->read(false).undo_available);
-    Command undo{Command::Operation::undo};
-    CHECK(client->execute(undo).ok && board == 250000 && peer == 100 && pin_present);
-    Command reported{Command::Operation::apply, ControlId::power, 1999};
-    const auto reported_collapse = client->execute(reported);
-    CHECK(!reported_collapse.ok && board == 1999000 &&
-          reported_collapse.message.find("extended board request 1999 W") != std::string::npos);
-    CHECK(client->execute(undo).ok && board == 250000);
-    enforced_mode = 0;
-    const auto accepted = client->execute(request);
-    CHECK(accepted.ok && board == 301000);
-    CHECK(client->execute(undo).ok && board == 250000 && peer == 100 && pin_present);
-    enforced_mode = 2; enforced_transient_reads = 1;
-    const auto transient = client->execute(request);
-    CHECK(transient.ok && board == 301000 && transient.message.find("fell to") == std::string::npos);
-    CHECK(client->execute(undo).ok && board == 250000 && peer == 100 && pin_present);
-    enforced_mode = 1;
-    CoreApi native_only = guarded;
-    native_only.enforced_power = nullptr;
-    native_only.native_power = native_effective_power_read;
-    auto second = create_core_backend_for_test(native_only);
-    CHECK(second->open("0000:02:00.0", error));
-    xoc_flag = 1;
-    const auto native_collapse = second->execute(request);
-    CHECK(!native_collapse.ok && board == 301000 && peer == 200 && pin_present &&
-          native_collapse.message.find("native effective cap fell to 40") != std::string::npos);
-    CHECK(second->execute(undo).ok && board == 250000);
-    auto third = create_core_backend_for_test(native_only);
-    CHECK(third->open("0000:02:00.0", error));
-    xoc_flag = 1; enforced_mode = 3; derived_overrange_mode = true;
-    const int prior_policy_writes = policy_writes;
-    const int prior_board_writes = power_writes;
-    const auto peer_collapse = third->execute(request);
-    CHECK(!peer_collapse.ok && board == 301000 && peer == 600 && pin_present &&
-          collapsed_policy_request == 300000 && policy_writes == prior_policy_writes + 1 &&
-          power_writes == prior_board_writes + 1 &&
-          peer_collapse.message.find("policy 0 reported limit fell to 0.001 W") != std::string::npos &&
-          peer_collapse.message.find("Policy limit recovered") != std::string::npos &&
-          third->read(false).undo_available);
-    CHECK(third->execute(undo).ok && board == 250000 && collapsed_policy_request == 5001000 && peer == 100);
-    const auto reported_policy = third->execute(reported);
-    CHECK(!reported_policy.ok && board == 1999000 && collapsed_policy_request == 300000 &&
-          reported_policy.message.find("Policy limit recovered") != std::string::npos);
-    CHECK(third->execute(undo).ok && board == 250000 && collapsed_policy_request == 5001000);
-    CoreApi policy_only = guarded;
-    policy_only.enforced_power = nullptr;
-    policy_only.native_power = nullptr;
-    auto fourth = create_core_backend_for_test(policy_only);
-    CHECK(fourth->open("0000:02:00.0", error));
-    xoc_flag = 1; enforced_mode = 6;
-    const auto status_only = fourth->execute(request);
-    CHECK(!status_only.ok && board == 301000 && peer == 100 && collapsed_policy_request == 300000 &&
-          status_only.message.find("Policy limit recovered") != std::string::npos);
-    CHECK(fourth->execute(undo).ok && board == 250000 && collapsed_policy_request == 5001000);
-    collapsed_policy_set_fail = true;
-    const auto write_failed = fourth->execute(request);
-    CHECK(!write_failed.ok && board == 301000 && collapsed_policy_request == 5001000 &&
-          write_failed.message.find("Policy recovery or isolation not verified") != std::string::npos &&
-          fourth->read(false).undo_available);
-    collapsed_policy_set_fail = false;
-    CHECK(fourth->execute(undo).ok && board == 250000 && collapsed_policy_request == 5001000);
-    collapsed_policy_status_stuck = true;
-    const auto status_stuck = fourth->execute(request);
-    CHECK(!status_stuck.ok && board == 301000 && collapsed_policy_request == 300000 &&
-          status_stuck.message.find("Policy recovery or isolation not verified") != std::string::npos);
-    collapsed_policy_status_stuck = false;
-    CHECK(fourth->execute(undo).ok && board == 250000 && collapsed_policy_request == 5001000);
-    collapsed_policy_changes_peer = true;
-    const auto peer_changed = fourth->execute(request);
-    CHECK(!peer_changed.ok && board == 301000 && peer == 555 &&
-          peer_changed.message.find("Policy recovery or isolation not verified") != std::string::npos);
-    collapsed_policy_changes_peer = false;
-    CHECK(fourth->execute(undo).ok && board == 250000 && collapsed_policy_request == 5001000 && peer == 100);
-    enforced_mode = 4;
-    const auto effective_extension = third->execute(request);
-    CHECK(effective_extension.ok && board == 301000 && peer == 600 && pin_present);
-    CHECK(third->execute(undo).ok && board == 250000 && peer == 100 && pin_present);
-    enforced_mode = 5;
-    const auto peer_only = third->execute(request);
-    CHECK(peer_only.ok && board == 301000 && peer == 600 && pin_present);
-    CHECK(third->execute(undo).ok && board == 250000 && peer == 100 && pin_present);
-    enforced_mode = 7; policy_transient_reads = 1;
-    const auto transient_policy = third->execute(request);
-    CHECK(transient_policy.ok && board == 301000 && peer == 600);
-    CHECK(third->execute(undo).ok && board == 250000);
-    derived_overrange_mode = false;
-    xoc_live = false; xoc_flag = 0; enforced_mode = 0;
-    const auto nominal_only = third->execute(request);
-    CHECK(!nominal_only.ok && board == 250000 &&
-          nominal_only.message.find("outside the current range") != std::string::npos);
 }
 // Python refresh_power_policies: a milliwatt row's reading and effective limit
 // come from the same policy row as a current row's; an inconsistent record or a
@@ -2111,7 +2002,6 @@ int main() {
     CoreApi no_reset = pa; no_reset.reset_curve = nullptr; auto partial_curve = create_core_backend_for_test(no_reset); CHECK(partial_curve->open("0000:02:00.0", error)); auto partial_state = partial_curve->read(true); CHECK(partial_state.curve_writable && !partial_state.curve_reset_writable);
     fresh = pb->read(true); curve.operation = Command::Operation::reset_curve; curve.expected_curve = fresh.curve; curve.curve_deltas.clear(); CHECK(pb->execute(curve).ok && delta == 0 && delta2 == 0); CHECK(pb->execute(undo).ok && delta == 123 && delta2 == 456);
     power_and_actions_tests(pa, advanced_api, undo, power, policy_cmd);
-    extended_power_collapse_tests(advanced_api);
     watt_policy_readback_tests(pa);
     nominal_board_only_tests(pa);
     transient_board_power_tests(pa);

@@ -39,6 +39,7 @@ Recorded divergences (asserted below where reachable):
   a lone surrogate in it comes back as nvbackend formats it (not a divergence; asserted below).
 - Native Max All uses the selected route's validated bounds. On the ordinary NVML route, its
   additional configured-request read does not change the expected writes or policy requests.
+- Max All's "power limit" step inherits the #103 current repair (dc_pl_max_all goes through set()).
 """
 import ctypes
 import struct

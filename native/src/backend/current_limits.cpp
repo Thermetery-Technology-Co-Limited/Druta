@@ -487,8 +487,7 @@ StateResult CurrentLimits::state(ConfirmDerivedClamp confirm, void* context) {
             // agrees or saturates at its reported maximum. The setter still bounds every new
             // request by the current policy's own maximum.
             const std::uint32_t requested = control[record + 1], effective = dynamic[state + 1];
-            const std::optional<std::uint32_t> arch = telemetry_.arch();
-            if (arch && (*arch == kArchTuring || *arch == kArchAmpere) && maximum < requested && requested < 0xFFFFFFFF &&
+            if (derived_clamp_generation() && maximum < requested && requested < 0xFFFFFFFF &&
                 (effective == requested || effective == maximum))
                 in_range = confirm != nullptr && confirm(context, policy, requested, effective, info, control);
         }
@@ -1095,6 +1094,103 @@ PolicyWriteResult CurrentLimits::reapply_power_policy_pins(std::optional<std::in
     }
     out.ok = true;
     out.message = recalculated + "; re-applied your values";
+    return out;
+}
+
+bool CurrentLimits::derived_clamp_generation() {
+    const std::optional<std::uint32_t> arch = telemetry_.arch();
+    return arch && (*arch == kArchTuring || *arch == kArchAmpere);
+}
+
+PolicyWriteResult CurrentLimits::repair_derived_currents() {
+    // A coupled board request can make the driver re-derive its peers' requests from the board
+    // value without clamping each to its own range (observed on one Pascal adapter, where such a
+    // current also collapsed a reported power limit under load). Each table is judged as read; only the
+    // policy's own reported maximum is written back, never a guessed value.
+    PolicyWriteResult out;
+    out.ok = true;
+    if (!rm_.profile_supported() || derived_clamp_generation()) return out;
+    constexpr const char* kThrottle = "; the card may throttle under load";
+    // One table read as rows, with bounded read-only recovery of a transient failure. Without
+    // rows, `reason` says why and `transient` whether the read was still transient after the
+    // retry. A table this layout cannot read or parse (unsupported, a rejected size, rows outside
+    // their blocks) or an empty mask is read once.
+    struct TableRows {
+        std::optional<std::vector<PolicyRow>> rows;
+        std::string reason;
+        bool transient = false;
+    };
+    auto read_rows = [&]() -> TableRows {
+        constexpr int kAttempts = 3;
+        TableRows got;
+        PolicyTableResult read;
+        for (int attempt = 0; attempt < kAttempts; ++attempt) {
+            read = policy_table();
+            if (read.table || (read.error.kind != RmErrorKind::transient && read.error.kind != RmErrorKind::unstable))
+                break;
+        }
+        if (!read.table) {
+            got.reason = read.error.message;
+            got.transient = read.error.kind == RmErrorKind::transient || read.error.kind == RmErrorKind::unstable;
+            return got;
+        }
+        const PolicyTable& table = *read.table;
+        if (!table.control) {
+            got.reason = "the policy mask is empty";
+            return got;
+        }
+        PolicyRowsResult rows =
+            policy_rows(*table.layout, table.info, *table.control, status_of(table), 0, std::nullopt, {}, std::nullopt);
+        if (!rows.in_bounds) {
+            got.reason = kIndexError;
+            return got;
+        }
+        got.rows = std::move(rows.rows);
+        return got;
+    };
+    // a row whose blocks or range disagree is not understood well enough to correct
+    auto eligible = [](const PolicyRow& row) {
+        return row.unit == kPolicyUnitMa && row.consistent && row.maximum > 0 && row.minimum <= row.default_value &&
+               row.default_value <= row.maximum && row.requested != 0xFFFFFFFF && row.requested > row.maximum;
+    };
+    // Why the table could not be checked, where that is a failure: a first read still transient
+    // after the retry (a first read that fails otherwise yields no candidates and is not one), or
+    // any failed re-read once a candidate was seen.
+    std::optional<std::string> unchecked;
+    TableRows table_rows = read_rows();
+    if (!table_rows.rows && table_rows.transient) unchecked = table_rows.reason;
+    std::vector<std::uint32_t> candidates;
+    if (table_rows.rows)
+        for (const PolicyRow& row : *table_rows.rows)
+            if (eligible(row)) candidates.push_back(row.policy);
+    std::vector<std::string> returned, failed;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        // A write may move another policy: before each write after the first, a fresh read judges
+        // the row again, and one no longer above its maximum is left as it is. One pass only.
+        if (i > 0) {
+            table_rows = read_rows();
+            if (!table_rows.rows) {
+                unchecked = table_rows.reason;
+                break;
+            }
+        }
+        const PolicyRow* row = row_of(*table_rows.rows, candidates[i]);
+        if (!row || !eligible(*row)) continue;
+        const std::string name = "policy " + std::to_string(row->policy);
+        const std::string amount = policy_amount(row->maximum, row->unit);
+        const PolicyWriteResult write = write_policy_limit(row->policy, row->maximum);
+        if (write.in_bounds && write.ok)
+            returned.push_back(name + " to " + amount);
+        else
+            failed.push_back("returning " + name + " to its maximum " + amount + " FAILED (" +
+                             (write.in_bounds ? write.message : name + ": " + kIndexError) + ")");
+    }
+    std::vector<std::string> notes;
+    if (!returned.empty()) notes.push_back("returned current policies above their own maximum to it: " + join(returned, ", "));
+    notes.insert(notes.end(), failed.begin(), failed.end());
+    if (unchecked) notes.push_back("current policies could not be checked against their own maximum (" + *unchecked + ")");
+    out.ok = failed.empty() && !unchecked;
+    out.message = join(notes, "; ") + (out.ok ? "" : kThrottle);
     return out;
 }
 

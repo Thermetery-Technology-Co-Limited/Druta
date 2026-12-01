@@ -1495,6 +1495,17 @@ reads 1/86.8/95 A on the same driver, and its native effective power limit
 reports 185.625 W against a configured 180 W. Nothing here measures actual
 power draw, and a card can still enforce a lower limit.
 
+An extended request can make the driver derive a current request above that
+policy's own maximum. On one TITAN Xp with driver 581.42, two such values
+collapsed the power limit under load and throttled the card. After each board
+request on a v30 table, Druta therefore writes every current policy whose
+request is above its reported maximum back to that maximum. Turing and Ampere
+are excluded as whole generations, because Druta already accepts such derived
+values there as observations. Power policies stay as derived. Applying the
+extended request a card already holds repairs a card left in that state by an
+earlier build, with XOC on or off, without sending the board request again.
+See the [measurements](experiments/titan-xp-extended-power-20261201.md).
+
 Turing adapters can expose several understood packet layouts. On one Gigabyte
 RTX 2080 SUPER AORUS Xtreme, driver 581.42 used 124-byte native controls,
 431.60 used the smaller `26xx` interface, and 621.01 used larger modern packets

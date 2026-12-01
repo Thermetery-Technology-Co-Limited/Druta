@@ -36,6 +36,12 @@ bool client_is_extended(const CpReading& reading) {
     return range && !range->contains(reading.observation.requested_mw);
 }
 
+// ROLE_INFO byte 4 0x30: a v30 definition, whose board SET makes the driver re-derive its peers.
+bool coupled(const CpReading& reading) {
+    const std::vector<std::uint8_t>& role = reading.observation.metadata.role_info;
+    return role.size() > 4 && role[4] == 0x30;
+}
+
 PowerBounds xoc_bounds(PowerBounds nominal) {
     return {1, std::min(kMissingClient - 1, std::max(nominal.high, kPowerLimitXocMaxMw))};
 }
@@ -216,8 +222,15 @@ PowerLimitSet PowerLimit::set_request(std::optional<std::int64_t> requested, boo
         const auto current = state.use_live
             ? (state.live.value ? std::optional<std::uint32_t>(state.live.value->observation.requested_mw) : std::nullopt)
             : state.nvml_current;
-        if (current && *current == mw)
-            return done(true, "power request already configured to " + watts_g(mw) + " W");
+        if (current && *current == mw) {
+            // A fresh match on a coupled live route re-applies no pin but still returns currents a
+            // previous board SET left above their own maximum to it (policy writes, no board SET).
+            PolicyWriteResult repaired;
+            repaired.ok = true;
+            if (state.use_live && coupled(*state.live.value)) repaired = cl_.repair_derived_currents();
+            return done(repaired.ok, "power request already configured to " + watts_g(mw) + " W" +
+                            (repaired.message.empty() ? std::string() : "; " + repaired.message));
+        }
         if (xoc && !state.live_range)
             return done(false, "live power request not available; no write issued: " + state.live.error.message);
         const PowerBounds range = xoc ? xoc_bounds(*state.live_range) : *state.nominal;
@@ -237,17 +250,20 @@ PowerLimitSet PowerLimit::set_request(std::optional<std::int64_t> requested, boo
         const CpReading& after = *result.after;
         cp_.set_live_last(after);
         cp_.set_board_policy(after.observation.metadata.native_index);
-        const std::vector<std::uint8_t>& role = after.observation.metadata.role_info;
-        if (role.size() > 4 && role[4] == 0x30) {
+        if (coupled(after)) {
             const PolicyWriteResult pins = reapply(mw);
             if (!pins.in_bounds) {
                 out.in_bounds = false;
                 return out;
             }
-            return done(pins.ok, "power request configured to " + watts_g(mw) +
-                                     " W; the driver may recalculate other policies; downstream power/current "
-                                     "limits can be lower" +
-                                     (pins.message.empty() ? std::string() : "; " + pins.message));
+            // After the pins: any current still above its own maximum, a pinned one included.
+            const PolicyWriteResult repaired = cl_.repair_derived_currents();
+            return done(pins.ok && repaired.ok,
+                        "power request configured to " + watts_g(mw) +
+                            " W; the driver may recalculate other policies; downstream power/current "
+                            "limits can be lower" +
+                            (pins.message.empty() ? std::string() : "; " + pins.message) +
+                            (repaired.message.empty() ? std::string() : "; " + repaired.message));
         }
         // E633 verifies every peer CONTROL byte unchanged. Reapplying session pins here would add
         // unrelated writes from old bookkeeping.

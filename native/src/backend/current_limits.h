@@ -218,6 +218,26 @@ public:
     PolicyWriteResult reapply_power_policy_pins(std::optional<std::int64_t> board_mw, StoreBoardPolicy store,
                                                 void* store_context);
 
+    // Turing and Ampere: state()'s derived clamp (with a matching effective value and a fresh
+    // paired confirmation). These whole generations, every mA policy named or not, are excluded
+    // from repair_derived_currents: an extended request's derived current above its maximum is
+    // documented operative headroom there (MANUAL.md, "Turing adapters can expose several
+    // understood packet layouts"), and nothing was measured there for #103.
+    bool derived_clamp_generation();
+    // Run after every verified coupled (v30) live board SET, after the pin re-application, and on
+    // a fresh match on that route, where the generation has a current-policy profile and is not
+    // derived_clamp_generation: reads the policy table and returns every self-consistent mA policy
+    // whose request lies above its own maximum to that maximum (write_policy_limit), pinned or not.
+    // The write adds no pin and leaves the pins map as it was, so the next board SET re-applies the
+    // user's value. mW policies stay as derived. Candidates come from the first read; before each
+    // later write a fresh read re-checks the row and skips one no longer above its maximum. A first
+    // read that fails for a non-transient reason finds no candidate and is not a failure. A first
+    // read still transient after the bounded retry, any failed re-read (which stops the pass), or a
+    // failed write makes ok false and is named; the board request is kept and nothing is rolled
+    // back. message is "" when nothing was returned, no write failed, and the table was either
+    // checked or could not be read for a non-transient reason on the first read.
+    PolicyWriteResult repair_derived_currents();
+
     // _current_limit_capacity: indices bounded by the three blocks and the 32-bit mask.
     static std::uint32_t capacity(const PowerLayout& layout);
 
