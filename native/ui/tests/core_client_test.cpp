@@ -2236,10 +2236,19 @@ int main() {
     legacy_test_arch = 3;
     CoreApi legacy_with_curve = pa; legacy_with_curve.frequency.architecture = legacy_arch; legacy_with_curve.i2c.architecture = legacy_arch;
     auto transient_curve = create_core_backend_for_test(legacy_with_curve); CHECK(transient_curve->open("0000:02:00.0", error));
-    CHECK(transient_curve->read(true).curve.size() == 2);
+    CHECK(transient_curve->read(true).curve.size() == 2 && transient_curve->read(false).controls[0].writable);
     curve_read_fail = 3; const int transient_writes = writes;
-    CHECK(!transient_curve->execute(legacy_core).ok && writes == transient_writes);
+    CHECK(transient_curve->execute(legacy_core).ok && core_value == 60 && last_core_preserve == 0 && writes == transient_writes + 1);
     curve_read_fail = 0; delta = 123; delta2 = 456;
+    const int independent_curve_writes = curve_writes;
+    Command legacy_with_readable_curve{Command::Operation::apply, ControlId::core, 90};
+    CHECK(transient_curve->execute(legacy_with_readable_curve).ok && core_value == 90 &&
+          last_core_preserve == 0 && curve_writes == independent_curve_writes);
+    CHECK(transient_curve->execute(undo).ok && core_value == 60 && last_core_preserve == 0 &&
+          curve_writes == independent_curve_writes);
+    CHECK(transient_curve->execute(undo).ok && core_value == 30 && last_core_preserve == 0 &&
+          curve_writes == independent_curve_writes);
+    delta = 123; delta2 = 456;
     CoreApi no_reset = pa; no_reset.reset_curve = nullptr; auto partial_curve = create_core_backend_for_test(no_reset); CHECK(partial_curve->open("0000:02:00.0", error)); auto partial_state = partial_curve->read(true); CHECK(partial_state.curve_writable && !partial_state.curve_reset_writable);
     fresh = pb->read(true); curve.operation = Command::Operation::reset_curve; curve.expected_curve = fresh.curve; curve.curve_deltas.clear(); CHECK(pb->execute(curve).ok && delta == 0 && delta2 == 0); CHECK(pb->execute(undo).ok && delta == 123 && delta2 == 456);
     power_and_actions_tests(pa, advanced_api, undo, power, policy_cmd);

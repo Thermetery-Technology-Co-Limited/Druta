@@ -375,7 +375,6 @@ class Client final : public IBackend {
     }
     std::optional<uint32_t> clock_architecture_;
     bool clock_architecture_attempted_ = false, clock_step_measured_ = false, hold_architecture_attempted_ = false;
-    bool curve_ever_valid_ = false;
     uint32_t clock_step_khz_ = 0;
     uint64_t clock_sample_ = 0;
     void clock_tick(const dc_telemetry* telemetry) {
@@ -1740,16 +1739,17 @@ class Client final : public IBackend {
         }
         for (uint32_t i = 0; i < curve.count; ++i) { auto it = std::find_if(snap.deltas, snap.deltas + snap.count, [&](const dc_vf_delta& d) { return d.idx == curve.points[i].idx; }); if (it == snap.deltas + snap.count || it->delta_khz != curve.points[i].delta_khz) { why = "V/F reads disagree"; return false; } }
         points.assign(curve.points, curve.points + curve.count); if (captured_layout) *captured_layout = layout;
-        curve_ever_valid_ = true;
         return true;
     }
     bool pre_pascal_architecture() {
         uint32_t architecture = 0;
         if (api_.frequency.architecture && retry(api_.frequency.architecture, gpu_, &architecture) == DC_OK && architecture)
             clock_architecture_ = architecture;
-        // An unknown architecture never weakens the curve requirement. This
-        // fallback is for a paired legacy GPU with an independently readable
-        // P0 core offset, not for a failed V/F read on a newer architecture.
+        // NVIDIA describes Maxwell GPU Boost 2.0 as one clock offset, while
+        // Pascal introduced separate offsets per voltage point. The older
+        // route writes only the offset, even if a table getter answers.
+        // https://www.nvidia.com/en-us/geforce/news/geforce-gtx-1080-gaming-perfected/
+        // Unknown architecture still requires a complete curve capture.
         return clock_architecture_ && *clock_architecture_ >= 1 && *clock_architecture_ <= 3;
     }
     static bool same_curve_layout(const dc_vf_layout& a, const dc_vf_layout& b) {
@@ -1844,8 +1844,10 @@ class Client final : public IBackend {
             if (memory) { if (!api_.scale || !api_.step || retry(api_.scale, gpu_, &scale) != DC_OK || !scale.scale || !(step = api_.step(gpu_))) { why = "memory scale or step unavailable"; return false; } }
             else {
                 if (!api_.clock_step || retry(api_.clock_step, gpu_, &grid, &measured) != DC_OK || !grid) { why = "core clock grid unavailable"; return false; }
-                item.undo.core_curve_captured = curve_table(item.undo.curve, item.undo.curve_points, why, &item.undo.curve_layout);
-                if (!item.undo.core_curve_captured && (!pre_pascal_architecture() || curve_ever_valid_)) { why = "core curve unavailable after a prior valid read, or architecture is not legacy"; return false; }
+                if (!pre_pascal_architecture()) {
+                    item.undo.core_curve_captured = curve_table(item.undo.curve, item.undo.curve_points, why, &item.undo.curve_layout);
+                    if (!item.undo.core_curve_captured) return false;
+                }
             }
             auto encoded = [grid](double value) { const double whole = std::trunc(value); const double want = std::nearbyint(whole / (grid / 1000.0)) * (grid / 1000.0); return std::ceil(want); };
             if (r.current < r.low || r.current > r.high || (memory ? (static_cast<int64_t>(r.current) % step != 0 || (static_cast<double>(r.current) / scale.scale) * scale.scale != r.current) : encoded(r.current) != r.current)) { why = "prior offset cannot be restored"; return false; }
@@ -3519,7 +3521,7 @@ public:
     }
     void close() override {
         if (!prepare_close().ok) return;
-        clock_monitor_.reset(); clock_architecture_.reset(); clock_architecture_attempted_ = false; hold_architecture_attempted_ = false; curve_ever_valid_ = false;
+        clock_monitor_.reset(); clock_architecture_.reset(); clock_architecture_attempted_ = false; hold_architecture_attempted_ = false;
         offset_checks_.clear(); clock_driver_.clear(); clock_vbios_.clear(); verified_xoc_request_mw_.reset(); nominal_board_only_ = false;
         clear_power_capture_error();
         clock_step_measured_ = false; clock_step_khz_ = 0; clock_sample_ = 0;
@@ -3589,7 +3591,10 @@ public:
                 double div = mem ? scale.scale : 1; c.availability = Availability::available;
                 c.current = r.current / div; c.low = r.low / div; c.high = r.high / div; c.stock = 0;
                 c.unit = mem ? scale.unit : "MHz"; c.step = mem ? std::optional<double>(step / div) : std::nullopt;
-                c.writable = api_.set_offset && (mem || (api_.clock_step && ((api_.snapshot && api_.apply_deltas && api_.curve && api_.curve_layout) || (clock_architecture_ && *clock_architecture_ >= 1 && *clock_architecture_ <= 3 && !curve_ever_valid_)))); c.stock_writable = c.writable; c.detail.clear();
+                c.writable = api_.set_offset && (mem || (api_.clock_step &&
+                    ((clock_architecture_ && *clock_architecture_ >= 1 && *clock_architecture_ <= 3) ||
+                     (api_.snapshot && api_.apply_deltas && api_.curve && api_.curve_layout))));
+                c.stock_writable = c.writable; c.detail.clear();
             } else failure(c, !api_.range || (mem && (!api_.scale || !api_.step)), "Fresh offset range or scale unavailable");
         }
         auto& fan = last_.controls[index(ControlId::fan)]; dc_fan_state fs{}; fs.size = sizeof(fs); dc_fan_capabilities fc{}; fc.size = sizeof(fc);
@@ -4417,7 +4422,12 @@ public:
             if (undoing && result.ok) undo_.pop_back(); return result;
         }
         const bool memory = control == ControlId::memory;
-        if ((!memory && control != ControlId::core) || !api_.range || !api_.set_offset || (memory && (!api_.scale || !api_.step)) || (!memory && (!api_.clock_step || ((!api_.snapshot || !api_.apply_deltas) && !pre_pascal_architecture())))) { result.message = "Offset interface unavailable"; return result; }
+        const bool legacy_core = !memory && pre_pascal_architecture();
+        if ((!memory && control != ControlId::core) || !api_.range || !api_.set_offset ||
+            (memory && (!api_.scale || !api_.step)) ||
+            (!memory && (!api_.clock_step || (!legacy_core && (!api_.snapshot || !api_.apply_deltas))))) {
+            result.message = "Offset interface unavailable"; return result;
+        }
         dc_offset_range before{}; dc_mem_offset_scale scale{}; scale.scale = 1;
         const uint32_t type = memory ? 2u : 0u;
         if (retry(api_.range, gpu_, type, &before) != DC_OK || !before.present || (memory && (retry(api_.scale, gpu_, &scale) != DC_OK || !scale.scale))) { result.message = "Offset readback or scale unavailable; no write issued"; return result; }
@@ -4432,10 +4442,18 @@ public:
         if(undoing&&memory&&undo_.back().attempted_memory&&before.current!=undo_.back().value&&before.current!=*undo_.back().attempted_memory){result.message="Selected memory request changed outside the catalog attempt; Undo retained";return result;}
         if (!memory) {
             const bool saved_curve = undoing && undo_.back().core_curve_captured;
-            if (!undoing || saved_curve) {
+            if (legacy_core && saved_curve) {
+                result.message = "Core Undo architecture changed; captured V/F state was preserved";
+                return result;
+            }
+            if (!legacy_core && undoing && !saved_curve) {
+                result.message = "Core offset-only Undo requires the same legacy architecture; no write issued";
+                return result;
+            }
+            if (!legacy_core) {
                 std::string why;
                 prior.core_curve_captured = curve_table(prior.curve, prior.curve_points, why, &prior.curve_layout);
-                if (!prior.core_curve_captured && (saved_curve || !pre_pascal_architecture() || curve_ever_valid_)) {
+                if (!prior.core_curve_captured) {
                     result.message = "Complete V/F curve snapshot unavailable; no write issued"; return result;
                 }
                 if (saved_curve && (!same_curve_geometry(prior.curve, undo_.back().curve) ||
@@ -4443,8 +4461,6 @@ public:
                     !same_curve_mapping(undo_.back().curve_points, prior.curve_points, prior.curve.freq_div))) {
                     result.message = "V/F geometry changed; core Undo retained with no write issued"; return result;
                 }
-            } else if (!pre_pascal_architecture()) {
-                result.message = "Core offset-only Undo requires the same legacy architecture; no write issued"; return result;
             }
         }
         double target = undoing ? static_cast<double>(undo_.back().value) / scale.scale : (cmd.operation == Command::Operation::stock ? 0.0 : cmd.value);
@@ -4456,10 +4472,9 @@ public:
         if(memory&&catalog_memory_guard_)prior.attempted_memory=units;
         if (units == before.current && (!undoing || memory)) { result.ok = true; result.readback = target; result.message = "Offset already matches"; if (undoing) undo_.pop_back(); return result; }
         if(!undoing){if(memory)before_history("memory",[this]{return history_daily({ControlId::memory});});else before_full_history("core-offset");}
-        if (!memory && !undoing && !prior.core_curve_captured && curve_ever_valid_) { result.message = "V/F curve became readable during capture; refresh before changing the core offset"; return result; }
         if (!undoing) remember(prior);
         dc_outcome out{}; dc_status status = DC_OK;
-        if (units != before.current) { status = api_.set_offset(gpu_, type, target, memory || (undoing ? undo_.back().core_curve_captured : prior.core_curve_captured), &out); result.may_have_changed = true; }
+        if (units != before.current) { status = api_.set_offset(gpu_, type, target, memory || !legacy_core, &out); result.may_have_changed = true; }
         dc_offset_range after{}; dc_gpu_identity check{};
         if (!identity(check) || retry(api_.range, gpu_, type, &after) != DC_OK || !after.present) { result.message = "Offset readback unavailable; Undo retained"; return result; }
         result.readback = static_cast<double>(after.current) / scale.scale;
@@ -4467,8 +4482,7 @@ public:
         result.message = out.message[0] ? out.message : (result.ok ? "Offset applied" : "Offset write failed");
         if (after.current != units) result.message += "; readback differs from requested value";
         if (!memory && units != target) result.message += "; request was snapped to the card's clock grid";
-        if (!memory && !(undoing ? undo_.back().core_curve_captured : prior.core_curve_captured))
-            result.message += "; V/F shape was unavailable, so only the core offset was verified";
+        if (legacy_core) result.message += "; only the core offset was verified";
         if (undoing && !memory && result.ok && undo_.back().core_curve_captured) {
             const auto& saved = undo_.back().curve; dc_outcome curve_out{};
             const auto curve_status = api_.apply_deltas(gpu_, saved.deltas, saved.count, &curve_out); result.may_have_changed = true;
