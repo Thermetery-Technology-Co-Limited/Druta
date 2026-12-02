@@ -14,45 +14,18 @@ the implementation.
 
 # Active-goal priority
 
-This session targets parity with the released Python 1.9.1 frontend and
-behavior, including the user's explicitly requested layout differences. Work
-only on concrete missing or mismatched functionality. Do not pursue purely
-theoretical issues, improvements beyond that scope, or closed GitHub issues.
+Do not pursue purely theoretical issues, improvements beyond that scope, or closed GitHub issues.
 Check the current issue state before starting issue-linked work. Keep broader
 firmware research and qualification campaigns outside the active parity backlog;
 necessary verification of an actual port remains part of that port.
 
-Prioritize implementing and shipping working functionality in the active goal.
-The user has now authorized Undo and manual saved-profile work for the qualified
-controls while unresolved control research remains parked. Implement those
-features in bounded increments using the existing verified write/readback paths;
-do not treat unresolved firmware semantics as permission to replay opaque state.
-
-New tuning controls must be session-only. A GPU driver restart is the user's
-panic/reset action: do not persist or automatically reapply tuning requests
-across it. Do not add restart-persistence validation as a functional objective.
-Releasing a live control's own request or freeing its owned API object is part
-of that control's lifecycle, not saved-profile restoration.
-Saving a profile does not authorize automatic startup or post-reset application
-of the new session-only controls. Applying their saved settings requires an
-explicit user action in the current session.
-
-The user authorizes a narrow exception for power relationship-weight overrides
-through registry/VBIOS configuration. These overrides require a GPU driver
-refresh to load and persist until removed or changed. This exception does not
-change the session-only rule for ordinary tuning controls.
-
 # Agent collaboration
 
-The root agent supervises the work. Subagents are authorized for concrete,
-independent tasks when useful; prefer Sol or Terra for easy, bounded
-implementation, documentation, or test work when that is the user's stated
-model preference. Under Claude Code, every delegated executor (subagents and
-workflow agents) runs on Opus 5.5, never on the root agent's own model: use
-the `worker` agent definition in `.claude/agents/` or an explicit Opus model
-override. Give each task explicit paths, scope, and acceptance criteria.
+Subagents are authorized for concrete, independent tasks when useful; 
+Give each task explicit paths, scope, and acceptance criteria.
 Assign one owner per file, or coordinate clear non-overlapping boundaries
-before editing shared files.
+before editing shared files. Use subagents when situation justifies it;
+Don't use subagents solely because of the existence of this paragraph. 
 
 Agents must share relevant findings and blockers promptly. Coordinate hardware
 access; only one agent may write to a GPU at a time. The root agent reviews
@@ -85,13 +58,9 @@ precedence over the branches' older refusals, which rejected things at the
 wrong time. Report any remaining difference to the user instead of carrying an
 old refusal forward as a legacy necessity.
 
-No developer's hardware is a universal source of truth. A successful or failed
-local experiment establishes evidence only for the tested device, configuration
-and operating point. Do not generalize its voltage bases, factory defaults,
-thresholds, rail topology, precision, routing or physical response to other
-devices, including other devices of the same generation. Record that scope
-explicitly. Generation is a basis for architectural support, not permission to
-turn one board's measurements into generation-wide constants.
+No developer's hardware is a universal source of truth. NEVER build verification
+checks or guardrails solely based on measurements of one single machine and NEVER
+ship any refusal of functionality because data from one machine differs from others.
 
 Obtain device-specific values from the current adapter or authoritative
 interface specifications. When a value or physical effect is unknown, expose
