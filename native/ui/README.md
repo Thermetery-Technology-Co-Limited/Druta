@@ -116,7 +116,10 @@ restarting Druta does not reset driver-held GPU settings.
   write. A profile that changes the board request requires its previous value
   to be restorable under the current XOC setting. The GUI also exposes Max it
   and Reset controls.
-  Board-power changes leave unpinned current policies to the driver. After an
+  Board-power changes leave unpinned current policies to the driver, with one
+  exception: after a v30 client-power SET outside Turing and Ampere, the core
+  returns each unnamed current policy above its own reported maximum to that
+  maximum. Named currents keep the driver's value. After an
   NVML or v30 client-power SET, the board control reapplies eligible explicit
   session pins if the driver changed them. The v40 client-power path verifies
   that peer control bytes stayed unchanged.

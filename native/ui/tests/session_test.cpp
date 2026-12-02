@@ -131,8 +131,8 @@ struct Fake : IBackend {
         if (cmd.operation == Command::Operation::set_rail_mode) rails = cmd.enabled;
         if (throw_after_action.load()) throw_reads = true;
         ActionResult r; r.ok = !fail_gate.load(); r.message = "done";
-        if (cmd.return_captured_profile) r.captured_profile = std::make_shared<const ProfileJson>(
-            ProfileJson{{"test_gpu", opened_slot}});
+        if (cmd.return_captured_profile) { r.captured_profile = std::make_shared<const ProfileJson>(
+            ProfileJson{{"test_gpu", opened_slot}}); r.omitted_derived_currents = {{1, "Core current"}}; }
         r.requested = result_requested; r.readback = result_readback; r.may_have_changed = result_changed; return r;
     }
     // Set before a submit; the session's lock orders it before the worker reads it.
@@ -253,6 +253,8 @@ static void profile_capture_completion() {
     CHECK(until([&]{const auto s=session.snapshot(); return !s->busy && s->profile_capture;}));
     const auto first = session.snapshot()->profile_capture;
     CHECK(first && first->document && first->document->at("test_gpu") == "a");
+    const std::vector<std::pair<uint32_t, std::string>> omitted{{1, "Core current"}};
+    CHECK(first && first->omitted_derived_currents == omitted);
     CHECK(session.submit({},generation,true));
     CHECK(until([&]{return !session.snapshot()->busy;}));
     const auto after = session.snapshot()->profile_capture;
@@ -261,7 +263,7 @@ static void profile_capture_completion() {
     CHECK(session.submit(capture,generation));
     CHECK(until([&]{return !session.snapshot()->busy;}));
     const auto failure = session.snapshot()->profile_capture;
-    CHECK(failure && first && failure->action > first->action && !failure->document && !failure->message.empty());
+    CHECK(failure && first && failure->action > first->action && !failure->document && !failure->message.empty() && failure->omitted_derived_currents.empty());
     CHECK(session.select_device("b") && !session.snapshot()->profile_capture);
     session.begin_shutdown();
     CHECK(until([&]{return session.finished();}));

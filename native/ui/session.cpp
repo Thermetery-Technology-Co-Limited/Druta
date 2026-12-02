@@ -448,7 +448,8 @@ struct Session::Impl {
                         state.last_action_operation = task.operation; state.last_action_ok = result.ok;
                         if (task.return_captured_profile) {
                             state.profile_capture = SessionSnapshot::ProfileCaptureCompletion{state.completed_actions,
-                                task.operation, result.ok ? std::move(result.captured_profile) : nullptr, result.message};
+                                task.operation, result.ok ? std::move(result.captured_profile) : nullptr, result.message,
+                                result.ok ? std::move(result.omitted_derived_currents) : decltype(result.omitted_derived_currents){}};
                         }
                         state.last_action_requested = result.requested; state.last_action_readback = result.readback;
                         state.last_action_may_have_changed = result.may_have_changed;

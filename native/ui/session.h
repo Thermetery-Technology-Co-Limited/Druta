@@ -41,6 +41,7 @@ struct SessionSnapshot {
         Command::Operation operation;
         std::shared_ptr<const ProfileJson> document;
         std::string message;
+        std::vector<std::pair<uint32_t, std::string>> omitted_derived_currents;
     };
     std::optional<ProfileCaptureCompletion> profile_capture;
     // That action's own result (ActionResult): the value it asked for, what it

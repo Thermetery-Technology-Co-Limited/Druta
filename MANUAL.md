@@ -342,10 +342,13 @@ Board power, current limits, individual power-policy Apply/Stock and Max-all
 save the coupled power requests and this instance's pin choices. Undo restores
 the board request first, then supported changed policies, and verifies the full
 result. If policy coupling prevents an exact return, the log reports partial
-restoration rather than success. Explicit Stock remains available when its
-snapshot cannot be saved, with a log message. Power actions can change pin
-intent even when their displayed number is unchanged, so they still save a
-snapshot. These Undo profiles are manually loaded and never replay after reset.
+restoration rather than success. Undo does not write back a Core current that
+the driver had derived above its maximum; see
+[Power slider extensions](#power-slider-extensions). Explicit Stock remains
+available when its snapshot cannot be saved, with a log message. Power actions
+can change pin intent even when their displayed number is unchanged, so they
+still save a snapshot. These Undo profiles are manually loaded and never replay
+after reset.
 
 On the GTX 1050 Ti with driver 375.63, Druta recognized the older power-policy
 transport and read a 66–113 W board range through NVML. When NVML owns the
@@ -1495,16 +1498,44 @@ reads 1/86.8/95 A on the same driver, and its native effective power limit
 reports 185.625 W against a configured 180 W. Nothing here measures actual
 power draw, and a card can still enforce a lower limit.
 
-An extended request can make the driver derive a current request above that
-policy's own maximum. On one TITAN Xp with driver 581.42, two such values
-collapsed the power limit under load and throttled the card. After each board
-request on a v30 table, Druta therefore writes every current policy whose
-request is above its reported maximum back to that maximum. Turing and Ampere
-are excluded as whole generations, because Druta already accepts such derived
-values there as observations. Power policies stay as derived. Applying the
-extended request a card already holds repairs a card left in that state by an
-earlier build, with XOC on or off, without sending the board request again.
-See the [measurements](experiments/titan-xp-extended-power-20261201.md).
+An extended request can make the driver derive current requests above their
+own reported maximum. After each board request on a v30 table, Druta writes
+each unnamed current policy that is above its reported maximum back to that
+maximum. The generation's named currents (**Core current**, and on Blackwell
+also its other rail) keep the value the driver derives from the board request.
+The hint of the **Core current limit** row on the Control tab, and the Advanced
+page's policy table, then read "Derived by the driver from the board request;
+above its reported maximum". A new request for a named current is still limited
+to its reported maximum. Whether a card honours a derived limit under a load
+that reaches it has not been measured. Turing and Ampere are excluded from
+this repair as whole generations, so every current there keeps the driver's
+value. Power policies stay as derived. On one TITAN Xp with driver 581.42,
+under a compute load of about 160 to 178 W at P2, two unnamed current policies
+left derived collapsed the reported power limit and throttled the card; Core
+current left derived did not. Why only some values collapse is not known, and
+other cards were not tested for it. See the
+[measurements](experiments/titan-xp-extended-power-20261201.md).
+
+Applying the extended request a card already holds still returns an unnamed
+current above its maximum, with XOC on or off, without sending the board
+request again; this repairs a card left in that state by an earlier build. When
+Core current is the only current above its maximum, nothing is sent and the
+result reports that the board request already matches. Core current Apply and
+Stock accept values up to the maximum. Undo of that change leaves the current
+as it is and reports that the earlier value was derived by the driver. To get
+the driver's value back, remove the Core current pin with Undo or Stock, then
+apply a board request other than the one the card holds, with XOC on for an
+extended one.
+
+**Full tune** does not save a derived Core current, and the save message says
+so. Loading the profile sends its board request when that differs from the one
+the card holds, and the driver derives the current from it. A saved Core
+current at or below the maximum is applied as before, including a maximum saved
+by 1.10.2c. When a profile pins Core current while it is derived, Undo removes
+that pin; the value stays until a board request derives it again. Full tune, **Python coupled power action** profiles and saved Undo
+snapshots load while Core current is above its maximum; on Turing and Ampere
+earlier builds refused them. A coupled power/current requests profile that
+includes Core current can be neither saved nor loaded in that state.
 
 Turing adapters can expose several understood packet layouts. On one Gigabyte
 RTX 2080 SUPER AORUS Xtreme, driver 581.42 used 124-byte native controls,

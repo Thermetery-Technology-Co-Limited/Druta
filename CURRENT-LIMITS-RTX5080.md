@@ -30,7 +30,10 @@ Turning XOC off does not rewrite the GPU. A previously applied higher value
 remains visible and can be lowered, but cannot be raised further without
 XOC. Named profiles capture the requested limits in exact milliamps, preserving
 them when the effective ceiling differs; restoring a
-profile uses the same backend bounds and does not enable XOC. Reset all to
+profile uses the same backend bounds and does not enable XOC. A Full tune
+leaves out a named current that the driver derived above its reported maximum
+from an extended board request; the saved board request derives it again
+(MANUAL.md, Power slider extensions). Reset all to
 stock restores every reported default.
 
 The 5,001 A bound is an API request ceiling, not the GPU's physical current

@@ -485,10 +485,11 @@ StateResult CurrentLimits::state(ConfirmDerivedClamp confirm, void* context) {
             // current above that peer's advertised maximum. Accept this *observation* only when a
             // fresh paired FE snapshot confirms the same native table and the effective current
             // agrees or saturates at its reported maximum. The setter still bounds every new
-            // request by the current policy's own maximum.
+            // request by the current policy's own maximum. Every generation with a named-current
+            // descriptor (this loop's specs) is consulted: repair_derived_currents leaves these
+            // rows as the driver derived them. nvbackend consults on Turing and Ampere only.
             const std::uint32_t requested = control[record + 1], effective = dynamic[state + 1];
-            if (derived_clamp_generation() && maximum < requested && requested < 0xFFFFFFFF &&
-                (effective == requested || effective == maximum))
+            if (maximum < requested && requested < 0xFFFFFFFF && (effective == requested || effective == maximum))
                 in_range = confirm != nullptr && confirm(context, policy, requested, effective, info, control);
         }
         if (!(understood && in_range)) {
@@ -1103,19 +1104,22 @@ PolicyWriteResult CurrentLimits::reapply_power_policy_pins(std::optional<std::in
     return out;
 }
 
-bool CurrentLimits::derived_clamp_generation() {
+bool CurrentLimits::repair_excluded_generation() {
     const std::optional<std::uint32_t> arch = telemetry_.arch();
     return arch && (*arch == kArchTuring || *arch == kArchAmpere);
 }
 
 PolicyWriteResult CurrentLimits::repair_derived_currents() {
     // A coupled board request can make the driver re-derive its peers' requests from the board
-    // value without clamping each to its own range (observed on one Pascal adapter, where such a
-    // current also collapsed a reported power limit under load). Each table is judged as read; only the
-    // policy's own reported maximum is written back, never a guessed value.
+    // value without clamping each to its own range. On one Pascal adapter two unnamed current peers
+    // above their maxima collapsed a reported power limit under load; its named core current above
+    // its maximum did not. Only unnamed current peers are returned, by role: the generation's named
+    // currents keep the driver's value. Each table is judged as read; only the policy's own
+    // reported maximum is written back, never a guessed value.
     PolicyWriteResult out;
     out.ok = true;
-    if (!rm_.profile_supported() || derived_clamp_generation()) return out;
+    if (!rm_.profile_supported() || repair_excluded_generation()) return out;
+    const GenerationPolicies specs = rm_.generation_policies();
     constexpr const char* kThrottle = "; the card may throttle under load";
     // One table read as rows, with bounded read-only recovery of a transient failure. Without
     // rows, `reason` says why and `transient` whether the read was still transient after the
@@ -1154,10 +1158,19 @@ PolicyWriteResult CurrentLimits::repair_derived_currents() {
         got.rows = std::move(rows.rows);
         return got;
     };
+    // A named current, identified as state() does (the descriptor's index and type, in mA; a channel
+    // that differs only relabels it), is left as derived.
+    auto named = [&specs](const PolicyRow& row) {
+        for (std::size_t i = 0; i < specs.count; ++i)
+            if (specs.policies[i].policy == row.policy && specs.policies[i].type == row.type && row.unit == kPolicyUnitMa)
+                return true;
+        return false;
+    };
     // a row whose blocks or range disagree is not understood well enough to correct
-    auto eligible = [](const PolicyRow& row) {
+    auto eligible = [&named](const PolicyRow& row) {
         return row.unit == kPolicyUnitMa && row.consistent && row.maximum > 0 && row.minimum <= row.default_value &&
-               row.default_value <= row.maximum && row.requested != 0xFFFFFFFF && row.requested > row.maximum;
+               row.default_value <= row.maximum && row.requested != 0xFFFFFFFF && row.requested > row.maximum &&
+               !named(row);
     };
     // Why the table could not be checked, where that is a failure: a first read still transient
     // after the retry (a first read that fails otherwise yields no candidates and is not one), or
@@ -1172,7 +1185,7 @@ PolicyWriteResult CurrentLimits::repair_derived_currents() {
     std::vector<std::string> returned, failed;
     for (std::size_t i = 0; i < candidates.size(); ++i) {
         // A write may move another policy: before each write after the first, a fresh read judges
-        // the row again, and one no longer above its maximum is left as it is. One pass only.
+        // the row again, and one no longer eligible is left as it is. One pass only.
         if (i > 0) {
             table_rows = read_rows();
             if (!table_rows.rows) {

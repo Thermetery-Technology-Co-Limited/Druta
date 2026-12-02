@@ -235,8 +235,9 @@ PowerLimitSet PowerLimit::set_request(std::optional<std::int64_t> requested, boo
             ? (state.live.value ? std::optional<std::uint32_t>(state.live.value->observation.requested_mw) : std::nullopt)
             : state.nvml_current;
         if (current && *current == mw) {
-            // A fresh match on a coupled live route re-applies no pin but still returns currents a
-            // previous board SET left above their own maximum to it (policy writes, no board SET).
+            // A fresh match on a coupled live route re-applies no pin but still returns unnamed
+            // currents a previous board SET left above their own maximum to it (policy writes, no
+            // board SET).
             PolicyWriteResult repaired;
             repaired.ok = true;
             if (state.use_live && coupled(*state.live.value)) repaired = cl_.repair_derived_currents();
@@ -268,7 +269,7 @@ PowerLimitSet PowerLimit::set_request(std::optional<std::int64_t> requested, boo
                 out.in_bounds = false;
                 return out;
             }
-            // After the pins: any current still above its own maximum, a pinned one included.
+            // After the pins: any unnamed current still above its own maximum, a pinned one included.
             const PolicyWriteResult repaired = cl_.repair_derived_currents();
             return done(pins.ok && repaired.ok,
                         "power request configured to " + watts_g(mw) +
@@ -359,7 +360,7 @@ constexpr const char* kIndexError = "list index out of range";  // str() of Pyth
 
 bool PowerLimit::confirm_clamp(void* context, std::uint32_t, std::uint32_t, std::uint32_t,
                                const std::vector<std::uint32_t>& info, const std::vector<std::uint32_t>& control) {
-    // CurrentLimits::state has already checked the generation, the range and the effective value;
+    // CurrentLimits::state has already checked the descriptor, the range and the effective value;
     // this is the fresh paired FE observation nvbackend reads there (read_live_power_request, with
     // its bookkeeping and the static back-fill into the caller's keys).
     const Session& s = *static_cast<const Session*>(context);

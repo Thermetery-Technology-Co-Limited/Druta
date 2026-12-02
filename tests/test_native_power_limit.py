@@ -35,11 +35,14 @@ Recorded divergences (asserted below as the binding's behaviour where reachable)
   a missing setter export is AttributeError before any call.
 - The stock_* cases of tests/test_live_power_backend.py belong to increment B4 and are not here.
 - After every coupled (v30) live board request, and on a fresh match on that route (which can then
-  write policies), the core reads the policy table and returns every mA policy above its own
-  maximum to that maximum, pinned or not; the write adds no pin. Turing and Ampere are excluded as
-  whole generations. A table it cannot read (unsupported) is not a failure; a failed check or write
-  makes ok False and keeps the board request. nvbackend leaves them as derived
-  (DerivedCurrentTests.test_nvbackend_does_not_repair).
+  write policies), the core reads the policy table and returns every unnamed mA policy above its
+  own maximum to that maximum, pinned or not; the write adds no pin. The generation's named
+  currents keep the driver's derived value, and the core reads them as a confirmed derived clamp on
+  every generation with a descriptor. Turing and Ampere are excluded from the repair as whole
+  generations. A table it cannot read (unsupported) is not a failure; a failed check or write makes
+  ok False and keeps the board request. nvbackend repairs nothing and confirms a derived clamp on
+  Turing and Ampere only (DerivedCurrentTests.test_nvbackend_does_not_repair and
+  test_nvbackend_does_not_read_a_derived_named_current_on_other_generations).
 
 Uncovered paths (no rig reaches them on both sides):
 - The IndexError escape of the pin re-application through set_power_limit_mw (dc_pl_set's
@@ -936,33 +939,45 @@ class LiveRouteTests(LiveCase):
                 self.assertFalse(nvml_writes(log) or sets(fake_calls))
 
 
-# ---- currents a coupled board request derives above their own maximum (issue #103) --------------
+# ---- currents a coupled board request derives above their own maximum (issue 103) ---------------
 
 POLICY_SET = 0x2080E61B
-# policy 13's generation descriptor (type, channel) in power_layouts.cpp, by NVML architecture
-NAMED_CURRENT = {4: (0x0B, 11), 5: (0x0B, 11), 6: (0x0B, 19), 7: (0x0F, 19), 8: (0x0F, 19), 10: (0x12, 13)}
+# the generation's named-current descriptors {policy: (type, channel)} in power_layouts.cpp, by NVML
+# architecture; Volta (5) has none there, and its row 13 here is only one more peer
+NAMED_CURRENTS = {4: {13: (0x0B, 11)}, 5: {13: (0x0B, 11)}, 6: {13: (0x0B, 19)}, 7: {13: (0x0F, 19)},
+                  8: {13: (0x0F, 19)}, 10: {13: (0x12, 13), 14: (0x12, 12)}}
+NAMED_RANGES = {13: (150000, 190000, 400000), 14: (100000, 120000, 300000)}  # default, maximum, roomy maximum
 MW_UNIT, MA_UNIT = 0, 1
 NOMINAL = 321000  # the fake's original board request, from which its peers are derived
 COUPLED = ("power request configured to 600 W; the driver may recalculate other policies; "
            "downstream power/current limits can be lower")
 RETURNED = "returned current policies above their own maximum to it: "
 THROTTLE = "; the card may throttle under load"
-REPAIRED_ARCHES = (4, 8, 10)  # Pascal, Ada, Blackwell: no derived-clamp qualification there
+REPAIRED_ARCHES = (4, 8, 10)  # Pascal, Ada, Blackwell: not excluded from the repair
+SECOND_PEER = {3: (MA_UNIT, 9, 12, 1000, 30000, 35000)}  # a second unnamed mA peer, returned after 2
 
 
 def derived_peers(arch, *, roomy=False):
     """{policy: (unit, type, channel, minimum, default, maximum)}: an unnamed mA peer (2), a watt peer
-    (7), an mA peer that stays within its range (8) and the generation's named current (13). The
-    ranges are not any measured board's; roomy maxima are not crossed by a 600 W request."""
-    kind, channel = NAMED_CURRENT[arch]
-    return {2: (MA_UNIT, 3, 12, 1000, 20000, 60000 if roomy else 23000),
-            7: (MW_UNIT, 10, 12, 1000, 80000, 200000 if roomy else 85000),
-            8: (MA_UNIT, 4, 12, 1000, 10000, 40000),
-            13: (MA_UNIT, kind, channel, 1000, 150000, 400000 if roomy else 190000)}
+    (7), an mA peer that stays within its range (8) and the generation's named currents (13, and 14
+    on Blackwell). The ranges are not any measured board's; roomy maxima are not crossed by a 600 W
+    request."""
+    peers = {2: (MA_UNIT, 3, 12, 1000, 20000, 60000 if roomy else 23000),
+             7: (MW_UNIT, 10, 12, 1000, 80000, 200000 if roomy else 85000),
+             8: (MA_UNIT, 4, 12, 1000, 10000, 40000)}
+    for policy, (kind, channel) in NAMED_CURRENTS[arch].items():
+        default, maximum, spacious = NAMED_RANGES[policy]
+        peers[policy] = (MA_UNIT, kind, channel, 1000, default, spacious if roomy else maximum)
+    return peers
 
 
 def derive(default, mw):
     return default * mw // NOMINAL
+
+
+def named_derived(arch, mw=600000):
+    """The named currents' derived requests at mw: {policy: request}, each above its maximum at 600 W."""
+    return {policy: derive(NAMED_RANGES[policy][0], mw) for policy in NAMED_CURRENTS[arch]}
 
 
 class DerivedPeersGpu(PeerCoupledGpu):
@@ -973,10 +988,12 @@ class DerivedPeersGpu(PeerCoupledGpu):
     after the first table_skip of them; they are counted from the first board SET, or from the
     start with before_set (a fresh match has no board SET). The controller's own INFO follows its
     ROLE_INFO and is not counted. moves: {policy: (peer, request)}: the first single-policy SET of
-    policy also sets peer's request, as a driver that re-derives a peer from it."""
+    policy also sets peer's request, as a driver that re-derives a peer from it. retype: {read:
+    (policy, type)}: before that counted table read, policy's INFO and CONTROL records take this
+    type, as a driver that identifies the row differently from then on."""
 
     def __init__(self, arch=8, *, peers=None, start=None, table_faults=0, fixed=None, table_event=None,
-                 table_skip=0, before_set=False, moves=None):
+                 table_skip=0, before_set=False, moves=None, retype=None):
         super().__init__()
         self.architecture = arch
         self.peer_requests = {}  # ModernCoupledGpu's two-value derivation is replaced below
@@ -984,7 +1001,7 @@ class DerivedPeersGpu(PeerCoupledGpu):
         self.fixed = dict(fixed or {})
         self.table_faults, self.table_reads, self.after_role = table_faults, 0, False
         self.table_event, self.table_skip = dict(table_event or {"nt": -1}), table_skip
-        self.before_set, self.moves = before_set, dict(moves or {})
+        self.before_set, self.moves, self.retype = before_set, dict(moves or {}), dict(retype or {})
         for policy, (unit, kind, channel, minimum, default, maximum) in self.peer_rows.items():
             self.native_mask |= 1 << policy
             at = cp.NATIVE_INFO_BASE + policy * cp.NATIVE_INFO_STRIDE
@@ -1011,6 +1028,10 @@ class DerivedPeersGpu(PeerCoupledGpu):
         elif command == cp.NATIVE_INFO:
             if not self.after_role and (self.counts[cp.SET] or self.before_set):
                 self.table_reads += 1
+                if self.table_reads in self.retype:
+                    policy, kind = self.retype.pop(self.table_reads)
+                    self.native_info[cp.NATIVE_INFO_BASE + policy * cp.NATIVE_INFO_STRIDE + 4] = kind
+                    put(self.native_control, cp.NATIVE_CONTROL_BASE + policy * cp.NATIVE_CONTROL_STRIDE, kind)
                 if self.table_faults and self.table_reads > self.table_skip:
                     self.table_faults -= 1
                     self.faults[(command, self.counts[command] + 1)] = dict(self.table_event)
@@ -1046,17 +1067,25 @@ def board_sets(*requests, extra=None):
 
 
 class DerivedCurrentTests(LiveCase):
-    """Issue #103: a coupled (v30) board request makes the driver re-derive its peers' requests without
+    """Issue 103: a coupled (v30) board request makes the driver re-derive its peers' requests without
     clamping them to their own ranges. The core reads the policy table after every coupled live SET
     (after the pin re-application) and on a fresh match on that route, which can write policies, and
-    returns every mA policy above its own maximum to that maximum, pinned or not: the write adds no
-    pin and leaves the pins map as it was. Turing and Ampere are excluded as whole generations (every
-    mA policy, named or not): there an extended request's derived above-maximum currents are
-    documented operative headroom, qualified as observations; nothing was measured there for #103.
-    Watt policies stay as derived. A first table read that fails for a non-transient reason is not a
-    failure; a first read still transient after the bounded retry, any failed re-read once a current
-    above its maximum was found, or a failed write makes ok False and keeps the board request. The
-    ranges, identities and generations here are alternates, not one measured adapter's."""
+    returns every unnamed mA policy above its own maximum to that maximum, pinned or not: the write
+    adds no pin and leaves the pins map as it was. The generation's named currents (a descriptor's
+    index and type, in mA, on any channel) keep the driver's value, and get_current_limits reads them
+    as the confirmed derived clamp. The evidence is one Pascal adapter, where only unnamed peers above
+    their maxima collapsed a reported power limit; the rule is by role on every repaired generation.
+    Turing and Ampere are excluded as whole generations: there an extended request's derived
+    above-maximum currents are documented operative headroom, qualified as observations; nothing was
+    measured there for issue 103. Watt policies stay as derived. A first table read that fails for a
+    non-transient reason is not a failure; a first read still transient after the bounded retry, any
+    failed re-read once an unnamed current above its maximum was found, or a failed write makes ok
+    False and keeps the board request. The ranges, identities and generations here are alternates,
+    not one measured adapter's."""
+
+    def assert_named_kept(self, arch, after, mw=600000):
+        """Every named current of arch holds the request the driver derived at mw (above its maximum)."""
+        self.assertEqual({policy: after[policy] for policy in NAMED_CURRENTS[arch]}, named_derived(arch, mw))
 
     def test_no_current_above_its_maximum_writes_no_policy(self):
         for arch in REPAIRED_ARCHES:
@@ -1071,17 +1100,19 @@ class DerivedCurrentTests(LiveCase):
                 self.assertEqual(after[2], derive(20000, 600000))
                 self.assertEqual(now, 600000)
 
-    def test_currents_above_their_maximum_return_to_it_without_a_pin(self):
+    def test_unnamed_currents_above_their_maximum_return_to_it_without_a_pin(self):
         for arch in REPAIRED_ARCHES:
             with self.subTest(arch=arch):
                 rig = derived_rig(arch)
                 result, log, fake_calls, now, state = self.run_native(rig, board_sets(600000, 321000), xoc=True)
                 ((ok, message), writes, after), ((back_ok, back), back_writes, nominal) = result
                 self.assertTrue(ok, message)
-                self.assertEqual(message, COUPLED + "; " + RETURNED + "policy 2 to 23 A, policy 13 to 190 A")
-                # each current once, to its own maximum (the unnamed peer and the named current alike)
-                self.assertEqual(writes, [(2, 23000), (13, 190000)])
-                self.assertEqual((after[2], after[13]), (23000, 190000))
+                self.assertEqual(message, COUPLED + "; " + RETURNED + "policy 2 to 23 A")
+                # the unnamed current once, to its own maximum; the named currents (both rails on
+                # Blackwell) keep the request the driver derived, above their maxima
+                self.assertEqual(writes, [(2, 23000)])
+                self.assertEqual(after[2], 23000)
+                self.assert_named_kept(arch, after)
                 # a watt peer above its own maximum and a current within its range stay as derived
                 self.assertEqual(after[7], derive(80000, 600000))
                 self.assertGreater(after[7], 85000)
@@ -1095,16 +1126,41 @@ class DerivedCurrentTests(LiveCase):
                 self.assertEqual(now, 321000)
                 self.assertFalse(nvml_writes(log))
 
+    def test_only_named_currents_above_their_maximum_write_nothing(self):
+        # Every unnamed peer stays inside its range: nothing is written and the message is the board
+        # request's alone, after a board SET (XOC) or on a fresh match, with or without a transient
+        # table read before the repair.
+        for arch in REPAIRED_ARCHES:
+            tight = derived_peers(arch)
+            peers = {**derived_peers(arch, roomy=True), **{p: tight[p] for p in NAMED_CURRENTS[arch]}}
+            for xoc in (True, False):
+                for transient in (0, 1):
+                    with self.subTest(arch=arch, xoc=xoc, transient=transient):
+                        rig = derived_rig(arch, peers=peers, table_faults=transient, before_set=not xoc,
+                                          start=None if xoc else 600000)
+                        result, _, fake_calls, now, _ = self.run_native(
+                            rig, board_sets(600000, extra=lambda _side, fake: fake.table_reads), xoc=xoc)
+                        ((ok, message), writes, after), reads = result
+                        self.assertEqual((ok, message),
+                                         (True, COUPLED if xoc else "power request already configured to 600 W"))
+                        self.assertFalse(writes or has_command(fake_calls, POLICY_SET))
+                        self.assert_named_kept(arch, after)
+                        self.assertGreater(reads, transient)  # read (again after the transient one)
+                        self.assertEqual(len(sets(fake_calls)), 1 if xoc else 0)
+                        self.assertEqual(now, 600000)
+
     def test_a_pinned_current_keeps_its_pin(self):
-        result, _, _, now, state = self.run_native(derived_rig(8), board_sets(600000), xoc=True, pins={2: 21000})
+        rig = derived_rig(8, peers={**derived_peers(8), **SECOND_PEER})
+        result, _, _, now, state = self.run_native(rig, board_sets(600000), xoc=True, pins={2: 21000})
         ((ok, message), writes, after), = result
         self.assertTrue(ok, message)
-        # the re-applied pin puts policy 2 back inside its range, so only policy 13 is returned
-        self.assertEqual(writes, [(2, 21000), (13, 190000)])
-        self.assertEqual(after[2], 21000)
+        # the re-applied pin puts policy 2 back inside its range, so only the other unnamed peer is returned
+        self.assertEqual(writes, [(2, 21000), (3, 35000)])
+        self.assertEqual((after[2], after[3]), (21000, 35000))
+        self.assert_named_kept(8, after)
         self.assertEqual(state["pins"], {2: 21000})
         self.assertEqual(message, COUPLED + "; the driver recalculated policies 2; re-applied your values; " +
-                         RETURNED + "policy 13 to 190 A")
+                         RETURNED + "policy 3 to 35 A")
         self.assertEqual(now, 600000)
 
     def test_a_current_whose_pin_failed_returns_to_its_maximum(self):
@@ -1113,16 +1169,18 @@ class DerivedCurrentTests(LiveCase):
         ((ok, message), writes, after), ((again_ok, again), again_writes, again_after) = result
         self.assertFalse(ok)  # the pin failure is still reported
         self.assertIn("; the driver recalculated policies 2; re-applying your values FAILED: policy 2: ", message)
-        self.assertTrue(message.endswith("; " + RETURNED + "policy 2 to 23 A, policy 13 to 190 A"), message)
+        self.assertTrue(message.endswith("; " + RETURNED + "policy 2 to 23 A"), message)
         # the refused pin and its replay, then the pinned row returns to its own maximum (not to the pin)
-        self.assertEqual(writes, [(2, 21000), (2, derive(20000, 600000)), (2, 23000), (13, 190000)])
-        self.assertEqual((after[2], after[13]), (23000, 190000))
+        self.assertEqual(writes, [(2, 21000), (2, derive(20000, 600000)), (2, 23000)])
+        self.assertEqual(after[2], 23000)
+        self.assert_named_kept(8, after)
         # the pins map is unchanged, so the next board SET re-applies the user's value
         self.assertEqual(state["pins"], {2: 21000})
         self.assertEqual((again_ok, again), (True, COUPLED + "; the driver recalculated policies 2; re-applied "
-                                                           "your values; " + RETURNED + "policy 13 to 190 A"))
-        self.assertEqual(again_writes[len(writes):], [(2, 21000), (13, 190000)])
+                                                           "your values"))
+        self.assertEqual(again_writes[len(writes):], [(2, 21000)])
         self.assertEqual(again_after[2], 21000)
+        self.assert_named_kept(8, again_after)
         self.assertEqual(now, 600000)
 
     def test_a_fresh_match_returns_a_pinned_current_above_its_maximum(self):
@@ -1131,9 +1189,10 @@ class DerivedCurrentTests(LiveCase):
                                                             xoc=False, pins={2: 21000})
         ((ok, message), writes, after), = result
         self.assertEqual((ok, message), (True, "power request already configured to 600 W; " + RETURNED +
-                                         "policy 2 to 23 A, policy 13 to 190 A"))
-        self.assertEqual(writes, [(2, 23000), (13, 190000)])
-        self.assertEqual((after[2], after[13]), (23000, 190000))
+                                         "policy 2 to 23 A"))
+        self.assertEqual(writes, [(2, 23000)])
+        self.assertEqual(after[2], 23000)
+        self.assert_named_kept(10, after)  # both Blackwell named currents
         self.assertEqual(sets(fake_calls), [])  # no board SET
         self.assertEqual(state["pins"], {2: 21000})
         self.assertEqual(now, 600000)
@@ -1151,10 +1210,87 @@ class DerivedCurrentTests(LiveCase):
                           fixed={9: 30000, 10: 30000, 11: 0xFFFFFFFF, 12: 30000})
         result, _, _, now, _ = self.run_native(rig, board_sets(600000), xoc=True)
         ((ok, message), writes, after), = result
-        self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + "policy 2 to 23 A, policy 13 to 190 A"))
-        self.assertEqual(writes, [(2, 23000), (13, 190000)])
+        self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + "policy 2 to 23 A"))
+        self.assertEqual(writes, [(2, 23000)])
         self.assertEqual((after[9], after[10], after[11], after[12]), (30000, 30000, 0xFFFFFFFF, 30000))
+        self.assert_named_kept(8, after)
         self.assertEqual(now, 600000)
+
+    def test_a_named_current_on_another_channel_is_left_alone(self):
+        # A channel that differs from the descriptor only relabels the named current (as state()
+        # does): it is still named, so it keeps the driver's value and is read as the confirmed clamp
+        # under its channel label, while the unnamed peer is still returned.
+        def currents(side, _fake):
+            return {row["policy"]: (row["label"], row["requested_ma"]) for row in side.gpu.get_current_limits()}
+        for arch in REPAIRED_ARCHES:
+            with self.subTest(arch=arch):
+                peers = derived_peers(arch)
+                for policy in NAMED_CURRENTS[arch]:
+                    unit, kind, channel, *rest = peers[policy]
+                    peers[policy] = (unit, kind, channel + 1, *rest)
+                result, _, _, now, _ = self.run_native(derived_rig(arch, peers=peers),
+                                                       board_sets(600000, extra=currents), xoc=True)
+                ((ok, message), writes, after), rows = result
+                self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + "policy 2 to 23 A"))
+                self.assertEqual(writes, [(2, 23000)])
+                self.assert_named_kept(arch, after)
+                self.assertEqual(rows, {p: (f"Policy {p} current (channel {peers[p][2]})", request)
+                                        for p, request in named_derived(arch).items()})
+                self.assertEqual(now, 600000)
+
+    def test_naming_follows_the_generations_descriptors(self):
+        # By role, not by index: a row at a named index with another type, and a row at an index only
+        # another generation names, are unnamed peers and are returned; a Blackwell table that lacks
+        # its second named current still leaves the first as derived.
+        other_type = {**derived_peers(8), 13: (MA_UNIT, 0x0B, 19, 1000, 150000, 190000)}  # Pascal's type on Ada
+        rail = {**derived_peers(4), 14: (MA_UNIT, 0x12, 12, 1000, 100000, 120000)}  # Blackwell's rail 14 on Pascal
+        only_core = {p: row for p, row in derived_peers(10).items() if p != 14}
+        for name, arch, peers, expected, kept in (
+                ("another type at the named index", 8, other_type, [(2, 23000), (13, 190000)], {}),
+                ("an index another generation names", 4, rail, [(2, 23000), (14, 120000)], named_derived(4)),
+                ("blackwell", 10, derived_peers(10), [(2, 23000)], named_derived(10)),
+                ("blackwell without its second rail", 10, only_core, [(2, 23000)], {13: named_derived(10)[13]})):
+            with self.subTest(name):
+                result, _, _, now, _ = self.run_native(derived_rig(arch, peers=peers), board_sets(600000), xoc=True)
+                ((ok, message), writes, after), = result
+                returned = ", ".join(f"policy {p} to {v // 1000:g} A" for p, v in expected)
+                self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + returned))
+                self.assertEqual(writes, expected)
+                self.assertEqual({p: after[p] for p in kept}, kept)
+                self.assertEqual(now, 600000)
+
+    def test_the_named_currents_are_read_as_the_confirmed_derived_clamp(self):
+        # After the repair the named currents above their maxima are rows of get_current_limits (the
+        # fresh paired confirmation agrees), not invalid records: no read error.
+        def currents(side, _fake):
+            return {row["policy"]: row for row in side.gpu.get_current_limits()}, side.gpu._current_limit_read_error
+        for arch in REPAIRED_ARCHES:
+            with self.subTest(arch=arch):
+                result, _, _, now, _ = self.run_native(derived_rig(arch), board_sets(600000, extra=currents), xoc=True)
+                ((ok, message), writes, after), (rows, read_error) = result
+                self.assertEqual((ok, writes), (True, [(2, 23000)]))
+                self.assertEqual(read_error, "")
+                self.assertEqual({p: (row["requested_ma"], row["limit_ma"], row["maximum_ma"]) for p, row in rows.items()},
+                                 {p: (request, request, NAMED_RANGES[p][1]) for p, request in named_derived(arch).items()})
+                self.assertEqual(now, 600000)
+
+    def test_a_named_current_above_its_maximum_under_an_ordinary_board_request(self):
+        # The named current held above its maximum (fixed: the driver does not re-derive it) once the
+        # board request is back inside its ordinary range: the repair leaves it, and the confirmation
+        # refuses it (the board request is not above its maximum), so it is an invalid current record.
+        def currents(side, _fake):
+            return [row["policy"] for row in side.gpu.get_current_limits()], side.gpu._current_limit_read_error
+        result, _, _, now, _ = self.run_native(derived_rig(4, fixed={13: 250000}),
+                                               board_sets(600000, NOMINAL, extra=currents), xoc=True)
+        ((ok, message), _, _), ((back_ok, back), writes, after), (rows, read_error) = result
+        self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + "policy 2 to 23 A"))
+        self.assertEqual((back_ok, back), (True, "power request configured to 321 W; the driver may recalculate "
+                                                 "other policies; downstream power/current limits can be lower"))
+        self.assertEqual(writes, [(2, 23000)])  # policy 13 is never written
+        self.assertEqual(after[13], 250000)
+        self.assertEqual((rows, read_error), ([], "policy 13: invalid current record (type=0xB, channel=11, unit=1, "
+                                                  "min/default/max=1000/150000/190000)"))
+        self.assertEqual(now, NOMINAL)
 
     def test_turing_and_ampere_keep_the_confirmed_derived_clamp(self):
         def currents(side, _fake):
@@ -1183,29 +1319,36 @@ class DerivedCurrentTests(LiveCase):
     def test_a_refused_repair_is_reported_and_keeps_the_board_request(self):
         for arch in (4, 10):
             with self.subTest(arch=arch):
-                rig = derived_rig(arch, configure=faults(((POLICY_SET, 1), {"rm": 0x1F, "ignore": True})))
+                rig = derived_rig(arch, configure=faults(((POLICY_SET, 1), {"rm": 0x1F, "ignore": True})),
+                                  peers={**derived_peers(arch), **SECOND_PEER})
                 result, _, _, now, state = self.run_native(rig, board_sets(600000), xoc=True)
                 ((ok, message), writes, after), = result
                 self.assertFalse(ok)
-                self.assertTrue(message.startswith(COUPLED + "; " + RETURNED + "policy 13 to 190 A; "), message)
+                self.assertTrue(message.startswith(COUPLED + "; " + RETURNED + "policy 3 to 35 A; "), message)
                 self.assertIn("returning policy 2 to its maximum 23 A FAILED (policy 2: policy request failed "
                               "(NTSTATUS 0, RM 0x1F); original limit restored and verified)", message)
                 self.assertTrue(message.endswith(THROTTLE), message)
-                # the refused write and its replay of the derived record; the other current is still written
-                self.assertEqual(writes, [(2, 23000), (2, derive(20000, 600000)), (13, 190000)])
-                self.assertEqual((after[2], after[13]), (derive(20000, 600000), 190000))
+                # the refused write and its replay of the derived record; the other unnamed current is
+                # still written, and the named currents are not
+                self.assertEqual(writes, [(2, 23000), (2, derive(20000, 600000)), (3, 35000)])
+                self.assertEqual((after[2], after[3]), (derive(20000, 600000), 35000))
+                self.assert_named_kept(arch, after)
                 self.assertEqual(now, 600000)  # the board request is not rolled back
                 self.assertEqual(state["pins"], {})
 
     def test_a_transient_table_read_is_retried_before_the_repair(self):
-        result, _, _, now, _ = self.run_native(
-            derived_rig(8, table_faults=1), board_sets(600000, extra=lambda _side, fake: fake.table_reads), xoc=True)
-        ((ok, message), writes, _), reads = result
-        self.assertTrue(ok, message)
-        self.assertTrue(message.endswith(RETURNED + "policy 2 to 23 A, policy 13 to 190 A"), message)
-        self.assertEqual(writes, [(2, 23000), (13, 190000)])
-        self.assertGreater(reads, 1)
-        self.assertEqual(now, 600000)
+        for arch in REPAIRED_ARCHES:
+            with self.subTest(arch=arch):
+                result, _, _, now, _ = self.run_native(
+                    derived_rig(arch, table_faults=1), board_sets(600000, extra=lambda _side, fake: fake.table_reads),
+                    xoc=True)
+                ((ok, message), writes, after), reads = result
+                self.assertTrue(ok, message)
+                self.assertTrue(message.endswith(RETURNED + "policy 2 to 23 A"), message)
+                self.assertEqual(writes, [(2, 23000)])
+                self.assert_named_kept(arch, after)
+                self.assertGreater(reads, 1)
+                self.assertEqual(now, 600000)
 
     def test_an_unreadable_table_fails_without_undoing_the_board_request(self):
         result, _, fake_calls, now, _ = self.run_native(
@@ -1253,30 +1396,53 @@ class DerivedCurrentTests(LiveCase):
                             self.assertEqual(now, 600000)
 
     def test_a_peer_a_repair_write_moves_is_judged_again(self):
-        # writing policy 2 makes the driver re-derive policy 13: into its own range it is neither
-        # written nor named; still above its maximum it is returned to it
-        for arch, moved, expected in ((4, 150000, [(2, 23000)]), (10, 160000, [(2, 23000)]),
-                                      (8, 200000, [(2, 23000), (13, 190000)])):
-            with self.subTest(arch=arch, moved=moved):
-                rig = derived_rig(arch, moves={2: (13, moved)})
+        # writing policy 2 makes the driver re-derive another policy: an unnamed peer moved into its
+        # own range is neither written nor named, one still above its maximum is returned to it, and a
+        # named current moved elsewhere above its maximum keeps the driver's value
+        for arch, moves, expected in ((4, {2: (3, 30000)}, [(2, 23000)]), (10, {2: (3, 35000)}, [(2, 23000)]),
+                                      (8, {2: (3, 40000)}, [(2, 23000), (3, 35000)]),
+                                      (8, {2: (13, 250000)}, [(2, 23000), (3, 35000)])):
+            moved_policy, moved = moves[2]
+            with self.subTest(arch=arch, moved_policy=moved_policy, moved=moved):
+                rig = derived_rig(arch, peers={**derived_peers(arch), **SECOND_PEER}, moves=moves)
                 result, _, _, now, _ = self.run_native(rig, board_sets(600000), xoc=True)
                 ((ok, message), writes, after), = result
                 named = ", ".join(f"policy {p} to {v // 1000:g} A" for p, v in expected)
                 self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + named))
                 self.assertEqual(writes, expected)
-                self.assertEqual((after[2], after[13]), (23000, 190000 if len(expected) == 2 else moved))
+                self.assertEqual(after[2], 23000)
+                self.assertEqual(after[moved_policy], dict(expected).get(moved_policy, moved))
+                self.assertEqual(now, 600000)
+
+    def test_a_row_named_at_the_re_read_is_left_alone(self):
+        # The rule applies at both judging points: policy 13 is first read with a type no descriptor
+        # has (an unnamed candidate), then, at the re-read before its write (the fifth table read: the
+        # repair's probe and INFO GET, policy 2's read and read-back), with Ada's named-current type.
+        peers = {**derived_peers(8), 13: (MA_UNIT, 0x21, 19, 1000, 150000, 190000)}
+        for retype, expected in (({5: (13, 0x0F)}, [(2, 23000)]), ({}, [(2, 23000), (13, 190000)])):
+            with self.subTest(retype=retype):
+                rig = derived_rig(8, peers=peers, retype=retype)
+                result, _, _, now, _ = self.run_native(
+                    rig, board_sets(600000, extra=lambda _side, fake: fake.table_reads), xoc=True)
+                ((ok, message), writes, after), reads = result
+                returned = ", ".join(f"policy {p} to {v // 1000:g} A" for p, v in expected)
+                self.assertEqual((ok, message), (True, COUPLED + "; " + RETURNED + returned))
+                self.assertEqual(writes, expected)
+                self.assertEqual(after[13], derive(150000, 600000) if retype else 190000)
+                self.assertEqual(reads, 5 if retype else 7)
                 self.assertEqual(now, 600000)
 
     def test_a_failed_read_between_repair_writes_stops_there(self):
         # Table reads after the SET: the repair's (the layout probe and the INFO GET), then policy 2's
-        # write (its read and read-back); the re-check before policy 13 fails. Still transient after
-        # the retry, or refused for its size (RM 0x3A, read once): once a current above its maximum
-        # was found, an unchecked re-read stops the pass and fails. Either way policy 2 stays named as
-        # returned and 13 is not written.
+        # write (its read and read-back); the re-check before policy 3 (the second unnamed peer) fails.
+        # Still transient after the retry, or refused for its size (RM 0x3A, read once): once a current
+        # above its maximum was found, an unchecked re-read stops the pass and fails. Either way policy
+        # 2 stays named as returned and 3 is not written; the named current is never a candidate.
         unchecked_note = "; current policies could not be checked against their own maximum ("
         for event, retried in (({"nt": -1}, True), ({"rm": 0x3A}, False)):
             with self.subTest(event=event):
-                rig = derived_rig(8, table_faults=1000, table_skip=4, table_event=event)
+                rig = derived_rig(8, peers={**derived_peers(8), **SECOND_PEER}, table_faults=1000, table_skip=4,
+                                  table_event=event)
                 result, _, _, now, _ = self.run_native(
                     rig, board_sets(600000, extra=lambda _side, fake: fake.table_reads), xoc=True)
                 ((ok, message), writes, after), reads = result
@@ -1285,13 +1451,15 @@ class DerivedCurrentTests(LiveCase):
                 self.assertTrue(message.startswith(prefix + unchecked_note), message)
                 self.assertTrue(message.endswith(THROTTLE), message)
                 self.assertEqual(message.count(THROTTLE), 1, message)
+                self.assertNotIn("policy 3", message)
                 self.assertNotIn("policy 13", message)
                 if retried:
                     self.assertTrue(5 < reads <= 7, reads)  # a bounded retry
                 else:
                     self.assertEqual(reads, 5)  # not retried
                 self.assertEqual(writes, [(2, 23000)])
-                self.assertEqual((after[2], after[13]), (23000, derive(150000, 600000)))
+                self.assertEqual((after[2], after[3]), (23000, derive(30000, 600000)))
+                self.assert_named_kept(8, after)
                 self.assertEqual(now, 600000)
 
     def test_the_same_request_again_repairs_a_card_left_above_its_maximum(self):
@@ -1301,8 +1469,9 @@ class DerivedCurrentTests(LiveCase):
                 result, _, fake_calls, now, _ = self.run_native(rig, board_sets(600000), xoc=xoc)
                 ((ok, message), writes, after), = result
                 self.assertTrue(ok, message)
-                self.assertEqual(writes, [(2, 23000), (13, 190000)])
-                self.assertTrue(message.endswith("; " + RETURNED + "policy 2 to 23 A, policy 13 to 190 A"), message)
+                self.assertEqual(writes, [(2, 23000)])
+                self.assertTrue(message.endswith("; " + RETURNED + "policy 2 to 23 A"), message)
+                self.assert_named_kept(4, after)
                 # with XOC off the configured request is a fresh match: no board SET, still repaired
                 self.assertEqual(len(sets(fake_calls)), 1 if xoc else 0)
                 if not xoc:
@@ -1311,7 +1480,7 @@ class DerivedCurrentTests(LiveCase):
 
     def test_nvbackend_does_not_repair(self):
         # Recorded divergence: nvbackend.set_power_limit_mw leaves the derived currents above their own
-        # maximum; the shipping C++ core returns them (Python is not changed).
+        # maximum; the shipping C++ core returns the unnamed ones (Python is not changed).
         rig = derived_rig(4)
         python, _, python_calls, python_now, _ = self.run_both(rig, board_sets(600000), xoc=True, python_only=True)
         ((ok, message), writes, after), = python
@@ -1320,7 +1489,22 @@ class DerivedCurrentTests(LiveCase):
         self.assertEqual((after[2], after[13]), (derive(20000, 600000), derive(150000, 600000)))
         self.assertEqual(python_now, 600000)
         core, *_ = self.run_native(rig, board_sets(600000), xoc=True)
-        self.assertEqual(core[0][1], [(2, 23000), (13, 190000)])
+        self.assertEqual(core[0][1], [(2, 23000)])
+        self.assertEqual(core[0][2][13], derive(150000, 600000))
+
+    def test_nvbackend_does_not_read_a_derived_named_current_on_other_generations(self):
+        # Recorded divergence: nvbackend consults the derived-clamp confirmation on Turing and Ampere
+        # only, so after the same extended request Pascal's named current above its maximum is an
+        # invalid current record there; the core reads it as the confirmed clamp (Python is not changed).
+        def currents(side, _fake):
+            return ([(row["policy"], row["requested_ma"]) for row in side.gpu.get_current_limits()],
+                    side.gpu._current_limit_read_error)
+        rig = derived_rig(4)
+        python, *_ = self.run_both(rig, board_sets(600000, extra=currents), xoc=True, python_only=True)
+        self.assertEqual(python[1], ([], "policy 13: invalid current record (type=0xB, channel=11, unit=1, "
+                                         "min/default/max=1000/150000/190000)"))
+        core, *_ = self.run_native(rig, board_sets(600000, extra=currents), xoc=True)
+        self.assertEqual(core[1], ([(13, derive(150000, 600000))], ""))
 
 
 class TelemetryTests(LiveCase):

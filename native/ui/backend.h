@@ -294,6 +294,8 @@ struct ActionResult {
     // Reset controls and Max it: each step in the order it ran.
     std::vector<ActionStep> steps;
     std::shared_ptr<const ProfileJson> captured_profile;
+    // Full capture: named currents left out because the driver derived them from the board request.
+    std::vector<std::pair<uint32_t, std::string>> omitted_derived_currents;
 };
 inline bool is_i2c_operation(Command::Operation operation) {
     return (operation >= Command::Operation::i2c_scan && operation <= Command::Operation::i2c_release)

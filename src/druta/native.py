@@ -3181,8 +3181,9 @@ class Gpu(FrontendSurface):
     #   export or a dead NVML is AttributeError, as Python's attribute access raises.
     # - an exception inside the live SET before its dispatch (only allocation can throw) reaches the
     #   ABI guard as MemoryError, where Python returns "live power request failed: {exc}".
-    # - #103: v30 SET/fresh match returns mA policies over max (pinned too) to it, not Turing/Ampere; board
-    #   request kept, and ok is False on a failed check or write
+    # - issue 103: v30 SET/fresh match returns unnamed mA policies over max (pinned too) to it, not
+    #   Turing/Ampere; named currents keep the driver's value; board request kept, and ok is False on
+    #   a failed check or write
 
     _PL_KEYS = ("pl_min_mw", "pl_def_mw", "pl_max_mw")
     _PL_MESSAGE = 4096  # the first buffer; a longer text is fetched with dc_pl_message_get

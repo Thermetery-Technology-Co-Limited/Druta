@@ -118,6 +118,93 @@ static void full_tune_tests(){
  auto cr=client->execute(catalog_command(coupled));if(!cr.ok)std::fprintf(stderr,"Full coupled current: %s\n",cr.message.c_str());CHECK(cr.ok&&board==250000&&peer==150&&full_generic_peer==260&&!pin_present);CHECK(client->execute(undo).ok&&board==200000&&peer==100&&full_generic_peer==100&&pin_present);full_current_coupling=false;
  client->close();
 }
+// A power_action for the core-semantics fixture: the board row and the named current at index.
+static ProfileJson derived_power_action(uint32_t board_mw,uint32_t index,uint32_t requested){
+ const ProfileJson board_row={{"policy",0},{"type",0},{"channel",0},{"unit","mW"},{"minimum",100000},{"maximum",350000},{"requested",board_mw},{"board",true},{"named_current",false},{"writable",false},{"consistent",false}};
+ const ProfileJson current={{"policy",index},{"type",0},{"channel",0},{"unit","mA"},{"minimum",0},{"maximum",500},{"requested",requested},{"board",false},{"named_current",true},{"writable",false},{"consistent",true}};
+ return {{"schema",2},{"scope","power_action"},{"saved_at","2026-12-01"},{"saved_ts",1},{"device",{{"name","alternate"},{"vbios",nullptr},{"driver","unlisted"},{"uuid","GPU-A"},{"slot","0000:02:00.0"}}},{"incomplete",ProfileJson::array()},
+  {"power_action",{{"board_mw",board_mw},{"rows",ProfileJson::array({board_row,current})},{"pins",ProfileJson::object()}}}};
+}
+// A named current the driver derived above its maximum from the board request, with the core's
+// semantics. Each variant opens its own handle, so a row never named before is not carried over.
+#if defined(_MSC_VER)
+__declspec(noinline)
+#endif
+static void derived_catalog_tests(){
+ std::string error;Command undo;undo.operation=Command::Operation::undo;
+ auto derived_api=catalog_api();derived_api.cpc_live_read=cpc_live;derived_api.current_limits=derived_currents;
+ auto xoc_api=derived_api;xoc_api.clkdom_flags=flags_get;
+ const auto fresh=[&](uint32_t mw,int64_t request,bool pinned=false,bool confirmed=true,const CoreApi* with=nullptr){
+  core_semantics=derived_test=true;mutable_bounds=false;callback_matches=confirmed;derived_established=false;pin_reapply_fails=false;policy_external_test=pinned;
+  board=mw;peer=request;pin_present=pinned;pinned_value=100;
+  auto client=create_core_backend_for_test(with?*with:derived_api);CHECK(client->open("0000:02:00.0",error));(void)client->read(true);return client;};
+ const auto has=[](const ActionResult& r,const char* text){return r.message.find(text)!=std::string::npos;};
+ // A saved in-range request is restored. The live derived row is not selected for Undo, which
+ // re-derives it through the earlier board request.
+ for(const uint32_t index:{1u,19u}){derived_index=index;auto client=fresh(200000,700);const auto doc=derived_power_action(250000,index,100);const int pw=power_writes,qw=policy_writes;
+  const auto checked=client->execute(catalog_command(doc,true));if(!checked.ok)std::fprintf(stderr,"Derived preflight: %s\n",checked.message.c_str());
+  CHECK(checked.ok&&power_writes==pw&&policy_writes==qw);
+  const auto applied=client->execute(catalog_command(doc));CHECK(applied.ok&&board==250000&&peer==100&&power_writes==pw+1&&policy_writes==qw+1);
+  CHECK(client->execute(undo).ok&&board==200000&&peer==700&&policy_writes==qw+1&&!client->read(false).undo_available);}
+ derived_index=1;
+ {// A saved request above the maximum is not written; the board request derives it again.
+  auto client=fresh(200000,100);const int pw=power_writes,qw=policy_writes;
+  const auto applied=client->execute(catalog_command(derived_power_action(250000,1,700)));if(!applied.ok)std::fprintf(stderr,"Derived record: %s\n",applied.message.c_str());
+  CHECK(applied.ok&&board==250000&&peer==700&&power_writes==pw+1&&policy_writes==qw);
+  CHECK(client->execute(undo).ok&&board==200000&&peer==100&&policy_writes==qw+1);}
+ {// Regression guard: a board-only Daily profile writes no policy.
+  auto client=fresh(200000,700);const int qw=policy_writes;auto daily=catalog_daily("boost",20);daily["controls"]={{"power",{{"value",250000},{"unit","mW"}}}};
+  CHECK(client->execute(catalog_command(daily)).ok&&board==250000&&peer==700&&policy_writes==qw);
+  CHECK(client->execute(undo).ok&&board==200000&&peer==700&&policy_writes==qw);}
+ {// Regression guard: a refused confirmation leaves the live row unnamed.
+  auto client=fresh(200000,700,false,false);const int pw=power_writes,qw=policy_writes;
+  const auto refused=client->execute(catalog_command(derived_power_action(250000,1,100)));
+  CHECK(!refused.ok&&has(refused,"identity, geometry or units changed")&&power_writes==pw&&policy_writes==qw&&!client->read(false).undo_available);}
+ {// Regression guard: a pinned row stays selected, and its derived request is not restorable.
+  auto client=fresh(200000,700,true);const int pw=power_writes,qw=policy_writes;
+  const auto refused=client->execute(catalog_command(derived_power_action(250000,1,100)));
+  CHECK(!refused.ok&&has(refused,"cannot be restored through its qualified setter")&&power_writes==pw&&policy_writes==qw);}
+ {// Regression guard: an explicit selection of the row keeps its refusal while it is derived.
+  auto in_range=fresh(200000,100);Command prepare;prepare.operation=Command::Operation::prepare_scoped_profile;CHECK(in_range->execute(prepare).ok);
+  const auto snapshot=in_range->read(false).scoped_profiles;CHECK(snapshot!=nullptr);
+  if(snapshot){const auto chosen=capture_scoped_profile(*snapshot,{ScopedKey::policy_request(1)});auto client=fresh(200000,700);const int pw=power_writes,qw=policy_writes;
+   const auto refused=client->execute(catalog_command(chosen));
+   CHECK(!refused.ok&&has(refused,"policy 1: current request is not restorable in current bounds")&&power_writes==pw&&policy_writes==qw&&peer==700);}}
+ {// Full tune at an extended board request: the derived current is not captured. An earlier
+  // capture that stored it above the maximum leaves it to the board request.
+  xoc_flag=1;xoc_live=true;auto client=fresh(1999000,700,false,true,&xoc_api);
+  Command save;save.operation=Command::Operation::save_full_profile;save.return_captured_profile=true;const auto captured=client->execute(save);
+  const std::vector<std::pair<uint32_t,std::string>> omitted{{1,"Core current"}};
+  CHECK(captured.ok&&captured.captured_profile&&captured.omitted_derived_currents==omitted);
+  CHECK(has(captured,"Core current not saved: derived by the driver from the board request"));
+  if(captured.captured_profile){const auto doc=*captured.captured_profile;CHECK(doc.at("power_limit_mw")==1999000&&!doc.at("current_limits_ma").contains("1"));
+   auto earlier=doc;earlier["current_limits_ma"]["1"]=700;
+   const auto replay=[&](const ProfileJson& stored,bool noted){board=200000;peer=100;const int pw=power_writes,qw=policy_writes;
+    const auto applied=client->execute(catalog_command(select_profile_targets(stored,{"power:*"})));if(!applied.ok)std::fprintf(stderr,"Derived full tune: %s\n",applied.message.c_str());
+    CHECK(applied.ok&&board==1999000&&peer==700&&power_writes==pw+1&&policy_writes==qw);
+    CHECK(has(applied,"left as derived by the driver from the board request")==noted);
+    CHECK(client->execute(undo).ok&&board==200000&&peer==100&&policy_writes==qw+1);};
+   replay(doc,false);replay(earlier,true);
+   // Regression guard: within the nominal range the stored value is not explained by the board request.
+   auto nominal=earlier;nominal["power_limit_mw"]=250000;board=200000;peer=100;const int pw=power_writes,qw=policy_writes;
+   const auto refused=client->execute(catalog_command(select_profile_targets(nominal,{"power:*"})));
+   CHECK(!refused.ok&&has(refused,"outside its restorable range")&&power_writes==pw&&policy_writes==qw);
+   // Regression guard: a stored current at its maximum is a request.
+   auto at_max=doc;at_max["current_limits_ma"]["1"]=500;
+   const auto honoured=client->execute(catalog_command(select_profile_targets(at_max,{"power:*"})));if(!honoured.ok)std::fprintf(stderr,"Derived full tune at maximum: %s\n",honoured.message.c_str());
+   CHECK(honoured.ok&&board==1999000&&peer==500&&policy_writes==qw+1);
+   CHECK(client->execute(undo).ok&&board==200000&&peer==100);
+   // A profile that pins the row while it is derived and unpinned, at the board request the card
+   // holds: Undo drops that pin, leaves the row (no board request derives it again) and says so.
+   auto pins=doc;pins["current_limits_ma"]["1"]=100;pins["power_policy_pins"]={{"1",{{"value",100},{"type",0},{"channel",0}}}};
+   board=1999000;peer=700;pin_present=false;
+   const auto pinning=client->execute(catalog_command(select_profile_targets(pins,{"power:*"})));if(!pinning.ok)std::fprintf(stderr,"Derived full tune with a pin: %s\n",pinning.message.c_str());
+   CHECK(pinning.ok&&board==1999000&&peer==100&&pin_present&&pinned_value==100);
+   const auto unpinned=client->execute(undo);if(!unpinned.ok)std::fprintf(stderr,"Derived full tune pin Undo: %s\n",unpinned.message.c_str());
+   CHECK(unpinned.ok&&board==1999000&&peer==100&&!pin_present&&has(unpinned,"not restored: its earlier value was derived")&&!client->read(false).undo_available);}
+  xoc_flag=0;xoc_live=false;}
+ core_semantics=derived_test=false;callback_matches=true;policy_external_test=false;board=200000;peer=100;pin_present=true;pinned_value=100;
+}
 int main(){std::string error;Command undo;undo.operation=Command::Operation::undo;
  current=40;boost_value=10;writes=boost_writes=0;mode=0;auto a=catalog_api();
  auto backend=create_core_backend_for_test(a);CHECK(backend->open("0000:02:00.0",error));
@@ -205,5 +292,6 @@ int main(){std::string error;Command undo;undo.operation=Command::Operation::und
  CHECK(nested->execute(undo).ok&&current==40&&boost_value==10&&!nested->read(false).undo_available);
  fan_catalog_tests();
  full_tune_tests();
+ derived_catalog_tests();
  std::printf("Catalog worker integration: %d checks, %d failures\n",checks,failures);return failures?1:0;
 }

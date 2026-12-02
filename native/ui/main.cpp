@@ -707,7 +707,7 @@ struct App {
             if (capture->operation != pending.operation || !capture->document)
                 throw std::runtime_error(capture->message.empty() ? "Profile capture failed" : capture->message);
             const auto result = save_toolbar_profile(discover_profile_directories().front(), quick_profile_settings_path(),
-                pending.request, *capture->document, pending.uuid, pending.pci_slot);
+                pending.request, *capture->document, pending.uuid, pending.pci_slot, capture->omitted_derived_currents);
             auto& bar = view.classic_profile_bar;
             bar.selected = ViewState::ClassicProfileBar::Selection{live->generation, result.entry.id,
                 result.entry.name, *result.entry.document, result.entry.description.targets == std::vector<std::string>{"annotation:power"}};
@@ -716,6 +716,7 @@ struct App {
             if (result.slots) view.quick_profiles = *result.slots;
             view.toolbar_save_status = "Saved " + result.entry.name;
             if (result.slots && pending.request.slot) view.toolbar_save_status += " to slot " + std::to_string(*pending.request.slot + 1);
+            if (!result.notice.empty()) view.toolbar_save_status += "; " + result.notice;
             if (!result.settings_error.empty()) {
                 view.toolbar_save_status += pending.request.slot ? ". Slot assignment failed: " : ". Could not remember the Save selection: ";
                 view.toolbar_save_status += result.settings_error;

@@ -22,8 +22,9 @@
  * a live board SET with a v30 role definition. The v40 path verifies unchanged peer control
  * bytes. Other policies remain driver-derived, except that on a generation with a current-policy
  * profile (Turing and Ampere excluded as whole generations) the core reads the policy table after
- * every v30 live SET or fresh match and writes any mA policy above its own maximum, pinned or
- * not, back to that maximum (adding no pin). A table that is unsupported when first read is not
+ * every v30 live SET or fresh match and writes any unnamed mA policy above its own maximum, pinned
+ * or not, back to that maximum (adding no pin). The generation's named currents (by descriptor,
+ * not index) keep the driver's derived value. A table that is unsupported when first read is not
  * a failure; a failed check or write sets *ok 0, and the board request is kept.
  *
  * `statics` carries the caller's compatibility keys (dc_cl_statics). Successful reads can

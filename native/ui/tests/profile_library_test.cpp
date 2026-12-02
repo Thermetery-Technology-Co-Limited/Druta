@@ -118,6 +118,20 @@ void toolbar_saving() {
     request.scope = ProfileScope::full_tune;
     partial = full; partial["power_limit_mw"] = 220000;
     CHECK(save(partial).entry.document == partial);
+    // At an extended request the capture leaves out a named current the driver derived above its
+    // maximum. The update accepts that omission for exactly the keys the capture names.
+    request.replace_document = partial;
+    auto extended = partial; extended["power_limit_mw"] = 1999000; extended["current_limits_ma"].erase("2");
+    const std::vector<std::pair<uint32_t, std::string>> derived{{2, "Core current"}};
+    reject([&]{save_toolbar_profile(native, settings, request, extended, gpu, pci, {{1, "Other current"}});});
+    auto both = extended; both["current_limits_ma"].erase("1");
+    reject([&]{save_toolbar_profile(native, settings, request, both, gpu, pci, derived);});
+    CHECK(read_profile(first_full.entry.path) == partial);
+    const auto relaxed = save_toolbar_profile(native, settings, request, extended, gpu, pci, derived);
+    CHECK(relaxed.entry.document == extended && read_profile(first_full.entry.path) == extended);
+    CHECK(relaxed.notice == "Core current not saved: derived by the driver from the board request");
+    request.replace_document = extended;
+    CHECK(save(extended).notice.empty());  // Nothing omitted.
 
     request = {}; request.name = "Durable"; request.slot = 0; request.expected_slot_id = "";
     // A readable settings file can still be held against replacement by another program.

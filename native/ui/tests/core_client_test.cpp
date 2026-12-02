@@ -75,6 +75,13 @@ dc_status DC_CALL boost_get(dc_gpu*, int32_t* v) { *v = boost_value; return DC_O
 dc_status DC_CALL boost_set(dc_gpu*, int64_t v, dc_outcome* o) { ++boost_writes; boost_value = static_cast<int>(v); o->ok = 1; return DC_OK; }
 uint32_t board = 200000; int64_t peer = 100, pinned_value = 100; bool table_fail = false, board_mismatch = false, peer_fail = false, geometry_change = false, xoc_live = false; bool pin_present = true; int power_writes = 0, policy_writes = 0, policy_reads = 0, pin_writes = 0; bool policy_external_test = false, policy_change_board = false, policy_drop_pin = false;
 bool derived_test = false, callback_matches = true, callback_answer = false, mutable_bounds = false, power_throw = false;
+// core_semantics: the derived row and board SET behave as the core's do. A row named once stays
+// named for the handle, a named row is never writable, and a board SET re-applies pins (failing,
+// with the pin still registered, under pin_reapply_fails). derived_index is that row's policy.
+bool core_semantics = false, derived_established = false, pin_reapply_fails = false; uint32_t derived_index = 1;
+// alternate_peer: an unnamed mA policy beside the alternate named current; the core returns it to
+// its maximum on a board request.
+bool alternate_peer = false; int64_t alternate_peer_ma = 120000;
 bool power_bounds_failed = false, power_bounds_unsupported = false, power_set_unverified = false;
 int power_post_read_failures = 0, power_reads_remaining_to_fail = 0;
 int mutate_power_at_policy_read = 0;
@@ -106,10 +113,13 @@ dc_status DC_CALL bounds(dc_gpu*, dc_cl_statics*, int32_t xoc, int64_t* low, int
     return DC_OK;
 }
 int last_power_xoc = -1;
-dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t xoc, int32_t* ok, char*, size_t, size_t* needed) { ++power_writes; last_power_xoc = xoc; board = static_cast<uint32_t>(value) + (board_mismatch ? 1000 : 0); peer = derived_test ? 700 : 200; if (power_throw) throw std::runtime_error("post-dispatch power failure"); power_reads_remaining_to_fail = power_post_read_failures; *ok = !power_set_unverified; *needed = 1; return DC_OK; }
+dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t xoc, int32_t* ok, char*, size_t, size_t* needed) { ++power_writes; last_power_xoc = xoc; board = static_cast<uint32_t>(value) + (board_mismatch ? 1000 : 0); peer = derived_test ? 700 : 200;
+    const bool reapply_failed = core_semantics && pin_present && pin_reapply_fails; if (core_semantics && pin_present && !reapply_failed) peer = pinned_value;
+    if (power_throw) throw std::runtime_error("post-dispatch power failure"); power_reads_remaining_to_fail = power_post_read_failures; *ok = !power_set_unverified && !reapply_failed;
+    if (alternate_peer && *ok && alternate_peer_ma > 500000) alternate_peer_ma = 500000; *needed = 1; return DC_OK; }
 dc_status DC_CALL message(dc_gpu*, char* out, size_t, size_t* n) { out[0] = 0; *n = 1; return DC_OK; }
-dc_status DC_CALL pins_get(dc_gpu*, uint32_t* ids, int64_t* vals, uint32_t, uint32_t* n) { *n = pin_present ? 1 : 0; if (*n) { ids[0] = 1; vals[0] = pinned_value; } return DC_OK; }
-dc_status DC_CALL pins_set(dc_gpu*, const uint32_t* ids, const int64_t* values, uint32_t n) { ++pin_writes; if (n) { CHECK(n == 1 && ids[0] == 1); pinned_value = values[0]; } pin_present = n != 0; return DC_OK; }
+dc_status DC_CALL pins_get(dc_gpu*, uint32_t* ids, int64_t* vals, uint32_t, uint32_t* n) { *n = pin_present ? 1 : 0; if (*n) { ids[0] = derived_index; vals[0] = pinned_value; } return DC_OK; }
+dc_status DC_CALL pins_set(dc_gpu*, const uint32_t* ids, const int64_t* values, uint32_t n) { ++pin_writes; if (n) { CHECK(n == 1 && ids[0] == derived_index); pinned_value = values[0]; } pin_present = n != 0; return DC_OK; }
 dc_status DC_CALL policies(dc_gpu*, dc_cl_confirm_fn confirm, void* confirm_context, dc_cl_policy_inputs_fn input, void* context, dc_policy_row* rows, uint32_t, uint32_t* n, dc_error* error) {
     ++policy_reads; if (mutate_power_at_policy_read==policy_reads) peer=101;
     CHECK(confirm != nullptr);
@@ -117,13 +127,30 @@ dc_status DC_CALL policies(dc_gpu*, dc_cl_confirm_fn confirm, void* confirm_cont
         std::strcpy(error->message, "Policy INFO rejected (RM 0x3A)");
         return DC_E_FAILED;
     }
-    if (derived_test) { uint32_t info = 42, control = 56; callback_answer = confirm(confirm_context, 1, 700, 500, &info, 1, &control, 1) != 0; }
+    if (derived_test && !core_semantics) { uint32_t info = 42, control = 56; callback_answer = confirm(confirm_context, 1, 700, 500, &info, 1, &control, 1) != 0; }
     dc_cl_statics st{}; st.size = sizeof(st); int32_t has = 0; int64_t mw = 0; CHECK(input(context, &has, &mw, &st) == 0 && has && mw == board);
     *n = 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 350000; rows[0].requested = board;
-    rows[1].policy = 1; rows[1].unit = 1; rows[1].type = geometry_change ? 1 : 0; rows[1].minimum = 0; rows[1].maximum = geometry_change || (mutable_bounds && board != 200000) ? 501 : 500; rows[1].requested = peer; rows[1].writable = 1; rows[1].named_current = derived_test; rows[1].consistent = 1; return DC_OK;
+    rows[1].policy = derived_index; rows[1].unit = 1; rows[1].type = geometry_change ? 1 : 0; rows[1].minimum = 0; rows[1].maximum = geometry_change || (mutable_bounds && board != 200000) ? 501 : 500; rows[1].requested = peer; rows[1].writable = 1; rows[1].named_current = derived_test; rows[1].consistent = 1;
+    if (derived_test && core_semantics) {
+        // Named in range, or above its maximum once confirmed; a handle keeps the name.
+        bool confirmed = false;
+        if (peer > rows[1].maximum) { uint32_t info = 42, control = 56; confirmed = callback_answer = confirm(confirm_context, derived_index, static_cast<uint32_t>(peer), static_cast<uint32_t>(rows[1].maximum), &info, 1, &control, 1) != 0; }
+        derived_established = derived_established || peer <= rows[1].maximum || confirmed;
+        rows[1].named_current = derived_established; rows[1].writable = !derived_established && peer <= rows[1].maximum;
+    }
+    return DC_OK;
+}
+// The core's current getter for the derived row: the named current in range, or above its maximum
+// once confirmed. Returning it establishes the name for the handle.
+dc_status DC_CALL derived_currents(dc_gpu*, dc_cl_confirm_fn confirm, void* context, dc_current_row* rows, uint32_t, uint32_t* n) {
+    CHECK(confirm); *n = 0; if (!derived_test) return DC_OK;
+    uint32_t info = 42, control = 56;
+    if (peer > 500 && confirm(context, derived_index, static_cast<uint32_t>(peer), 500, &info, 1, &control, 1) == 0) return DC_OK;
+    derived_established = true; *n = 1; rows[0].policy = derived_index; rows[0].minimum_ma = 0; rows[0].maximum_ma = 500; rows[0].requested_ma = static_cast<uint32_t>(peer);
+    rows[0].limit_ma = rows[0].value_ma = peer > 500 ? 500u : static_cast<uint32_t>(peer); std::memcpy(rows[0].label, "Core current", sizeof("Core current")); return DC_OK;
 }
 dc_status DC_CALL policy_set(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_cl_policy_inputs_fn, void*, int64_t id, int32_t whole, int64_t value, int32_t pin, int32_t, int32_t* ok, char*, size_t, size_t* needed) {
-    CHECK(confirm && id == 1 && whole && (policy_external_test || !pin_present)); ++policy_writes; *ok = !peer_fail; if (!peer_fail) { peer = value; if (pin) { pin_present = true; pinned_value = value; } if (policy_change_board) board += 1000; if (policy_drop_pin) pin_present = false; } *needed = 1; return DC_OK;
+    CHECK(confirm && id == derived_index && whole && (policy_external_test || !pin_present)); ++policy_writes; *ok = !peer_fail; if (!peer_fail) { peer = value; if (pin) { pin_present = true; pinned_value = value; } if (policy_change_board) board += 1000; if (policy_drop_pin) pin_present = false; } *needed = 1; return DC_OK;
 }
 int domain_raw[32]{}, rail_raw[2]{}, advanced_writes = 0, xoc_flag = 0, advanced_fail_reads = 0, layout_version = 4; bool has_msvdd = false, advanced_refuse = false, flags_fail = false;
 int fixture_clock_mode = 0;
@@ -194,8 +221,10 @@ dc_status DC_CALL rail_initial_set(dc_gpu*, int32_t, int32_t rail, const dc_rail
 uint32_t current_index = 7; bool current_read_fails = false, current_generic_label = false;
 int64_t alternate_current_ma = 120000; int32_t alternate_named = 1;
 dc_status DC_CALL alternate_policies(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_cl_policy_inputs_fn, void*, dc_policy_row* rows, uint32_t, uint32_t* n, dc_error*) {
-    CHECK(confirm); *n = 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 500000; rows[0].requested = board;
-    rows[1].policy = current_index; rows[1].channel = 17; rows[1].unit = 1; rows[1].minimum = 1000; rows[1].maximum = 500000; rows[1].default_value = 150000; rows[1].requested = alternate_current_ma; rows[1].named_current = alternate_named; rows[1].consistent = 1; return DC_OK;
+    CHECK(confirm); *n = alternate_peer ? 3 : 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 500000; rows[0].requested = board;
+    rows[1].policy = current_index; rows[1].channel = 17; rows[1].unit = 1; rows[1].minimum = 1000; rows[1].maximum = 500000; rows[1].default_value = 150000; rows[1].requested = alternate_current_ma; rows[1].named_current = alternate_named; rows[1].consistent = 1;
+    if (alternate_peer) { rows[2].policy = 25; rows[2].channel = 18; rows[2].unit = 1; rows[2].minimum = 1000; rows[2].maximum = 500000; rows[2].default_value = 150000; rows[2].requested = alternate_peer_ma; rows[2].consistent = 1; rows[2].writable = alternate_peer_ma <= 500000; }
+    return DC_OK;
 }
 dc_status DC_CALL core_current(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_current_row* rows, uint32_t, uint32_t* n) {
     CHECK(confirm); if (current_read_fails) return DC_E_FAILED; *n = 1; rows[0].policy = current_index; rows[0].channel = 17; rows[0].minimum_ma = 1000; rows[0].maximum_ma = 500000; rows[0].requested_ma = 120000;
@@ -641,6 +670,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     std::string error;
     CoreApi power_test = advanced_api; power_test.policy_read = alternate_policies; power_test.current_limits = core_current; power_test.pins_get = no_pins;
     power_test.cpc_live_state = cached_power_error;
+    alternate_peer = true; alternate_peer_ma = 120000;
     auto xp = create_core_backend_for_test(power_test); CHECK(xp->open("0000:02:00.0", error)); board = 200000; xoc_live = false; auto normal = xp->read(true); CHECK(normal.controls[2].high == 500.0);
     CHECK(normal.xoc_power_range_note.empty());
     {
@@ -657,7 +687,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
         model_input_inventory_tests(power_test);
         xoc_live = false;
     }
-    CHECK(normal.power_policies.size() == 2 && normal.power_policies[1].id == 7 && normal.power_policies[1].core_current && normal.power_policies[1].label == "Core current (NVVDD)");
+    CHECK(normal.power_policies.size() == 3 && normal.power_policies[1].id == 7 && normal.power_policies[1].core_current && normal.power_policies[1].label == "Core current (NVVDD)");
     current_read_fails = true; auto retained = xp->read(true); CHECK(retained.power_policies[1].core_current); current_read_fails = false;
     current_generic_label = true; auto generic = xp->read(true); CHECK(!generic.power_policies[1].core_current); current_generic_label = false; current_index = 19; auto alternate = xp->read(true); CHECK(alternate.power_policies[1].id == 19 && alternate.power_policies[1].core_current);
     Command mode_on{};
@@ -697,18 +727,27 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 2 && board == 1999000);
     CHECK(xp->read(false).xoc_power_range_note.find("written and read back in this session was 1999 W") != std::string::npos);
     CHECK(xp->read(false).inspected_xoc_note.find("written and read back in this session was 1999 W") != std::string::npos);
-    // The request the board already holds is not sent again. While a current policy sits above
+    // The request the board already holds is not sent again. A named current above its own maximum
+    // was derived by the driver from it and stays so. While an unnamed current policy sits above
     // its own maximum the core is asked with XOC off, which dispatches no board request for a
     // value outside the nominal range, and nothing is recorded for Undo.
     CHECK(last_power_xoc == 1 && xp->execute(xoc_power).ok && power_writes == writes_before + 2);
     alternate_current_ma = 600000;
+    const auto derived_only = xp->execute(xoc_power);
+    CHECK(derived_only.ok && !derived_only.may_have_changed && derived_only.message == "Board request already matches" && power_writes == writes_before + 2);
+    alternate_peer_ma = 600000;
+    const auto shown = xp->read(true); // only the named one is described as derived
+    CHECK(shown.power_policies.size() == 3 && shown.power_policies[1].state.detail == "Derived by the driver from the board request; above its reported maximum" &&
+          shown.power_policies[2].state.detail == "Configured policy request");
     const auto rechecked = xp->execute(xoc_power);
     CHECK(rechecked.ok && rechecked.may_have_changed && rechecked.readback == 1999.0 && power_writes == writes_before + 3 && last_power_xoc == 0 && board == 1999000);
+    CHECK(alternate_peer_ma == 500000 && alternate_current_ma == 600000);
+    alternate_peer_ma = 600000;
     power_set_unverified = true; // a check the core could not complete is reported, and records nothing either
     const auto unchecked = xp->execute(xoc_power);
     CHECK(!unchecked.ok && unchecked.may_have_changed && unchecked.message.find("not checked") != std::string::npos && power_writes == writes_before + 4 && last_power_xoc == 0 && board == 1999000);
     power_set_unverified = false;
-    alternate_current_ma = 120000;
+    alternate_current_ma = 120000; alternate_peer_ma = 120000;
     CHECK(xp->execute(Command{Command::Operation::undo}).ok && board == 1000000 && power_writes == writes_before + 5); // undoes the 1,999 W request, not the checks
     CHECK(xp->execute(xoc_power).ok && board == 1999000 && power_writes == writes_before + 6 && last_power_xoc == 1);
     writes_before += 4;
@@ -717,17 +756,17 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     auto carry = xp->read(false);
     CHECK(carry.controls[2].high == 500.0 && carry.controls[2].current == 1999.0);
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 2); // exact request is a no-op
-    alternate_current_ma = 600000; // the check needs no XOC
+    alternate_peer_ma = 600000; // the check needs no XOC
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 3 && last_power_xoc == 0 && board == 1999000);
     ++writes_before;
-    alternate_current_ma = 120000;
+    alternate_peer_ma = 120000;
     xoc_power.value = 900;
     CHECK(!xp->execute(xoc_power).ok && power_writes == writes_before + 2 && board == 1999000);
     xoc_power.value = 200;
     CHECK(xp->execute(xoc_power).ok && board == 200000 && xp->read(false).controls[2].high == 500.0);
-    alternate_current_ma = 600000; // inside the nominal range the core would send the request again, so it is not asked
+    alternate_peer_ma = 600000; // inside the nominal range the core would send the request again, so it is not asked
     CHECK(xp->execute(xoc_power).ok && !xp->execute(xoc_power).may_have_changed && power_writes == writes_before + 3);
-    alternate_current_ma = 120000;
+    alternate_peer_ma = 120000;
     Command power_undo{Command::Operation::undo};
     const int pins_before = pin_writes;
     CHECK(!xp->execute(power_undo).ok && power_writes == writes_before + 3 && pin_writes == pins_before);
@@ -787,6 +826,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
         alternate_named = 1; alternate_current_ma = 120000;
         CHECK(xp->execute(geometry_undo).ok && board == 200000);
     }
+    alternate_peer = false;
     CoreApi derived_api = pa; derived_api.cpc_live_read = cpc_live; auto derived = create_core_backend_for_test(derived_api); CHECK(derived->open("0000:02:00.0", error));
     derived_test = true; mutable_bounds = true; pin_present = false; board = 200000; peer = 700; callback_matches = true;
     auto derived_before = derived->read(true); CHECK(callback_answer && derived_before.power_policies[1].state.current == 0.7);
@@ -852,6 +892,88 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     Command refresh_power{}; refresh_power.operation = Command::Operation::apply; refresh_power.control = ControlId::power; refresh_power.value = 250;
     CHECK(action_client->execute(refresh_power).ok && policy_reads > policy_before_power); const auto refreshed_power = action_client->read(false);
     CHECK(refreshed_power.power_policies.size() == 2 && refreshed_power.power_policies[1].state.current == 0.2);
+}
+// A named current the driver derived above its maximum from the board request, with the core's
+// semantics. Each variant opens its own handle, so a row never named before is not carried over.
+TEST_NOINLINE void derived_current_undo_tests(const CoreApi& pa) {
+    std::string error; const Command undo{Command::Operation::undo};
+    const auto saved_board = board; const auto saved_peer = peer, saved_pin_value = pinned_value; const bool saved_pin = pin_present, saved_external = policy_external_test;
+    CoreApi derived_api = pa; derived_api.cpc_live_read = cpc_live;
+    const auto fresh = [&](int64_t request, bool pinned, bool confirmed = true, const CoreApi* with = nullptr) {
+        core_semantics = derived_test = true; callback_matches = confirmed; derived_established = false; pin_reapply_fails = false; policy_external_test = pinned;
+        board = 200000; peer = request; pin_present = pinned; pinned_value = 100;
+        auto client = create_core_backend_for_test(with ? *with : derived_api); CHECK(client->open("0000:02:00.0", error)); (void)client->read(true); return client;
+    };
+    const auto edit = [](IBackend& client, Command::Operation operation) { Command c{}; c.operation = operation; c.control = ControlId::power; c.power_policy = derived_index; c.value = 0.4; return client.execute(c); };
+    const auto has = [](const ActionResult& r, const char* text) { return r.message.find(text) != std::string::npos; };
+    // A slider edit of the derived row is not selected for Undo, which completes and leaves the
+    // row as edited, saying why. Checked at the default descriptor index and a second one.
+    for (const uint32_t index : {1u, 19u}) {
+        derived_index = index; auto client = fresh(700, false);
+        CHECK(client->read(false).power_policies[1].state.detail == "Derived by the driver from the board request; above its reported maximum");
+        const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400 && pin_present && policy_writes == writes + 1);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && peer == 400 && !pin_present && policy_writes == writes + 1 && !client->read(false).undo_available);
+        CHECK(has(undone, ("Policy " + std::to_string(index) + " not restored").c_str()) && has(undone, "derived by the driver from the board request"));
+    }
+    derived_index = 1;
+    {   // Stock on the derived row.
+        auto client = fresh(700, false); const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::stock).ok && peer == 0 && !pin_present && policy_writes == writes + 1);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && peer == 0 && policy_writes == writes + 1 && has(undone, "derived by the driver") && !client->read(false).undo_available);
+    }
+    {   // Regression guard: an in-range named row is still restored.
+        auto client = fresh(100, false); const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && peer == 100 && policy_writes == writes + 2 && !has(undone, "derived by the driver"));
+    }
+    {   // Regression guard: a refused confirmation leaves the row unnamed, not writable above its maximum.
+        auto client = fresh(700, false, false); const int writes = policy_writes;
+        const auto shown = client->read(true).power_policies[1];
+        CHECK(!shown.named_current && !shown.state.writable && shown.state.detail == "Configured policy request");
+        const auto refused = edit(*client, Command::Operation::apply);
+        CHECK(!refused.ok && !refused.may_have_changed && peer == 700 && policy_writes == writes && !client->read(false).undo_available);
+    }
+    {   // Regression guard: a pinned row keeps its selection. When its request is derived above the
+        // maximum (a pin the core could not re-apply), Undo refuses that request and is retained.
+        auto client = fresh(700, true); const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400 && pinned_value == 400);
+        const auto refused = client->execute(undo);
+        CHECK(!refused.ok && peer == 400 && policy_writes == writes + 1 && client->read(false).undo_available);
+    }
+    {   // Regression guard: a board SET re-applies pins, so a pinned current keeps its request. Undo
+        // re-sends the earlier board request, which derives the current again, then restores the pin.
+        auto client = fresh(100, true); const int writes = policy_writes;
+        Command board_apply{}; board_apply.operation = Command::Operation::apply; board_apply.control = ControlId::power; board_apply.value = 250;
+        CHECK(client->execute(board_apply).ok && board == 250000 && peer == 100 && pin_present && pinned_value == 100);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && board == 200000 && peer == 100 && pin_present && pinned_value == 100 && !client->read(false).undo_available);
+        CHECK(policy_writes == writes + 1);
+        // A pin the core could not re-apply stays registered; the request is reported unverified.
+        pin_reapply_fails = true;
+        const auto failed = client->execute(board_apply);
+        CHECK(!failed.ok && board == 250000 && peer == 700 && pin_present && pinned_value == 100 && policy_writes == writes + 1 && client->read(false).undo_available);
+        const auto recovered = client->execute(undo);
+        CHECK(recovered.ok && board == 200000 && peer == 100 && pin_present && pinned_value == 100);
+        pin_reapply_fails = false;
+    }
+    {   // Same-value Apply outside the nominal range: a named derived current asks nothing. With a
+        // refused confirmation the row is unnamed and the core is asked; it leaves that row as the
+        // driver derived it.
+        CoreApi xoc_api = derived_api; xoc_api.clkdom_flags = flags_get; xoc_flag = 1; xoc_live = true;
+        Command same{}; same.operation = Command::Operation::apply; same.control = ControlId::power; same.value = 1999;
+        for (const bool confirmed : {true, false}) {
+            auto client = fresh(700, false, confirmed, &xoc_api); board = 1999000; const int writes = power_writes;
+            const auto result = client->execute(same);
+            CHECK(result.ok && result.may_have_changed == !confirmed && power_writes == writes + (confirmed ? 0 : 1) && peer == 700 && board == 1999000);
+        }
+        xoc_flag = 0; xoc_live = false;
+    }
+    core_semantics = derived_test = false; callback_matches = true; derived_index = 1;
+    board = saved_board; peer = saved_peer; pinned_value = saved_pin_value; pin_present = saved_pin; policy_external_test = saved_external;
 }
 // Python refresh_power_policies: a milliwatt row's reading and effective limit
 // come from the same policy row as a current row's; an inconsistent record or a
@@ -2143,6 +2265,7 @@ int main() {
     CoreApi no_reset = pa; no_reset.reset_curve = nullptr; auto partial_curve = create_core_backend_for_test(no_reset); CHECK(partial_curve->open("0000:02:00.0", error)); auto partial_state = partial_curve->read(true); CHECK(partial_state.curve_writable && !partial_state.curve_reset_writable);
     fresh = pb->read(true); curve.operation = Command::Operation::reset_curve; curve.expected_curve = fresh.curve; curve.curve_deltas.clear(); CHECK(pb->execute(curve).ok && delta == 0 && delta2 == 0); CHECK(pb->execute(undo).ok && delta == 123 && delta2 == 456);
     power_and_actions_tests(pa, advanced_api, undo, power, policy_cmd);
+    derived_current_undo_tests(pa);
     watt_policy_readback_tests(pa);
     nominal_board_only_tests(pa);
     pre_pascal_direct_nvml_power_tests(pa);

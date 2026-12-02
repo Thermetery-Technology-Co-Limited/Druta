@@ -853,8 +853,8 @@ class Client final : public IBackend {
     bool power_geometry(const PowerSnapshot& saved, const PowerSnapshot& now) {
         if (saved.nominal_only.has_value() != now.nominal_only.has_value() || saved.rows.size() != now.rows.size()) return false;
         for (size_t i = 0; i < saved.rows.size(); ++i) { const auto& a = saved.rows[i]; const auto& b = now.rows[i]; if (a.policy != b.policy || a.type != b.type || a.channel != b.channel || a.unit != b.unit || a.board != b.board) return false;
-            // A current request above its own maximum is not recognised as the named current, so a
-            // row saved in that state may be named once the request is back in range.
+            // A named current above its own maximum is recognised only when the core confirms it,
+            // so a row saved unconfirmed in that state may be named later.
             if (a.named_current != b.named_current && !(!a.named_current && b.named_current && a.unit == 1 && a.requested > a.maximum)) return false; }
         return true;
     }
@@ -872,8 +872,8 @@ class Client final : public IBackend {
         message = power_write_message(false, text, needed, sizeof(text)); return status == DC_OK && ok;
     }
     // Asks the core for the request the board already holds, with XOC off. For a value outside the
-    // nominal range the core dispatches no board request; it only returns current policies above
-    // their own maximum to it.
+    // nominal range the core dispatches no board request; it only returns unnamed current policies
+    // above their own maximum to it.
     bool recheck_board(uint32_t mw, std::string& message) {
         dc_cl_statics st = power_statics(); int32_t ok = 0; char text[4096]{}; size_t needed = 0;
         const dc_status status = api_.power_set(gpu_, &st, mw, 0, &ok, text, sizeof(text), &needed);
@@ -952,11 +952,28 @@ class Client final : public IBackend {
         std::sort(pins.begin(), pins.end()); for (const auto& pin : pins) out << ":pin:" << pin.first << ':' << pin.second;
         return out.str();
     }
+    // Unnamed currents only: the core returns those to their maximum, and leaves named ones as derived.
     static bool current_above_maximum(const PowerSnapshot& power) {
         return std::any_of(power.rows.begin(), power.rows.end(), [](const dc_policy_row& row) {
-            return row.unit == 1 && row.consistent && !row.board && row.maximum > 0 && row.minimum <= row.maximum &&
+            return !row.named_current && row.unit == 1 && row.consistent && !row.board && row.maximum > 0 && row.minimum <= row.maximum &&
                    row.requested > row.maximum && row.requested < UINT32_MAX;
         });
+    }
+    // A named current above its own maximum was derived by the driver from the board request. It
+    // is not restored or saved as a request; a board request derives it again.
+    static bool derived_named(const dc_policy_row& row) {
+        return row.named_current && row.unit == 1 && row.consistent && !row.board && row.maximum > 0 && row.minimum <= row.maximum &&
+               row.requested > row.maximum && row.requested < UINT32_MAX;
+    }
+    static bool pinned_policy(const PowerSnapshot& power, uint32_t policy) {
+        return std::find(power.pin_ids.begin(), power.pin_ids.end(), policy) != power.pin_ids.end();
+    }
+    std::string policy_name(uint32_t policy) const {
+        for (const auto& row : last_.power_policies) if (row.id == policy && !row.label.empty()) return row.label;
+        return "Policy " + std::to_string(policy);
+    }
+    std::string policy_names(const std::vector<uint32_t>& policies) const {
+        std::string names; for (const auto policy : policies) names += (names.empty() ? "" : ", ") + policy_name(policy); return names;
     }
     static bool selected_policy(const PowerSnapshot& power, uint32_t policy) {
         return (power.selected_policy && *power.selected_policy == policy) || std::find(power.selected_policies.begin(), power.selected_policies.end(), policy) != power.selected_policies.end();
@@ -966,7 +983,12 @@ class Client final : public IBackend {
             const auto it = std::find(current.pin_ids.begin(), current.pin_ids.end(), saved.pin_ids[i]);
             if (it == current.pin_ids.end() || current.pin_values[static_cast<size_t>(it - current.pin_ids.begin())] != saved.pin_values[i]) return false;
         }
-        for (auto id : current.pin_ids) if (!selected_policy(saved, id) && std::find(saved.pin_ids.begin(), saved.pin_ids.end(), id) == saved.pin_ids.end()) return false;
+        // A pin added since the capture is a change, unless its row was then an unpinned derived named
+        // current. That row is never selected, so Undo drops the pin and leaves the row as it is.
+        for (auto id : current.pin_ids) if (!selected_policy(saved, id) && std::find(saved.pin_ids.begin(), saved.pin_ids.end(), id) == saved.pin_ids.end()) {
+            const auto row = std::find_if(saved.rows.begin(), saved.rows.end(), [&](const dc_policy_row& r) { return r.policy == id; });
+            if (row == saved.rows.end() || !derived_named(*row)) return false;
+        }
         return true;
     }
     static std::string advanced_binding(AdvancedId id, const dc_clkdom_layout& layout, int32_t observed_mode) {
@@ -996,7 +1018,11 @@ class Client final : public IBackend {
         const bool stock = cmd.operation == Command::Operation::stock;
         if (it->requested == target && ((stock && old_pin == before.pin_ids.end()) || (!stock && old_pin != before.pin_ids.end() && before.pin_values[static_cast<size_t>(old_pin - before.pin_ids.begin())] == target))) { result.ok = true; result.readback = target / 1000.0; result.message = "Policy request and pin already match"; return result; }
         before_history("power-policy",[this]{return history_power();},!stock);
-        Undo saved{}; saved.control = ControlId::power; saved.power = before; saved.power.selected_policy = *cmd.power_policy; remember(saved);
+        // A derived named current is not restorable, so Undo leaves the edited request until a board
+        // request derives it again. A pinned one stays selected, and Undo refuses its derived value.
+        Undo saved{}; saved.control = ControlId::power; saved.power = before;
+        if (!derived_named(*it) || old_pin != before.pin_ids.end()) saved.power.selected_policy = *cmd.power_policy;
+        remember(saved);
         if (stock && old_pin != before.pin_ids.end()) {
             const size_t pos = static_cast<size_t>(old_pin - before.pin_ids.begin());
             auto ids = before.pin_ids; auto values = before.pin_values; ids.erase(ids.begin() + pos); values.erase(values.begin() + pos);
@@ -1097,6 +1123,12 @@ class Client final : public IBackend {
                 }
             } else ok = false;
             result.ok = ok; result.message = ok ? "Board power and captured explicit policy requests restored; unpinned peers left to the driver" : "Power restoration incomplete or unverified; Undo retained" + message;
+            if (ok && current.board == saved.board) {
+                // Without a board request nothing derives an earlier driver-derived current again.
+                std::vector<uint32_t> left;
+                for (size_t i = 0; i < saved.rows.size(); ++i) if (derived_named(saved.rows[i]) && !pinned_policy(saved, saved.rows[i].policy) && !selected_policy(saved, saved.rows[i].policy) && final.rows[i].requested != saved.rows[i].requested) left.push_back(saved.rows[i].policy);
+                if (!left.empty()) result.message += "; " + policy_names(left) + " not restored: " + (left.size() == 1 ? "its earlier value was" : "their earlier values were") + " derived by the driver from the board request";
+            }
             if (ok) undo_.pop_back(); return result;
         }
         const bool stock = cmd.operation == Command::Operation::stock;
@@ -1122,8 +1154,8 @@ class Client final : public IBackend {
         result.requested = mw / 1000.0;
         if (captured && current.board == mw) {
             // An extended request can leave a driver-derived current request above that policy's
-            // own maximum. The board request is not sent again and no Undo entry is recorded: the
-            // core is only asked to return such currents to their maximum.
+            // own maximum. Named currents stay as derived. For an unnamed one the core is asked to
+            // return it to its maximum, without sending the board request again; no Undo entry.
             const auto nominal = !current.nominal_only && current_above_maximum(current) ? read_board_power_bounds(st, nullptr, PowerRange::nominal) : std::nullopt;
             if (!nominal || nominal->contains(mw)) { result.ok = true; result.readback = result.requested; result.message = "Board request already matches"; return result; }
             dc_gpu_identity before_recheck{}; if (!identity(before_recheck)) { result.message = "GPU identity changed or unreadable; no write issued"; return result; }
@@ -2133,7 +2165,7 @@ class Client final : public IBackend {
         return result;
     }
 
-    ProfileJson capture_full_document(const Command& cmd) {
+    ProfileJson capture_full_document(const Command& cmd,std::vector<std::pair<uint32_t,std::string>>* derived=nullptr) {
         if(!api_.lock||!api_.unlock||api_.lock(gpu_)!=DC_OK)throw std::runtime_error("Could not lock GPU for full capture");
         struct Unlock{CoreApi& api;dc_gpu* gpu;~Unlock(){api.unlock(gpu);}}unlock{api_,gpu_};
             auto id=std::make_unique<dc_gpu_identity>();if(!identity(*id))throw std::runtime_error("Fresh full-profile adapter identity unavailable");
@@ -2157,7 +2189,11 @@ class Client final : public IBackend {
             if(api_.power){int32_t has=0;uint32_t board=0;dc_error error{};error.size=sizeof(error);if(retry(api_.power,gpu_,&statics,&has,&board,&error)==DC_OK&&has&&board&&board!=UINT32_MAX)doc["power_limit_mw"]=board;else if(has_caps&&(caps->present&(DC_C_PL_MIN|DC_C_PL_MAX))==(DC_C_PL_MIN|DC_C_PL_MAX))missing("Configured power limit NOT captured");}
             const auto current_problem=[&](int which){if(!api_.current_limit_error)return std::string{};char message[2048]{};size_t needed=0;if(api_.current_limit_error(gpu_,which,message,sizeof(message),&needed)!=DC_OK||needed>sizeof(message)||!std::memchr(message,0,sizeof(message)))return std::string("Current-limit diagnostics unreadable");return std::string(message);};
             if(api_.current_limits){auto rows=std::make_unique<std::array<dc_current_row,32>>();for(auto& r:*rows)r.size=sizeof(r);uint32_t count=0;const auto status=retry(api_.current_limits,gpu_,confirm_clamp,this,rows->data(),32u,&count);const auto problem=current_problem(DC_CL_READ_ERROR);
-                if(status==DC_OK&&count<=32){for(uint32_t i=0;i<count;++i){const auto& r=(*rows)[i];if(r.policy>=32||doc["current_limits_ma"].contains(std::to_string(r.policy))){missing("Current-limit row identity NOT captured");continue;}doc["current_limits_ma"][std::to_string(r.policy)]=r.requested_ma;}}else if(status!=DC_E_UNAVAILABLE&&status!=DC_E_UNRECOGNIZED)missing("Current limits NOT captured");if(!problem.empty())missing("Current limits NOT captured ("+problem+")");const auto note=current_problem(DC_CL_ERROR);if(!note.empty())doc["current_limits_note"]=note;}
+                if(status==DC_OK&&count<=32){std::set<uint32_t> seen;for(uint32_t i=0;i<count;++i){const auto& r=(*rows)[i];if(r.policy>=32||!seen.insert(r.policy).second){missing("Current-limit row identity NOT captured");continue;}
+                    // A named current above its maximum was derived by the driver from the board
+                    // request, which is saved and derives it again.
+                    if(r.maximum_ma>0&&r.minimum_ma<=r.maximum_ma&&r.requested_ma>r.maximum_ma&&r.requested_ma<UINT32_MAX){if(derived){const auto end=static_cast<const char*>(std::memchr(r.label,0,sizeof(r.label)));derived->push_back({r.policy,end&&end!=r.label?std::string(r.label,end):"Policy "+std::to_string(r.policy)});}continue;}
+                    doc["current_limits_ma"][std::to_string(r.policy)]=r.requested_ma;}}else if(status!=DC_E_UNAVAILABLE&&status!=DC_E_UNRECOGNIZED)missing("Current limits NOT captured");if(!problem.empty())missing("Current limits NOT captured ("+problem+")");const auto note=current_problem(DC_CL_ERROR);if(!note.empty())doc["current_limits_note"]=note;}
             if(api_.policy_read&&api_.power){auto rows=std::make_unique<std::array<dc_policy_row,32>>();for(auto& r:*rows)r.size=sizeof(r);uint32_t count=0;dc_error error{};error.size=sizeof(error);PolicyInputs inputs{this,statics};const auto status=retry(api_.policy_read,gpu_,confirm_clamp,this,policy_inputs,&inputs,rows->data(),32u,&count,&error);const auto problem=current_problem(DC_CL_READ_ERROR);
                 if(status==DC_OK&&count<=32&&problem.empty()){ProfileJson policies=ProfileJson::object(),pins=ProfileJson::object(),labels=ProfileJson::object();std::set<uint32_t> seen;
                     for(uint32_t i=0;i<count;++i){const auto& r=(*rows)[i];if(r.policy>=32||r.type>255||r.channel>255||r.requested<0||r.requested>UINT32_MAX||!seen.insert(r.policy).second){missing("Power policy identity/request NOT captured");continue;}const auto key=std::to_string(r.policy);if(r.writable&&r.consistent&&(r.unit==0||r.unit==1))policies[key]={{"value",r.requested},{"channel",r.channel},{"type",r.type}};
@@ -2198,10 +2234,13 @@ class Client final : public IBackend {
         ActionResult out;
         try {
             if (cmd.profile_path.empty() && !cmd.return_captured_profile) throw std::runtime_error("Choose a full-profile path");
-            auto doc = capture_full_document(cmd);
+            std::vector<std::pair<uint32_t, std::string>> derived;
+            auto doc = capture_full_document(cmd, &derived);
             out.message = cmd.return_captured_profile ? "Full tune captured" : "Full tune saved; no settings applied";
+            if (!derived.empty()) out.message += "; " + derived_current_note(derived);
             if (!doc["incomplete"].empty()) out.message += "; incomplete: " + doc["incomplete"].dump();
             deliver_capture(cmd, std::move(doc), out);
+            out.omitted_derived_currents = std::move(derived);
         } catch (const std::exception& e) { out.message = std::string("Full capture failed: ") + e.what(); }
         return out;
     }
@@ -2405,9 +2444,17 @@ class Client final : public IBackend {
         out.board_mw=has("power_limit_mw")?static_cast<uint32_t>(full_integer(source["power_limit_mw"])):current.board;out.rows=python_power_rows(current);
         const auto policies=has("power_policies")?source["power_policies"]:ProfileJson::object();const auto currents=has("current_limits_ma")?source["current_limits_ma"]:ProfileJson::object();
         std::set<std::string> used_policies,used_currents;out.selected_policies.emplace();
+        std::optional<BoardPowerBounds> nominal;bool nominal_read=false;
+        const auto outside_nominal=[&]{if(!nominal_read){nominal_read=true;auto st=power_statics();nominal=read_board_power_bounds(st,nullptr,PowerRange::nominal);}return nominal&&!nominal->contains(out.board_mw);};
+        const auto pinned=[&](const std::string& key){return has("power_policy_pins")&&source["power_policy_pins"].contains(key);};
         for(auto& row:*out.rows){if(row.board)continue;const auto key=std::to_string(row.policy);bool captured=false;
             if(policies.contains(key)){const auto& saved=policies[key];if(saved.at("type")!=row.type||saved.at("channel")!=row.channel)throw std::runtime_error("Full-tune power policy binding changed");row.requested=static_cast<uint32_t>(full_integer(saved.at("value")));used_policies.insert(key);captured=true;}
-            if(currents.contains(key)){if(!row.named_current||row.unit!=std::optional<std::string>("mA"))throw std::runtime_error("Full-tune current index is not a qualified named current policy");const auto value=static_cast<uint32_t>(full_integer(currents[key]));if(captured&&value!=row.requested)throw std::runtime_error("Full-tune current and policy requests disagree");row.requested=value;used_currents.insert(key);captured=true;}
+            if(currents.contains(key)){if(!row.named_current||row.unit!=std::optional<std::string>("mA"))throw std::runtime_error("Full-tune current index is not a qualified named current policy");const auto value=static_cast<uint32_t>(full_integer(currents[key]));
+                // Stored above the live maximum beside a board request outside the nominal range,
+                // the named current was derived from that request, which derives it again. Any
+                // other value above the maximum is still refused.
+                if(!captured&&!pinned(key)&&row.maximum>0&&row.minimum<=row.maximum&&value>row.maximum&&has("power_limit_mw")&&outside_nominal()){used_currents.insert(key);out.derived_currents_left.push_back(row.policy);continue;}
+                if(captured&&value!=row.requested)throw std::runtime_error("Full-tune current and policy requests disagree");row.requested=value;used_currents.insert(key);captured=true;}
             if(captured)out.selected_policies->push_back(row.policy);if(currents.contains(key))out.explicit_currents.push_back(row.policy);
             if(policies.contains(key)&&!currents.contains(key)&&!(has("power_policy_pins")&&source["power_policy_pins"].contains(key)))out.derived_candidates.push_back(row.policy);
         }
@@ -2451,7 +2498,7 @@ class Client final : public IBackend {
             // The existing typed restoration path restores every selected row
             // with pin=false, then reinstalls only verified saved pins.
             PowerSnapshot desired=current;desired.board=saved.board_mw;desired.pin_ids.clear();desired.pin_values.clear();desired.selected_policies.clear();
-            const auto selected=[&](uint32_t policy){return !saved.selected_policies||std::find(saved.selected_policies->begin(),saved.selected_policies->end(),policy)!=saved.selected_policies->end();};
+            const auto selected=[&](uint32_t policy){const auto row=std::find_if(saved.rows->begin(),saved.rows->end(),[&](const auto& r){return r.policy==policy;});return row!=saved.rows->end()&&python_power_selected(saved,*row);};
             for(auto& row:desired.rows){const auto it=std::find_if(saved.rows->begin(),saved.rows->end(),[&](const auto& r){return r.policy==row.policy;});if(selected(row.policy))row.requested=it->requested;if(!row.board&&selected(row.policy))desired.selected_policies.push_back(row.policy);}
             for(const auto& pin:saved.pins){desired.pin_ids.push_back(pin.first);desired.pin_values.push_back(pin.second);}
             bool same=current.board==desired.board&&current.pin_ids==desired.pin_ids&&current.pin_values==desired.pin_values;
@@ -2461,7 +2508,7 @@ class Client final : public IBackend {
             if(same){out.ok=true;out.message="Coupled power requests and pins already match";return out;}
             before_history("power-profile",[this]{return history_power();});
             auto prior=std::make_unique<Undo>();prior->control=ControlId::power;prior->power=current;
-            for(const auto& row:current.rows)if(!row.board&&(row.writable||row.named_current))prior->power.selected_policies.push_back(row.policy);remember(*prior);out.may_have_changed=true;
+            for(const auto& row:current.rows)if(!row.board&&(row.writable||row.named_current)&&(!derived_named(row)||pinned_policy(current,row.policy)))prior->power.selected_policies.push_back(row.policy);remember(*prior);out.may_have_changed=true;
             if(saved.current_layout_bound&&!saved.derived_candidates.empty()){
                 if(api_.pins_set(gpu_,nullptr,nullptr,0)!=DC_OK)throw std::runtime_error("Full-tune pin suppression failed; Undo retained");
                 std::string message;if(current.board!=saved.board_mw&&!set_board(saved.board_mw,message))throw std::runtime_error("Full-tune board request failed: "+message);
@@ -2684,7 +2731,8 @@ class Client final : public IBackend {
                 if(!plan.clock_gating->ok)throw std::runtime_error(plan.clock_gating->message);plans.push_back(std::move(plan));
             }
             if(has_power){PowerSnapshot capture;std::string why;if(!power_capture(capture,why,!full_power && selected_policies.empty()))throw std::runtime_error("Original coupled power Undo capture unavailable: "+why);
-                if(full_power)for(const auto& row:capture.rows)if(!row.board&&(row.writable||row.named_current))selected_policies.push_back(row.policy);
+                // An unpinned derived named current is left out; Undo's board request derives it again.
+                if(full_power)for(const auto& row:capture.rows)if(!row.board&&(row.writable||row.named_current)&&(!derived_named(row)||pinned_policy(capture,row.policy)))selected_policies.push_back(row.policy);
                 if(full_power)selected_policies.insert(selected_policies.end(),capture.pin_ids.begin(),capture.pin_ids.end());
                 std::sort(selected_policies.begin(),selected_policies.end());selected_policies.erase(std::unique(selected_policies.begin(),selected_policies.end()),selected_policies.end());
                 for(const auto id:selected_policies){const auto row=std::find_if(capture.rows.begin(),capture.rows.end(),[&](const auto& r){return r.policy==id;});
@@ -2692,7 +2740,9 @@ class Client final : public IBackend {
                 capture.selected_policies=selected_policies;capture.guard_unselected_pins=true;original_power=std::move(capture);
             }
             whole_preflight=true;
-            if(preflight){result.ok=true;result.message="Whole profile fresh preflight passed for "+std::to_string(plans.size()+(annotation?1:0))+" components; Apply remains explicit";finish();return result;}
+            std::vector<uint32_t> derived_left;for(const auto& plan:plans)if(plan.power)derived_left.insert(derived_left.end(),plan.power->derived_currents_left.begin(),plan.power->derived_currents_left.end());
+            const std::string derived_note=derived_left.empty()?std::string():"; "+policy_names(derived_left)+" left as derived by the driver from the board request";
+            if(preflight){result.ok=true;result.message="Whole profile fresh preflight passed for "+std::to_string(plans.size()+(annotation?1:0))+" components; Apply remains explicit"+derived_note;finish();return result;}
             // Board writes may move peers. Apply explicit selected policy rows
             // afterward, independent of input file order. All power Undo uses
             // the single pre-transaction capture, never intermediate snapshots.
@@ -2795,7 +2845,7 @@ class Client final : public IBackend {
                 if(!verified.ok)throw std::runtime_error(plan.name+": final composition verification failed: "+verified.message);
             }
             if(timing_memory)for(const auto& plan:plans)if(plan.scope==ProfileScope::timing){const auto verified=verify_catalog_timing(*plan.timing);if(!verified.ok)throw std::runtime_error(plan.name+": final composition verification failed: "+verified.message);}
-            finish();result.ok=!annotation_failed;result.message=std::string(plans.empty()?"Power-label profile processed; ":"Composed profile hardware requests verified; ")+std::string(grouped?"one grouped Undo retained":"all selected requests already matched")+annotation_message;return result;
+            finish();result.ok=!annotation_failed;result.message=std::string(plans.empty()?"Power-label profile processed; ":"Composed profile hardware requests verified; ")+std::string(grouped?"one grouped Undo retained":"all selected requests already matched")+derived_note+annotation_message;return result;
         }catch(const std::exception& e){finish();result.message=std::string("Catalog profile failed: ")+e.what()+(result.may_have_changed?"; grouped Undo retains issued or uncertain requests":"; no selected hardware writes issued")+annotation_message;return result;}
     }
 
@@ -3729,7 +3779,7 @@ public:
                         for (size_t pin = 0; pin < captured.pin_ids.size(); ++pin) if (captured.pin_ids[pin] == row.policy) policy.pinned = captured.pin_values[pin] / 1000.0;
                         if (current_answered) policy.core_current = candidates == 1 && candidate_id == row.policy;
                         else if (row.named_current && row.unit == 1 && row.consistent) { auto old = std::find_if(previous_policies.begin(), previous_policies.end(), [&](const PowerPolicy& p) { return p.id == row.policy && p.binding == policy.binding && p.core_current; }); policy.core_current = old != previous_policies.end(); }
-                        if (policy.core_current) policy.label = "Core current (NVVDD)"; policy.state.availability = Availability::available; policy.state.current = row.requested / 1000.0; policy.state.low = row.minimum / 1000.0; policy.state.high = row.maximum / 1000.0; policy.state.stock = row.default_value / 1000.0; policy.state.unit = row.unit == 0 ? "W" : row.unit == 1 ? "A" : "unknown"; policy.state.step = 0.001; policy.state.writable = !row.board && row.consistent && (row.writable || row.named_current) && (row.unit == 0 || row.unit == 1); policy.state.stock_writable = policy.state.writable && row.default_value >= row.minimum && row.default_value <= row.maximum; policy.state.detail = row.board ? "Board request is controlled separately" : row.consistent ? "Configured policy request" : "Policy record is inconsistent"; last_.power_policies.push_back(std::move(policy)); }
+                        if (policy.core_current) policy.label = "Core current (NVVDD)"; policy.state.availability = Availability::available; policy.state.current = row.requested / 1000.0; policy.state.low = row.minimum / 1000.0; policy.state.high = row.maximum / 1000.0; policy.state.stock = row.default_value / 1000.0; policy.state.unit = row.unit == 0 ? "W" : row.unit == 1 ? "A" : "unknown"; policy.state.step = 0.001; policy.state.writable = !row.board && row.consistent && (row.writable || row.named_current) && (row.unit == 0 || row.unit == 1); policy.state.stock_writable = policy.state.writable && row.default_value >= row.minimum && row.default_value <= row.maximum; policy.state.detail = row.board ? "Board request is controlled separately" : !row.consistent ? "Policy record is inconsistent" : derived_named(row) ? "Derived by the driver from the board request; above its reported maximum" : "Configured policy request"; last_.power_policies.push_back(std::move(policy)); }
                 } else {
                     const bool transient = capture_failure == PowerCaptureFailure::transient_table ||
                                            capture_failure == PowerCaptureFailure::transient_nominal;
@@ -4200,6 +4250,8 @@ public:
             const auto parent=undo_.size()-1;
             const auto recheck_completed=[&]{auto& aggregate=undo_[parent];for(auto it=aggregate.completed.begin();it!=aggregate.completed.end();){bool matches=false;try{matches=verify_profile_undo(*it);}catch(...){matches=false;}
                     if(!matches){aggregate.group.push_back(std::move(*it));it=aggregate.completed.erase(it);}else ++it;}};
+            // A power step's note that a driver-derived current was not restored is kept for the result.
+            std::string derived_notes;
             while (!undo_.back().group.empty()) {
                 auto& group = undo_.back().group;
                 // Restore admission before dependent writes when it was
@@ -4230,10 +4282,11 @@ public:
                 try { step = execute(single); } catch (const std::exception& e) { return exception_result(e.what()); } catch (...) { return exception_result("unknown failure"); }
                 result.may_have_changed = result.may_have_changed || step.may_have_changed;
                 if (!step.ok) { retain_temporary_state();recheck_completed();result.message = "Profile Undo incomplete: " + step.message + "; aggregate Undo and completed-field receipts retained"; return result; }
+                if (const auto note = step.message.find(" not restored: "); note != std::string::npos) { const auto start = step.message.rfind("; ", note); if (start != std::string::npos) derived_notes += step.message.substr(start); }
                 auto& aggregate=undo_.back();aggregate.completed.push_back(std::move(aggregate.group[position]));aggregate.group.erase(aggregate.group.begin()+position);
             }
             recheck_completed();if(!undo_.back().group.empty()){result.message="Profile Undo final selected readback differs or is unavailable; typed recovery and completed-field receipts retained";return result;}
-            undo_.pop_back(); result.ok = true; result.message = "Profile requests restored"; return result;
+            undo_.pop_back(); result.ok = true; result.message = "Profile requests restored" + derived_notes; return result;
         }
         // execute recurses for grouped profile Undo. Keep large typed
         // snapshots on the heap rather than multiplying per-call stack use.

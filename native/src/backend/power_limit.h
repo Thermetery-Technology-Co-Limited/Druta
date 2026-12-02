@@ -121,7 +121,7 @@ public:
     // Validate exact milliwatts against the selected route before dispatch. The caller holds
     // the handle lock and provides the policy writer for the client controller's compensation.
     // A coupled (v30) live SET, after its pin re-application, and a fresh match on that route end
-    // with CurrentLimits::repair_derived_currents.
+    // with CurrentLimits::repair_derived_currents (unnamed current peers only).
     PowerLimitSet set(std::int64_t mw, bool xoc, StaticTriState& st, const CpPeerWriter& peer);
     // Apply the selected route's validated rated value within its ordinary range.
     PowerLimitSet set_default(StaticTriState& st, const CpPeerWriter& peer);

@@ -85,4 +85,64 @@ void history_curve_with_unavailable_power() {
     CHECK(client->execute(restore).ok && delta == 123 && delta2 == 456);
 }
 
-int wmain(int argc,wchar_t** argv){if(argc>1)return history_helper(argc,argv);wchar_t self[32768]{};CHECK(GetModuleFileNameW(nullptr,self,32768));history_direct_tests();history_group_tests();history_direct_load_test();history_power_advanced_tests();history_curve_warning_tests();history_curve_with_unavailable_power();history_max_reset_tests();history_handover_failure_test();history_mixed_fan_tests();history_saving_release_test();history_timing_backup_test(self);std::printf("Core history: %d checks, %d failures\n",checks,failures);return failures?1:0;}
+// Disk Undo records of the named current the driver derived above its maximum, with the core's
+// semantics (core_client_test.cpp fixtures).
+void history_derived_current_tests() {
+    history_reset();
+    HistoryRecorder history;
+    auto api = history_api(history);
+    api.cpc_live_read = cpc_live;
+    api.current_limits = derived_currents;
+    with_effect_fixture(api); // a full record also restores the clock-domain offset, verified at P0
+    api.rails.identity = api.identity;
+    core_semantics = derived_test = true; mutable_bounds = false; callback_matches = true; derived_established = false; pin_reapply_fails = false; derived_index = 1;
+    pin_present = false; board = 200000; peer = 700;
+    auto client = create_core_backend_for_test(api);
+    std::string why;
+    CHECK(client->open("0000:02:00.0", why));
+    confirm_offset(*client, 1);
+    (void)client->read(true);
+    Command restore;
+    restore.operation = Command::Operation::apply_catalog_profile;
+    // A slider record holds the derived request; restoring it writes nothing to that row.
+    Command slider;
+    slider.operation = Command::Operation::apply;
+    slider.control = ControlId::power;
+    slider.power_policy = 1;
+    slider.value = 0.4;
+    CHECK(client->execute(slider).ok && peer == 400 && pin_present && history.records.size() == 1);
+    if (!history.records.empty()) {
+        const int policies_before = policy_writes, power_before = power_writes;
+        restore.catalog_profile = std::make_shared<const ProfileJson>(history.records.back().second);
+        const auto restored = client->execute(restore);
+        if (!restored.ok) std::fprintf(stderr, "Derived slider record: %s\n", restored.message.c_str());
+        CHECK(restored.ok && peer == 400 && !pin_present && board == 200000);
+        CHECK(policy_writes == policies_before && power_writes == power_before);
+    }
+    // A full record taken at an extended board request omits the derived current. Restoring it
+    // sends that board request, which derives the current again.
+    xoc_flag = 1; xoc_live = true; board = 1999000; peer = 700; history.records.clear();
+    for (const uint32_t domain : {2u, 5u}) confirm_offset(*client, domain); // verified under XOC
+    Command rail_gate;
+    rail_gate.operation = Command::Operation::set_rail_mode;
+    rail_gate.enabled = true;
+    CHECK(client->execute(rail_gate).ok); // a full record also restores the rail requests
+    Command core{Command::Operation::apply, ControlId::core, 50};
+    const auto applied = client->execute(core);
+    if (!applied.ok) std::fprintf(stderr, "Derived core offset: %s\n", applied.message.c_str());
+    CHECK(applied.ok && core_value == 50 && !history.records.empty());
+    if (!history.records.empty()) {
+        const auto record = history.records.back().second;
+        CHECK(history.records.back().first == "core-offset" && record.at("power_limit_mw") == 1999000);
+        CHECK(!record.at("current_limits_ma").contains("1"));
+        board = 200000; peer = 100;
+        const int policies_before = policy_writes;
+        restore.catalog_profile = std::make_shared<const ProfileJson>(record);
+        const auto restored = client->execute(restore);
+        if (!restored.ok) std::fprintf(stderr, "Derived full record: %s\n", restored.message.c_str());
+        CHECK(restored.ok && board == 1999000 && peer == 700 && policy_writes == policies_before);
+    }
+    xoc_flag = 0; xoc_live = false; core_semantics = derived_test = false; callback_matches = true;
+}
+
+int wmain(int argc,wchar_t** argv){if(argc>1)return history_helper(argc,argv);wchar_t self[32768]{};CHECK(GetModuleFileNameW(nullptr,self,32768));history_direct_tests();history_group_tests();history_direct_load_test();history_power_advanced_tests();history_curve_warning_tests();history_curve_with_unavailable_power();history_max_reset_tests();history_handover_failure_test();history_mixed_fan_tests();history_saving_release_test();history_derived_current_tests();history_timing_backup_test(self);std::printf("Core history: %d checks, %d failures\n",checks,failures);return failures?1:0;}

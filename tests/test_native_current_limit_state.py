@@ -739,7 +739,8 @@ class DiagnosticsTests(StateCase):
 # INFO and CONTROL from the fixture's very blocks, so the confirmation reads the table the current
 # limits read. The board power policy is native policy BOARD, its FE request POWER_REQUEST, above
 # its maximum: the case in which the driver derives a current above the current policy's maximum.
-# Every case also compares the live-power bookkeeping and static's pl_* keys.
+# Every Turing and Ampere case also compares the live-power bookkeeping and static's pl_* keys; the
+# other generations' cases run each side alone (a recorded divergence: only the core consults there).
 
 TURING_SMALL = dict(arch=GPU.ARCH_TURING)  # the 11748-byte transport: TURING_SIZES' native blocks
 ENVELOPE = {0: 0x4E564441, 1: 0x10002, 3: 0x4E562A2A, 4: 0x0500002B}  # the RM escape's packet words
@@ -847,6 +848,26 @@ def modern_words(policy):
     """(info meta word, status state word, control record word) of policy in MODERN_TABLE."""
     return tuple((MODERN_TABLE[name][0] + policy * MODERN_TABLE[name][1]) // 4
                  for name in ("info", "status", "control"))
+
+
+def modern_set(side):
+    """The fixture's SET on MODERN_TABLE's geometry, in front of the fixture (whose own SET still
+    writes its original geometry after modern_table): recorded, stored and made effective."""
+    power = side.driver.inner
+    inner = power.inner
+
+    def escape(packet, fields):
+        if packet[14] != SET:
+            return inner(packet, fields)
+        params = list(packet[17:])
+        side.state.writes.append(params)
+        policy = {1 << 13: 13, 1 << 14: 14}[params[4]]
+        _, state_word, record = modern_words(policy)
+        end = record + MODERN_TABLE["control"][1] // 4
+        side.state.control[record:end] = params[record:end]
+        side.state.dynamic[state_word + 1] = params[record + 1]
+        return 0
+    power.inner = escape
 
 
 class ModernPowerDriver(PowerDriver):
@@ -1078,16 +1099,120 @@ class DerivedClampTests(StateCase):
         self.assertEqual(calls, 2)
         self.assertEqual([r["limit_ma"] for r in result[1]], [requested])
 
-    def test_other_generations_never_consult(self):
-        for name, kw, maximum in (("pascal", OLDER, 218000), ("pascal newer", PASCAL_NEWER, 218000),
-                                  ("blackwell", NEWER, 5001000)):
+    # Pascal (the small client group, and the modern group's 20512-byte table), Ada and Blackwell
+    # (both named currents): the core consults the confirmation on every generation with a named-
+    # current descriptor, because its board-request repair leaves these rows as the driver derived
+    # them. RECORDED DIVERGENCE: nvbackend consults on Turing and Ampere only, so on these
+    # generations the same table is an invalid record there (Python is not changed); these cases run
+    # the core alone. The ranges are the fixture's (Ada's row is written here), not a measured board's.
+    # name: (fixture, {named policy: (default, maximum)}, an in-range target for policy 13)
+    OTHER = {"pascal": (OLDER, {13: (204700, 218000)}, 208000),
+             "pascal newer": (PASCAL_NEWER, {13: (204700, 218000)}, 208000),
+             "ada": (dict(arch=GPU.ARCH_ADA, newer=True), {13: (243000, 270000)}, 260000),
+             "blackwell": (NEWER, {13: (300000, 5001000), 14: (120000, 5001000)}, 400000)}
+
+    def other_clamp(self, name, **power):
+        """name's named currents requested 10 A above their maxima, effective saturated, with the
+        client-power driver served (the modern group on the 20512-byte table where the fixture is
+        newer, which Ada's live read needs). Returns (kw, setup, {policy: (maximum, requested)},
+        {policy: invalid-record text})."""
+        kw, ranges, _ = self.OTHER[name]
+        arch, modern = kw["arch"], bool(kw.get("newer"))
+        specs = GPU.CURRENT_LIMIT_GENERATION_POLICIES[arch]
+        rows = {policy: (maximum, maximum + 10000) for policy, (_, maximum) in ranges.items()}
+        texts = {policy: invalid(policy, specs[policy]["type"], specs[policy]["channel"], 1, 1, default, maximum)
+                 for policy, (default, maximum) in ranges.items()}
+        options = dict(driver=ModernPowerDriver, version=0x30) if modern else {}
+        options.update(power)
+
+        def setup(side):
+            if arch == GPU.ARCH_ADA:  # the fixture has no Ada table: its named row written here
+                info_word, state_word, record = geometry(kw)(13)
+                for block, word in ((side.state.info, 1), (side.state.dynamic, 1), (side.state.control, 4)):
+                    block[word] |= 1 << 13
+                side.state.info[info_word + 1:info_word + 5] = [info_header(0x0F, 19, 1), 1, 243000, 270000]
+                side.state.control[record:record + 2] = [0x0F, 243000]
+                side.state.dynamic[state_word:state_word + 3] = [0x0F, 243000, 121500]
+            if modern:
+                modern_table(side)
+            for policy, (maximum, requested) in rows.items():
+                _, state_word, record = modern_words(policy) if modern else geometry(kw)(policy)
+                side.state.control[record + 1] = requested
+                side.state.dynamic[state_word + 1] = maximum
+            if side.kind == "python":
+                side.gpu.static.update(NVML_RANGE)
+            serve_power(side, ampere=False, **options)
+            if modern:
+                modern_set(side)
+        return kw, setup, rows, texts
+
+    def unavailable(self, name, texts):
+        specs = GPU.CURRENT_LIMIT_GENERATION_POLICIES[self.OTHER[name][0]["arch"]]
+        return [{"policy": policy, "label": specs[policy]["label"], "present": True, "unsupported": False,
+                 "error": text} for policy, text in texts.items()]
+
+    def test_other_generations_consult_on_the_core(self):
+        for name, (_, _, target) in self.OTHER.items():
             with self.subTest(name):
-                setup = self.clamp(kw, maximum, maximum + 1000, serve=False)
-                (result, log, _, _, after), calls, live = self.run_both(lambda g: g.get_current_limits(), setup, kw)
-                self.assertEqual(calls, 0)
-                self.assertFalse([entry for entry in log if entry[1][14] in PowerDriver.COMMANDS])
-                self.assertNotIn(13, [r["policy"] for r in result[1]])
-                self.assertEqual([i["policy"] for i in after["_current_limit_unavailable"]], [13])
+                kw, setup, rows, _ = self.other_clamp(name)
+                result, log, _, _, after, live = self.run_side(self.side("native", setup, **kw),
+                                                               lambda g: g.get_current_limits())
+                self.assertEqual(result[0], "ok")
+                self.assertEqual({r["policy"]: (r["limit_ma"], r["requested_ma"], r["maximum_ma"]) for r in result[1]},
+                                 {policy: (maximum, requested, maximum) for policy, (maximum, requested) in rows.items()})
+                self.assertEqual(after["_current_limit_unavailable"], [])
+                self.assertEqual(after["_current_limit_read_error"], "")
+                self.assertEqual(captures(log), 2 * len(rows))  # one confirmation (two captures) per row
+                self.assertEqual((live["board"], live["error"]), (BOARD, None))
+                self.assertEqual((live["last"]["requested_mw"], live["last"]["binding"]["maximum_mw"]),
+                                 (POWER_REQUEST, POWER_LIMITS[2]))
+
+                maximum, _ = rows[13]
+                record = (modern_words(13) if kw.get("newer") else geometry(kw)(13))[2] + 1
+                result, _, state, _, after, _ = self.run_side(self.side("native", setup, **kw),
+                                                              lambda g: g.set_current_limit_ma(13, target))
+                amps = format(target / 1000, ".3f").rstrip("0").rstrip(".")
+                self.assertEqual(result, ("ok", (True, f"Core current set to {amps} A; effective limit verified")))
+                self.assertEqual([(write[record], write[4]) for write in state["writes"]], [(target, 1 << 13)])
+                self.assertEqual(after["_power_policy_pins"], {13: target})
+
+                # the setter's bound is the policy's own maximum, not the derived request
+                result, _, state, *_ = self.run_side(self.side("native", setup, **kw),
+                                                     lambda g: g.set_current_limit_ma(13, maximum + 1))
+                self.assertEqual(result[1][0], False)
+                self.assertIn("must be between", result[1][1])
+                self.assertEqual(state["writes"], [])
+
+    def test_other_generations_refused_or_unconsulted_are_invalid_records(self):
+        def without_confirm(g):
+            return g._cl_rows("dc_cl_get_current_limits", base.native.CL_CONFIRM(), None)
+        for name in self.OTHER:
+            for reason, power, action, count in (
+                    ("request not above the maximum", dict(power_request=POWER_LIMITS[2]),
+                     lambda g: g.get_current_limits(), None),
+                    ("no confirmation callback", {}, without_confirm, 0)):
+                with self.subTest(name=name, reason=reason):
+                    kw, setup, rows, texts = self.other_clamp(name, **power)
+                    result, log, *_, after, _ = self.run_side(self.side("native", setup, **kw), action)
+                    self.assertEqual(result, ("ok", []))
+                    self.assertEqual(after["_current_limit_unavailable"], self.unavailable(name, texts))
+                    self.assertEqual(captures(log), 2 * len(rows) if count is None else count)
+                    if count is None:  # the setter consults the same refusing confirmation
+                        result, _, state, *_ = self.run_side(
+                            self.side("native", setup, **kw), lambda g: g.set_current_limit_ma(13, self.OTHER[name][2]))
+                        self.assertEqual(result, ("ok", (False, f"policy 13: {texts[13]}; nothing written")))
+                        self.assertEqual(state["writes"], [])
+
+    def test_nvbackend_never_consults_on_other_generations(self):
+        # the recorded divergence: the twin reads the same confirmable table as invalid records
+        for name in self.OTHER:
+            with self.subTest(name):
+                kw, setup, _, texts = self.other_clamp(name)
+                result, log, *_, after, live = self.run_side(self.side("python", setup, **kw),
+                                                             lambda g: g.get_current_limits())
+                self.assertEqual(result, ("ok", []))
+                self.assertEqual(after["_current_limit_unavailable"], self.unavailable(name, texts))
+                self.assertEqual(captures(log), 0)
                 self.assertIsNone(live["last"])
 
     def test_exception_in_the_predicate_diverges(self):

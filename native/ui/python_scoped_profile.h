@@ -21,7 +21,14 @@ struct PythonPowerProfile {
     std::optional<std::vector<uint32_t>> selected_policies;
     std::vector<uint32_t> derived_candidates;
     std::vector<uint32_t> explicit_currents;
+    // Stored named currents above the live maximum, left to the profile's extended board request.
+    std::vector<uint32_t> derived_currents_left;
 };
+// A named current above its reported maximum: the driver derived it from the board request.
+bool derived_named_current(const PythonPowerRow&);
+// An explicit selection is kept. Otherwise every non-board row is selected except an unpinned
+// derived named current, which the board request derives again.
+bool python_power_selected(const PythonPowerProfile&,const PythonPowerRow&);
 // Structural validation only; never accesses an adapter or file. Driver/VBIOS
 // metadata are informational and never compatibility gates.
 PythonRailProfile parse_python_rail_profile(const ProfileJson& document);

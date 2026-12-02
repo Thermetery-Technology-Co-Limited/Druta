@@ -29,9 +29,13 @@ struct ToolbarProfileSaveResult {
     ProfileLibraryEntry entry;
     std::optional<QuickProfileSlots> slots;
     std::string settings_error;
+    std::string notice; // Named currents the capture left out, when any.
 };
+// omitted_derived: named currents the capture left out because the driver derived them from
+// the board request. An update may drop exactly those current_limits_ma keys.
 ToolbarProfileSaveResult save_toolbar_profile(const ProfileLibraryDirectory& native, const std::wstring& settings,
-    const ToolbarProfileSaveRequest&, const ProfileJson& captured, const std::string& uuid, const std::string& pci_slot);
+    const ToolbarProfileSaveRequest&, const ProfileJson& captured, const std::string& uuid, const std::string& pci_slot,
+    const std::vector<std::pair<uint32_t, std::string>>& omitted_derived = {});
 std::wstring quick_profile_settings_path();
 QuickProfileSlots load_quick_profiles(const std::wstring& path, const std::vector<ProfileLibraryEntry>& library);
 QuickProfileSlots remember_toolbar_save_preferences(const std::wstring& path, const ToolbarSavePreferenceChange& change);
