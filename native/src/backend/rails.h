@@ -333,6 +333,7 @@ struct RailResetRequest {
 // write's, which set _volt_rail_write_protocol and _volt_rail_observed_packets); last_attributes is whether
 // the LAST call did (else that call cleared _volt_rail_write_error to None).
 struct RailWriterTrace {
+    bool confirmed_no_set = false;
     std::uint32_t calls = 0;
     bool attributes = false;
     bool last_attributes = false;

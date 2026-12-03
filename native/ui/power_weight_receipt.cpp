@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_weight_receipt.h"
+#include "legacy_original_power_range.h"
 #include "profile_io.h"
 #include "../src/core/sha256.h"
 #include <windows.h>
@@ -221,6 +222,54 @@ std::optional<PascalTimingSample> receipt_timing_sample(const PowerWeightReceipt
  return baseline;
 }
 
+bool matches_board_ceiling(const BoardCeilingReadback& s,const BoardCeilingReadback& b,
+                          uint32_t maximum,const std::string& sha) {
+ return !b.driver.empty()&&!b.vbios.empty()&&s.slot==b.slot&&s.uuid==b.uuid&&s.driver==b.driver&&
+        s.vbios==b.vbios&&s.device_id==b.device_id&&s.subsystem_id==b.subsystem_id&&
+        s.architecture==b.architecture&&s.policy==b.policy&&s.type==b.type&&s.channel==b.channel&&
+        s.minimum_mw==b.minimum_mw&&s.rated_mw==b.rated_mw&&s.requested_mw==b.requested_mw&&
+        s.maximum_mw==maximum&&s.image_sha256==sha&&s.legacy_info_nvml_request==b.legacy_info_nvml_request;
+}
+MaxwellPowerPlan plan_bound_board_ceiling(const std::vector<uint8_t>& bytes,const BoardCeilingReadback& b,
+                                         const MaxwellPowerEdit& edit) {
+ MaxwellPowerPlan plan;
+ try {
+  require(!b.slot.empty()&&!b.uuid.empty()&&!b.driver.empty()&&!b.vbios.empty()&&
+          b.image_sha256==druta::sha256_hex(bytes.data(),bytes.size()),"Board baseline identity or image changed");
+  const auto image=inspect_power_weight_image(bytes,b.device_id);
+  require(image.ok&&image.selector_version&&b.policy<image.policies.size()&&b.policy==edit.policy,
+          "Board maximum does not identify a recognized firmware policy");
+  const auto& row=image.policies[b.policy];
+  require(row.bios_type==1&&row.metadata&&row.maximum_offset&&row.index==b.policy&&
+          row.metadata->unit==0&&row.metadata->type==b.type&&row.metadata->channel==b.channel&&
+          row.metadata->minimum==b.minimum_mw&&row.metadata->default_value==b.rated_mw&&
+          row.metadata->maximum==b.maximum_mw&&b.minimum_mw>0&&b.minimum_mw<=b.rated_mw&&
+          b.rated_mw<=b.maximum_mw&&b.maximum_mw<=INT32_MAX&&b.minimum_mw<=b.requested_mw&&
+          b.requested_mw<=b.maximum_mw&&edit.expected_max_mw==b.maximum_mw,
+          "Reviewed board policy or bounds differ from firmware");
+  require(edit.requested_max_mw>=b.rated_mw&&edit.requested_max_mw>=b.requested_mw&&
+          edit.requested_max_mw<=INT32_MAX,"Proposed maximum cannot retain the current request or rated power");
+  const auto at=*row.maximum_offset;
+  require(at<=bytes.size()&&bytes.size()-at>=4,"Board maximum extends beyond firmware image");
+  plan.selector_version=image.selector_version;plan.selector_oem=image.selector_oem;
+  plan.policy=b.policy;plan.min_mw=b.minimum_mw;plan.rated_mw=b.rated_mw;
+  plan.before_max_mw=b.maximum_mw;plan.after_max_mw=edit.requested_max_mw;plan.expected_image=bytes;
+  if(plan.before_max_mw!=plan.after_max_mw){
+   for(unsigned i=0;i<4;++i){
+    const auto absolute=at+i;
+    const auto value=static_cast<uint8_t>(plan.after_max_mw>>(8*i));
+    if(bytes[absolute]==value)continue;
+    if(plan.patches.empty()||plan.patches.back().offset+plan.patches.back().before.size()!=absolute)
+     plan.patches.push_back({absolute,{},{}});
+    auto& patch=plan.patches.back();
+    patch.before.push_back(bytes[absolute]);patch.after.push_back(value);
+    plan.expected_image[absolute]=value;
+   }
+  }
+  plan.ok=true;
+ }catch(const std::exception& error){plan.message=error.what();}
+ return plan;
+}
 PowerWeightReceiptDerived derive_weight_receipt(const PowerWeightReceipt& r) {
  identity(r);
  require(r.image.size()>=32&&r.image.size()<=0xfa000,"Receipt ROM length invalid");
@@ -233,12 +282,25 @@ PowerWeightReceiptDerived derive_weight_receipt(const PowerWeightReceipt& r) {
  PowerWeightReceiptDerived out;
  uint32_t version=0;uint8_t oem=0;
  std::vector<PowerWeightRegistryPatch> patches;
- if(r.is_maxwell_power()) {
-  require(r.identity.architecture==3&&r.requests.empty()&&r.clocks.empty()&&r.previous_clocks.empty()&&r.info.empty(),
+ if(r.feedback_edit){
+  require(r.requests.empty() && r.clocks.empty() && r.previous_clocks.empty() && !r.maxwell_power && !r.board_ceiling &&
+          !r.feedback_driver.empty() && !r.feedback_vbios.empty(),"Firmware feedback receipt contains unrelated or incomplete evidence");
+  out.plan=plan_firmware_feedback(r.image,r.identity,r.layout,r.info,r.feedback_control,*r.feedback_edit);
+  require(out.plan.ok,out.plan.message.c_str());
+  const auto parsed=inspect_power_weight_image(r.image,r.identity.device_id);
+  version=parsed.selector_version;oem=parsed.selector_oem;
+  for(const auto& patch:out.plan.patches)patches.push_back({patch.offset,patch.before,patch.after});
+ }else if(r.is_maxwell_power()) {
+  require((r.board_ceiling||r.identity.architecture==3)&&r.requests.empty()&&r.clocks.empty()&&r.previous_clocks.empty()&&r.info.empty(),
           "Maxwell power receipt contains unrelated edits or INFO");
   require(r.image[0]==0x55&&r.image[1]==0xaa,
           "Live Maxwell power activation requires an unwrapped PCI ROM image");
-  out.maxwell_plan=plan_maxwell_power_table(r.image,r.identity.architecture,r.identity.device_id,*r.maxwell_power);
+  if(r.board_ceiling){
+   const auto& b=*r.board_ceiling;
+   require(b.slot==r.identity.slot&&b.uuid==r.uuid&&b.architecture==r.identity.architecture&&
+           b.device_id==r.identity.device_id&&b.subsystem_id==r.identity.subsystem_id,"Board receipt target differs");
+   out.maxwell_plan=plan_bound_board_ceiling(r.image,b,*r.maxwell_power);
+  }else out.maxwell_plan=plan_maxwell_power_table(r.image,r.identity.architecture,r.identity.device_id,*r.maxwell_power);
   require(out.maxwell_plan.ok,out.maxwell_plan.message.c_str());
   require(out.maxwell_plan.expected_image.size()==r.image.size(),"Maxwell power planner changed ROM length");
   version=out.maxwell_plan.selector_version;oem=out.maxwell_plan.selector_oem;
@@ -282,6 +344,8 @@ PowerWeightReceiptDerived derive_weight_receipt(const PowerWeightReceipt& r) {
   auto projection=project_power_weight_registry(r.before,r.image,version,oem,patches);
   if(r.is_maxwell_power())require(projection.expected_image==out.maxwell_plan.expected_image,
                                  "Maxwell registry projection differs from selected complete image");
+  if(r.feedback_edit)require(out.plan.expected_image&&projection.expected_image==*out.plan.expected_image,
+                             "Firmware feedback projection differs from reviewed image");
   out.after=std::move(projection.after);
  }
  std::set<std::string> issued;
@@ -291,6 +355,25 @@ PowerWeightReceiptDerived derive_weight_receipt(const PowerWeightReceipt& r) {
           [&](const auto& v){return fold(utf8(v.name))==key;}),"Issued registry name is not a derived owned addition");
  }
  return out;
+}
+PowerWeightReceipt make_feedback_receipt(const PowerWeightCapture& c,const FirmwareFeedbackEdit& edit){
+ require(c.info_availability==VoltagePolicyAvailability::available && c.adapter.nvml_ok && c.adapter.nvml_selected,
+         "Firmware feedback requires a paired adapter and verified INFO and CONTROL");
+ auto r=captured_receipt(c);r.feedback_edit=edit;r.layout=c.layout;r.info=c.info;r.feedback_control=c.feedback_control;
+ r.feedback_driver=bounded(c.adapter.driver);r.feedback_vbios=bounded(c.adapter.vbios);
+ derive_weight_receipt(r);return r;
+}
+bool matches_feedback_capture(const PowerWeightReceipt& r,const PowerWeightReceiptDerived& d,const PowerWeightCapture& c,bool original){
+ return r.feedback_edit && d.plan.expected_image && d.plan.expected_info &&
+        c.image_availability==VoltagePolicyAvailability::available && c.info_availability==VoltagePolicyAvailability::available &&
+        c.adapter.size==sizeof(c.adapter) && c.adapter.nvml_ok && c.adapter.nvml_selected &&
+        r.feedback_driver==bounded(c.adapter.driver) && r.feedback_vbios==bounded(c.adapter.vbios) &&
+        r.uuid==bounded(c.adapter.uuid) && r.identity.slot==c.identity.slot &&
+        r.identity.device_id==c.identity.device_id && r.identity.subsystem_id==c.identity.subsystem_id &&
+        r.identity.architecture==c.identity.architecture && c.layout.info_command==r.layout.info_command &&
+        c.layout.info_size==r.layout.info_size && c.layout.policy_base==r.layout.policy_base &&
+        c.layout.policy_stride==r.layout.policy_stride && c.feedback_control==r.feedback_control &&
+        c.image==(original?r.image:*d.plan.expected_image) && c.info==(original?r.info:*d.plan.expected_info);
 }
 PowerWeightReceipt make_weight_receipt(const PowerWeightCapture& c,const std::vector<PowerWeightRequest>& requests) {
  require(c.info_availability==VoltagePolicyAvailability::available,"Complete weight INFO required");
@@ -306,6 +389,7 @@ PowerWeightReceipt make_weight_receipt(const PowerWeightCapture& c,const std::ve
 PowerWeightReceipt make_maxwell_power_receipt(const PowerWeightCapture& c,const MaxwellPowerEdit& edit) {
  auto r=captured_receipt(c);
  r.maxwell_power=edit;
+ r.board_ceiling=c.board_ceiling;
  derive_weight_receipt(r);
  return r;
 }
@@ -386,11 +470,24 @@ std::string encode_weight_receipt(const PowerWeightReceipt& r) {
          {"windows",{{"slot",r.windows.slot},{"instance_id",r.windows.instance_id},{"driver_key",r.windows.driver_key}}},
          {"image",hex(r.image)},{"before",before},{"phase",r.phase},{"message",r.message},{"issued_names",issued},
          {"refresh_requested",r.refresh_requested},{"uncertain",r.uncertain},{"restoring",r.restoring}};
- if(r.is_maxwell_power()) {
+ if(r.feedback_edit){
+  const auto& edit=*r.feedback_edit;
+  j["format"]="druta.firmware-feedback-default";j["driver"]=r.feedback_driver;j["vbios"]=r.feedback_vbios;
+  j["control"]=hex(r.feedback_control);j["info"]=hex(r.info);
+  j["layout"]={{"info_command",r.layout.info_command},{"info_size",r.layout.info_size},{"policy_base",r.layout.policy_base},{"policy_stride",r.layout.policy_stride}};
+  requests.push_back({{"policy",edit.policy},{"expected_raw",edit.expected_raw},{"requested_raw",edit.requested_raw},{"lower",edit.lower}});
+ }else if(r.is_maxwell_power()) {
   const auto& edit=*r.maxwell_power;
   requests.push_back({{"policy",edit.policy},{"expected_max_mw",edit.expected_max_mw},
                       {"requested_max_mw",edit.requested_max_mw}});
   j["format"]="druta.maxwell-power-receipt";
+  if(r.board_ceiling){
+   const auto& b=*r.board_ceiling;
+   j["format"]="druta.board-ceiling-receipt";
+   j["board"]={{"driver",b.driver},{"vbios",b.vbios},{"sha256",b.image_sha256},{"type",b.type},
+               {"channel",b.channel},{"minimum",b.minimum_mw},{"rated",b.rated_mw},{"request",b.requested_mw}};
+   if(b.legacy_info_nvml_request)j["board"]["request_source"]="nvml_with_legacy_info";
+  }
  } else if(r.is_pascal_clocks()) {
   requests=encode_clock_edits(r.clocks);
   if(!r.previous_clocks.empty())j["previous_requests"]=encode_clock_edits(r.previous_clocks);
@@ -407,11 +504,15 @@ std::string encode_weight_receipt(const PowerWeightReceipt& r) {
 PowerWeightReceipt decode_weight_receipt(const std::string& bytes) {
  auto j=parse(bytes);
  const auto format=string(j.at("format"),64);
+ const bool feedback=format=="druta.firmware-feedback-default";
  const bool clock=format=="druta.pascal-clock-session";
- const bool maxwell=format=="druta.maxwell-power-receipt";
+ const bool ceiling=format=="druta.board-ceiling-receipt";
+ const bool maxwell=ceiling||format=="druta.maxwell-power-receipt";
  const auto version=number(j.at("version"));
- require((clock&&(version==1||version==2))||((maxwell||format=="druta.power-weight-receipt")&&version==1),"Unsupported receipt format");
- if(clock&&version==2)keys(j,{"format","version","id","uuid","identity","windows","image","requests","previous_requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
+ require((clock&&(version==1||version==2))||((feedback||maxwell||format=="druta.power-weight-receipt")&&version==1),"Unsupported receipt format");
+ if(feedback)keys(j,{"format","version","id","uuid","identity","windows","layout","image","info","control","driver","vbios","requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
+ else if(clock&&version==2)keys(j,{"format","version","id","uuid","identity","windows","image","requests","previous_requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
+ else if(ceiling)keys(j,{"format","version","id","uuid","identity","windows","image","requests","board","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
  else if(clock||maxwell)keys(j,{"format","version","id","uuid","identity","windows","image","requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
  else keys(j,{"format","version","id","uuid","identity","windows","layout","image","info","requests","before","phase","message","issued_names","refresh_requested","uncertain","restoring"});
  PowerWeightReceipt r;r.id=string(j["id"],32);r.uuid=string(j["uuid"],160);
@@ -420,7 +521,7 @@ PowerWeightReceipt decode_weight_receipt(const std::string& bytes) {
  const auto& w=j["windows"];keys(w,{"slot","instance_id","driver_key"});
  r.windows={string(w["slot"],23),string(w["instance_id"],32768),string(w["driver_key"],512)};
  r.image=unhex(j["image"],0xfa000);
- require(j["requests"].is_array()&&!j["requests"].empty()&&j["requests"].size()<=(maxwell?1u:clock?maximum_clock_edits():32u),"Receipt request inventory invalid");
+ require(j["requests"].is_array()&&!j["requests"].empty()&&j["requests"].size()<=((feedback||maxwell)?1u:clock?maximum_clock_edits():32u),"Receipt request inventory invalid");
  if(clock) {
   r.clocks=decode_clock_edits(j["requests"]);
   if(version==2)r.previous_clocks=decode_clock_edits(j["previous_requests"]);
@@ -428,12 +529,29 @@ PowerWeightReceipt decode_weight_receipt(const std::string& bytes) {
   const auto& q=j["requests"][0];
   keys(q,{"policy","expected_max_mw","requested_max_mw"});
   r.maxwell_power=MaxwellPowerEdit{number(q["policy"]),number(q["expected_max_mw"]),number(q["requested_max_mw"])};
+  if(ceiling){
+   const auto& b=j["board"];
+   if(b.contains("request_source")){
+    keys(b,{"driver","vbios","sha256","type","channel","minimum","rated","request","request_source"});
+    require(b["request_source"]=="nvml_with_legacy_info","Unknown board request source");
+   }else keys(b,{"driver","vbios","sha256","type","channel","minimum","rated","request"});
+   r.board_ceiling=BoardCeilingReadback{r.identity.slot,r.uuid,string(b["driver"],128),string(b["vbios"],128),
+    string(b["sha256"],64),r.identity.device_id,r.identity.subsystem_id,r.identity.architecture,r.maxwell_power->policy,
+    number(b["type"]),number(b["channel"]),number(b["minimum"]),number(b["rated"]),r.maxwell_power->expected_max_mw,
+    number(b["request"]),b.contains("request_source")};
+  }
  } else {
   const auto& l=j["layout"];keys(l,{"info_command","info_size","policy_base","policy_stride"});
   r.layout={number(l["info_command"]),number(l["info_size"]),number(l["policy_base"]),number(l["policy_stride"])};
-  require(power_relationship_layout_supported(r.layout),"Weight receipt evidence geometry invalid");
+  const auto geometry=firmware_feedback_geometry(r.layout);
+  require(feedback?geometry.has_value():power_relationship_layout_supported(r.layout),"Receipt INFO geometry invalid");
   r.info=unhex(j["info"],r.layout.info_size);
-  for(const auto& q:j["requests"]) {
+  if(feedback){
+   const auto& q=j["requests"][0];keys(q,{"policy","expected_raw","requested_raw","lower"});require(q["lower"].is_boolean(),"Feedback bound selector invalid");
+   r.feedback_edit=FirmwareFeedbackEdit{number(q["policy"],31),static_cast<uint16_t>(number(q["expected_raw"],65535)),
+                                       static_cast<uint16_t>(number(q["requested_raw"],65535)),q["lower"].get<bool>()};
+   r.feedback_control=unhex(j["control"],geometry->control_bytes);r.feedback_driver=string(j["driver"],128);r.feedback_vbios=string(j["vbios"],128);
+  }else for(const auto& q:j["requests"]) {
    keys(q,{"index","after_raw","before_raw"});
    r.requests.push_back({number(q["index"],31),double(number(q["after_raw"],65535))/4096.0,static_cast<uint16_t>(number(q["before_raw"],65535))});
   }
@@ -466,6 +584,50 @@ std::wstring power_weight_receipt_directory() {
   root=folder;
  }
  return (std::filesystem::path(root)/L"Druta"/L"power-weights").wstring();
+}
+std::vector<uint8_t> original_power_range_image(const PowerWeightCapture& capture) {
+ require(capture.registry_availability==VoltagePolicyAvailability::available && capture.registry &&
+         capture.windows && capture.image_availability==VoltagePolicyAvailability::available,
+         "Board power range provenance unavailable");
+ const auto root=directory({},false);
+ const auto legacy=legacy_original_power_image(capture);
+ const auto has_image_override=[](const PowerWeightRegistrySnapshot& values){
+  return std::any_of(values.begin(),values.end(),[](const auto& value){
+   return _wcsicmp(value.name.c_str(),L"EnableGpuFirmware")!=0;
+  });
+ };
+ const auto pointer=active_path(root,capture.identity.slot,capture.adapter.uuid);
+ const auto id=pointer_id(pointer,capture.identity.slot,capture.adapter.uuid);
+ if(legacy) {
+  require(!id,"Competing active firmware receipts");
+  return *legacy;
+ }
+ if(!id) {
+  require(!has_image_override(*capture.registry),"Unowned image override");
+  return capture.image;
+ }
+ const auto receipt=read_weight_receipt(root,*id);
+ require(receipt.phase=="active" && !receipt.uncertain && !receipt.restoring &&
+         receipt.identity.slot==capture.identity.slot && receipt.uuid==capture.adapter.uuid &&
+         receipt.identity.architecture==capture.identity.architecture &&
+         receipt.identity.device_id==capture.identity.device_id && receipt.identity.subsystem_id==capture.identity.subsystem_id &&
+         receipt.windows.instance_id==capture.windows->instance_id && receipt.windows.driver_key==capture.windows->driver_key &&
+         !has_image_override(receipt.before),"Unverified original image ownership");
+ const auto derived=derive_weight_receipt(receipt);
+ require(receipt.is_maxwell_power() || receipt.is_pascal_clocks() || derived.plan.expected_image,
+         "Missing derived running image");
+ const auto& expected=receipt.is_maxwell_power()?derived.maxwell_plan.expected_image:
+     receipt.is_pascal_clocks()?derived.clock_plan.image:*derived.plan.expected_image;
+ require(expected==capture.image && derived.after.size()==capture.registry->size(),"Running image or registry differs from receipt");
+ for(const auto& value:derived.after) {
+  require(std::any_of(capture.registry->begin(),capture.registry->end(),[&](const auto& observed){
+   return _wcsicmp(value.name.c_str(),observed.name.c_str())==0 && value.type==observed.type && value.bytes==observed.bytes;
+  }),"Registry value differs from receipt");
+ }
+ require(pointer_id(pointer,capture.identity.slot,capture.adapter.uuid)==id &&
+         encode_weight_receipt(read_weight_receipt(root,*id))==encode_weight_receipt(receipt),
+         "Original image journal changed during observation");
+ return receipt.image;
 }
 std::wstring power_weight_receipt_path(const std::wstring& dir,const std::string& id){require(std::regex_match(id,std::regex("^[0-9a-f]{32}$")),"Weight receipt path id invalid");return child(directory(dir,false),L"receipt-"+wide(id)+L".json");}
 std::wstring power_weight_operation_lock_path(const std::wstring& dir,const std::string& id) {

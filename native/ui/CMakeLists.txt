@@ -68,7 +68,7 @@ add_library(druta_ui_session STATIC core_client.cpp session.cpp profile_io.cpp p
   installed_voltage_scaffold.cpp voltage_variable_capture.cpp voltage_scaffold_receipt.cpp voltage_scaffold_provider.cpp
   voltage_offsets_service.cpp voltage_offsets_capture.cpp voltage_offsets_profile.cpp
   pascal_clock_table.cpp power_relationships.cpp maxwell_power_table.cpp power_weight_registry.cpp power_weight_registry_host.cpp power_weight_capture.cpp power_weights_service.cpp
-  power_weight_receipt.cpp power_weight_registry_write.cpp power_weight_transaction.cpp power_weight_host.cpp
+  legacy_original_power_range.cpp power_weight_receipt.cpp power_weight_registry_write.cpp power_weight_transaction.cpp power_weight_host.cpp
   clock_recovery_boot_bcd.cpp clock_recovery_logon.cpp profile_startup.cpp
   power_saving_service.cpp clock_gating_service.cpp device_restart.cpp device_recovery.cpp)
 add_library(druta_ui_curve_draft STATIC curve_draft.cpp)
@@ -341,7 +341,7 @@ foreach(advanced_service power_arbitration power_integral voltage_policy voltage
   target_link_libraries(druta-ui-${advanced_service}-view-test PRIVATE druta_ui_app_actions)
   add_test(NAME druta-ui-${advanced_service}-view COMMAND druta-ui-${advanced_service}-view-test)
 endforeach()
-foreach(parity_test policy_workspace timing_capture timing_capture_service voltage_services_integration timing_capture_session timing_capture_client timing_capture_cancel timing_transport auxiliary_session device_restart device_recovery saving_services_integration)
+foreach(parity_test legacy_original_power_range policy_workspace timing_capture timing_capture_service voltage_services_integration timing_capture_session timing_capture_client timing_capture_cancel timing_transport auxiliary_session device_restart device_recovery saving_services_integration)
   add_executable(druta-ui-${parity_test}-test tests/${parity_test}_test.cpp)
   target_link_libraries(druta-ui-${parity_test}-test PRIVATE druta_ui_session)
   add_test(NAME druta-ui-${parity_test} COMMAND druta-ui-${parity_test}-test)
@@ -425,6 +425,8 @@ add_executable(druta-ui-voltage-read-check tools/voltage_read_check.cpp)
 target_link_libraries(druta-ui-voltage-read-check PRIVATE druta_ui_session)
 add_executable(druta-ui-power-weights-read-check tools/power_weights_read_check.cpp)
 target_link_libraries(druta-ui-power-weights-read-check PRIVATE druta_ui_session)
+add_executable(druta-ui-board-ceiling-cycle tools/board_ceiling_cycle.cpp)
+target_link_libraries(druta-ui-board-ceiling-cycle PRIVATE druta_ui_session)
 add_executable(druta-ui-full-profile-capture-probe tools/full_profile_capture_probe.cpp)
 target_link_libraries(druta-ui-full-profile-capture-probe PRIVATE druta_ui_session)
 add_executable(druta-ui-annotation-read-check tools/annotation_read_check.cpp)

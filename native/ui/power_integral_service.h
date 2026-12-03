@@ -21,6 +21,8 @@ struct PowerIntegralApi {
     decltype(&dc_cl_policy_mask_set) policy_mask_set=nullptr;
     // Read-only STATUS decode for the explicit Read's PMU output and effective limit.
     decltype(&dc_power_arbitration_decode) decode=nullptr;
+    decltype(&dc_cl_legacy_board_info) legacy_board_info=nullptr;
+    decltype(&dc_cl_legacy_feedback_read) legacy_feedback=nullptr;
 };
 enum class PowerIntegralField { lower,upper };
 struct PowerIntegralUndo {
@@ -37,6 +39,7 @@ struct PowerIntegralRow {
     // when STATUS was not read, failed or reports the row unavailable.
     std::optional<uint32_t> pmu_output,effective;
     bool available=false;
+    bool compact_defaults=false;
     std::string reason,binding;
     std::array<PowerIntegralUndo,2> undo{};
 };
@@ -107,7 +110,7 @@ public:
     const PowerIntegralData& data() const {return data_;}
     bool has_undo() const;
 private:
-    struct Snapshot {dc_power_layout layout{};std::vector<uint32_t> info,control;};
+    struct Snapshot {dc_power_layout layout{};std::vector<uint32_t> info,control;std::optional<dc_legacy_board_info> legacy;};
     struct Owned {
         PowerIntegralUndo value;std::vector<uint32_t> info_row;bool pending=false;
         std::optional<uint16_t> pending_before,pending_after;
@@ -122,8 +125,8 @@ private:
     PowerIntegralResult restore_profile_locked(const PowerIntegralPlan&);
     bool binding();
     PowerIntegralData read(bool status);
-    bool capture(Snapshot& state);
-    bool capture_once(Snapshot& state,int32_t& kind);
+    bool capture(Snapshot& state,bool read_only=false);
+    bool capture_once(Snapshot& state,int32_t& kind,bool read_only);
     void publish(const Snapshot& state);
     bool dispatch(const Snapshot& state,uint32_t policy,PowerIntegralField field,uint16_t raw,Snapshot& after,
         const std::function<void()>& on_launch={});

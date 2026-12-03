@@ -3,6 +3,7 @@
 #pragma once
 #include "backend.h"
 #include <drutacore/model_inputs.h>
+#include <drutacore/client_power_controller.h>
 #include "profile_history.h"
 #include "rail_controls.h"
 #include "i2c_session.h"
@@ -24,6 +25,7 @@ struct CoreApi {
     PerfViewApi perf{};
     PowerArbitrationApi arbitration{};
     PowerWeightsApi power_weights{};
+    decltype(&dc_cpc_read_metadata) board_metadata = nullptr;
     decltype(&dc_gpu_vbios_target_bind) clock_bind = nullptr;
     std::function<PowerWeightCapture(dc_gpu*, bool)> pascal_clock_capture;
     std::function<void(const PowerWeightReceipt&, const PowerWeightReceipt&)> replace_pascal_clock_receipt;
@@ -112,6 +114,7 @@ struct CoreApi {
     decltype(&dc_cl_pins_get) pins_get = nullptr;
     decltype(&dc_cl_pins_set) pins_set = nullptr;
     decltype(&dc_pl_read) power = nullptr;
+    decltype(&dc_pl_nvml_constraints_read) power_constraints = nullptr;
     decltype(&dc_pl_enforced_read) enforced_power = nullptr;
     // Python native_power_limit_for_ui: read-only, Classic polls only.
     decltype(&dc_pl_native_power_limit) native_power = nullptr;
@@ -120,5 +123,5 @@ class TimingCudaProcess;
 std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api);
 std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api,std::unique_ptr<TimingCudaProcess> workload);
 // Fresh paired read-only capture for the explicit transaction/verification hosts.
-PowerWeightCapture capture_power_weights_from_core(const std::wstring& exact_dll_path,const std::string& slot,const std::string& uuid,bool registry,bool clock_only=false,bool timing=false);
+PowerWeightCapture capture_power_weights_from_core(const std::wstring& exact_dll_path,const std::string& slot,const std::string& uuid,bool registry,bool clock_only=false,bool timing=false,bool board_ceiling=false,bool feedback=false);
 }

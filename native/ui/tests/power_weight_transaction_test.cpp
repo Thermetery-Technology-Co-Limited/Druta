@@ -250,7 +250,34 @@ void transaction_tests(){for(bool alternate:{false,true}){TransactionFake f(alte
  {TransactionFake f;auto saved=f.receipt();PowerWeightTransaction transaction(f.api(),nullptr,f.weights.current.adapter);f.weights.current.adapter.uuid[4]='X';auto result=transaction.run(PowerWeightOperation::apply,saved);weight_check(!result.ok&&f.writes==0&&f.persists==0,"Changed live UUID cannot use removal-only fallback during Apply");}
 }
 }
-int main(){transaction_tests();maxwell_transaction_tests();
+void feedback_transaction_checks(){
+ TransactionFake f;f.weights.current=feedback_fixture();
+ auto receipt=make_feedback_receipt(f.weights.current,{3,4608,4607,false});
+ auto api=f.api();int calls=0;
+ api.fresh_verify=[&](const PowerWeightReceipt& r,bool original){
+  PowerWeightBoundaryResult proof;
+  if(++calls==1){proof.retryable=true;proof.message="Driver initializing";return proof;}
+  auto derived=derive_weight_receipt(r);
+  proof.ok=matches_feedback_capture(r,derived,f.weights.current,original) &&
+           power_weight_verify_registry(r,*f.weights.current.registry,original);
+  proof.message="Firmware defaults and preserved CONTROL verified";return proof;
+ };
+ PowerWeightTransaction txn(api,nullptr,f.weights.current.adapter);
+ auto applied=txn.run(PowerWeightOperation::apply,receipt);
+ weight_check(applied.ok && calls==2 && f.active && f.restarts==1,
+              "Firmware feedback apply survives a transient independent post-refresh capture");
+ const auto writes=f.writes,restarts=f.restarts;
+ f.weights.current.registry->push_back({L"romOverride01",3,{1,2,3,4}});
+ auto refused=txn.run(PowerWeightOperation::remove,*applied.receipt);
+ weight_check(!refused.ok && f.writes==writes && f.restarts==restarts && f.active,
+              "Foreign managed registry edit blocks Undo before any write or refresh");
+ f.weights.current.registry->pop_back();
+ auto undone=txn.run(PowerWeightOperation::remove,*applied.receipt);
+ weight_check(undone.ok && !f.active && f.restarts==2 && f.weights.current.image==receipt.image &&
+              f.weights.current.info==receipt.info && f.weights.current.feedback_control==receipt.feedback_control,
+              "Undo restores original ROM, INFO and all ordinary requests through the existing owned registry path");
+}
+int main(){feedback_transaction_checks();transaction_tests();maxwell_transaction_tests();
  legacy_transaction_test(6,0x2c,0x42,14);
  legacy_transaction_test(7,0x2c,0x47,14);
  legacy_transaction_test(4,0x25,0x2e,10);

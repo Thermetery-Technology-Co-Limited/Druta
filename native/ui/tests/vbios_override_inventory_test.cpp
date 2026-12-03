@@ -150,6 +150,180 @@ int main() {
         expect(r, "Voltage rails", "3 absolute REL/ALT bounds");
         check(!find(r, "Idle power / MS").identified && !find(r, "Idle power / MS").observation.empty(),
               "A missing low-power table has its own reason");
+        put(b, 0xb00, {0x10,7,9,9,2,0xe8,3});
+        std::fill_n(b.begin()+0xb07, 81, uint8_t{0});
+        put(b, 0xb07, {1,12,12,0x70,0xfe,0x60,9,0x11,0});
+        put(b, 0xb10, {2,25,25,0,0,0,0,0x22,0});
+        dword(b, p+0x80, 0x1600);
+        put(b, 0x1600, {0x10,8,4,2,0,0,0,0,0xf1,0xff,0xff,0xff,0xe0});
+        dword(b, p+0x84, 0x1620);
+        put(b, 0x1620, {0x10,7,8,1,0,0,0,0xed});
+        put(b, 0xa00,{0x10,6,28,3,2,0xff,1,0,0xc0,11,0xc0,11,0xc0,11});
+        b[0xa06+28]=0;
+        put(b,0xa06+2*28,{1,0,0x80,10,0x20,8,0xa0,11});
+        put(b,cooler,{0x10,4,26,1,2,0,20,100});
+        put(b,policy,{0x10,5,53,1,0,1});
+        put(b,policy+5+17,{30,61,96});
+        put(b,policy+5+21,{0x40,5,0x4c,4,0x80,10,0x14,10,0x80,11,0xc0,0x12});
+        const auto gp = inspect_vbios_override_inventory(b,device,4);
+        expect(gp,"Clock offset ranges","GPC -400..2400 MHz");
+        check(find(gp,"Clock offset ranges").observation.find("XBAR")==std::string::npos,
+              "Slave clock rows do not contain master offset bounds");
+        expect(gp,"Idle power / GR PG","1 of 2");
+        expect(gp,"Idle power / MS","1 of 1");
+        expect(gp,"Operating temperature","94/94/94 C");
+        expect(gp,"Operating temperature","policy 2 thresholds 84/65/93 C");
+        expect(gp,"Operating temperature","acoustic policy 2, maximum operating not selected in firmware");
+        put(b,0xa04,{0xff,2});
+        expect(inspect_vbios_override_inventory(b,device,4),"Operating temperature",
+               "acoustic not selected in firmware, maximum operating policy 2");
+        put(b,0xa04,{1,3});
+        expect(inspect_vbios_override_inventory(b,device,4),"Operating temperature",
+               "acoustic policy 1 (unresolved), maximum operating policy 3 (unresolved)");
+        expect(gp,"Fan channels and curves","42 C/30%/1100 RPM");
+        b=original;
+        b[cooler+5]=1;
+        std::copy_n(b.begin()+cooler+6,26,b.begin()+cooler+32);
+        b[policy+5]=0;
+        std::copy_n(b.begin()+policy+4,51,b.begin()+policy+55);
+        put(b, mapping+9,{1,1});
+        put(b, control+4+5,{13,0,0,0,1,0,0,0});
+        put(b, control+17,{1,0,1,0,0,14,0,0,0,1,0,0,0});
+        put(b, speed+10,{1,1,0xf4,1});
+        constexpr size_t thermal_channels = 0x2300;
+        dword(b, p+0x48, thermal_channels);
+        put(b, thermal_channels, {0x10,9,5,32,0,1,0xff,9,0xff});
+        for (const size_t index : {0,1,9}) b[thermal_channels+9+5*index] = 1;
+        for (const size_t i : {2,3}) {
+            const size_t row = policy+4+i*51;
+            std::copy_n(b.begin()+policy+4,51,b.begin()+row);
+            b[row+1] = i == 2 ? 1 : 9;
+            word(b,row+20,0);
+            word(b,row+28,3000);
+        }
+        const auto ampere_fans = inspect_vbios_override_inventory(b,device,7);
+        expect(ampere_fans,"Fan channels and curves","4 fan curves (2 direct, 2 shared policy inputs)");
+        expect(ampere_fans,"Fan channels and curves","policy 2, control rows 0 1, thermal channel 1 (GPU maximum primary)");
+        expect(ampere_fans,"Fan channels and curves","policy 3, control rows 0 1, thermal channel 9 (memory primary): 40 C/15%/0 RPM");
+        const auto valid_fans = b;
+        auto partial_fan = [&](size_t offset, uint8_t value, const char* evidence) {
+            b[offset] = value;
+            const auto partial = inspect_vbios_override_inventory(b,device,7);
+            expect(partial,"Fan channels and curves","2 direct");
+            expect(partial,"Fan channels and curves",evidence);
+            b=valid_fans;
+        };
+        partial_fan(policy+4+2*51,0,"control rows 0 1, unresolved policy class");
+        partial_fan(policy+4+2*51+1,255,"thermal channel 255 (unresolved)");
+        partial_fan(thermal_channels+9+5*9,0,"thermal channel 9 (unresolved)");
+        partial_fan(policy+4+2*51+16,101,"unresolved curve points");
+        partial_fan(policy+4+2*51+29,255,"unresolved curve points");
+        dword(b,p+0x48,0);
+        expect(inspect_vbios_override_inventory(b,device,7),"Fan channels and curves","thermal channel 1 (unresolved)");
+        b=valid_fans;
+        b[thermal_channels+7]=6;
+        b[thermal_channels+9+5*6]=1;
+        b[policy+4+3*51+1]=6;
+        expect(inspect_vbios_override_inventory(b,device,7),"Fan channels and curves","thermal channel 6 (memory primary)");
+        b=valid_fans;
+        b[control+4+6]=1;
+        check(!find(inspect_vbios_override_inventory(b,device,7),"Fan channels and curves").identified,
+              "GA102 rejects masks referencing nonexistent policy rows");
+        b=valid_fans;
+        b[control+17+5]=12;
+        check(!find(inspect_vbios_override_inventory(b,device,7),"Fan channels and curves").identified,
+              "GA102 rejects mismatched direct fan routing");
+        b=original;
+        // GA102 layout and first domain from the matched 94.02.a0.00.a7 capture.
+        put(b, 0xb00, {0x40,12,13,10,3,1,3,0xe8,3});
+        put(b, 0xb0c, {1,12,12,0x18,0xfc,0x40,0x1f,0x13,0,0xff,0xff,15,0,1,12,12});
+        b[0xa01] = 10;
+        b[0xa09] = 0xff;
+        dword(b,p,0x2000);
+        put(b,0x2000,{0x60,10,5,2,6,10,0,7,0,1});
+        b[0x200a]=0xff;
+        const size_t state=0x200a+65;
+        b[state]=15;
+        word(b,state+5,420);
+        dword(b,state+7,210u|(2100u<<14));
+        auto ga = inspect_vbios_override_inventory(b, device, 7);
+        expect(ga,"P-state clock overrides","P0 GPC 210/420/2100");
+        b[0x200a]=15;
+        check(!find(inspect_vbios_override_inventory(b,device,7),"P-state clock overrides").identified,
+              "Duplicate P-state levels cannot identify the table");
+        b[0x200a]=0xff;
+        expect(ga, "Clock offset ranges", "GPC -1000..8000 MHz");
+        check(!find(ga, "Operating temperature").identified &&
+              find(ga, "Operating temperature").observation.find("no maximum operating policy") != std::string::npos,
+              "GA102 thermal table explicitly omits the maximum operating policy");
+        dword(b, p + 0x68, 0x1600);
+        dword(b, p + 0x20, 0x1700);
+        put(b, 0x1600, {0x20,5,17,1,0});
+        b[0x1609] = 2;
+        b[0x160a] = 3;
+        put(b, 0x1700, {0x30,9,25,50,24,4});
+        ga = inspect_vbios_override_inventory(b, device, 7);
+        expect(ga, "Voltage rails", "REL equation 2, ALT equation 3 in 4 stored equations");
+        constexpr size_t rel=0x1700+9+25*50+24*2, alt=rel+24;
+        for (size_t eq : {rel,alt}) {
+            put(b,eq,{1,11,0xff});
+            b[eq+23]=2;
+            for (unsigned off : {3u,7u,11u}) dword(b,eq+off,eq==rel ? 0x4983fd10 : 0x49864700);
+        }
+        auto rails = [&]{ return find(inspect_vbios_override_inventory(b,device,7),"Voltage rails").observation; };
+        check(rails().find("REL 1081250 uV stored constant, ALT 1100000 uV stored constant")!=std::string::npos,
+              "Terminal absolute equations recover the two stored microvolt constants");
+        const auto constants=b;
+        b[0x160b]=1;
+        constexpr size_t ov=rel-24;
+        std::copy_n(b.begin()+alt,24,b.begin()+ov);
+        b[ov+1]=10;
+        check(rails().find("OV equation 1, OV 1100000 uV stored constant")!=std::string::npos,
+              "GA102 rail +6 resolves its independent terminal absolute OV equation");
+        b[ov+2]=2;
+        check(rails().find("OV equation 1, OV unevaluated")!=std::string::npos,"Nonterminal OV stays unevaluated");
+        b[0x160b]=0xff;
+        check(rails().find("OV selector absent")!=std::string::npos,"Absent OV keeps independent roles");
+        b[0x160b]=4;
+        check(rails().find("OV selector outside equation table")!=std::string::npos,"Invalid OV keeps independent roles");
+        b=constants;
+        for (auto change : std::vector<std::pair<unsigned,uint32_t>>{
+                 {3,0x7fc00000}, {7,0x49864700}, {11,0x7f800000}, {15,0x3f800000}, {19,0x7fc00000}}) {
+            dword(b,rel+change.first,change.second);
+            check(rails().find("REL unevaluated, ALT 1100000")!=std::string::npos,
+                  "Nonfinite, conflicting or nonconstant REL keeps the independent ALT");
+            b=constants;
+        }
+        for (uint32_t value : {0x4f000000u,0xbf800000u}) {
+            for (unsigned off : {3u,7u,11u}) dword(b,rel+off,value);
+            check(rails().find("REL unevaluated")!=std::string::npos,"Out-of-range constant omitted");
+            b=constants;
+        }
+        for (auto change : std::vector<std::pair<unsigned,uint8_t>>{{0,2},{1,50},{2,3},{23,4}}) {
+            b[rel+change.first]=change.second;
+            check(rails().find("REL unevaluated")!=std::string::npos,"Unknown unit, type, variable or link omitted");
+            b=constants;
+        }
+        b[0x160a] = 4;
+        check(!find(inspect_vbios_override_inventory(b, device, 7), "Voltage rails").identified,
+              "Ampere requires both selectors to reference bounded equation rows");
+        b[0xb0c + 14] = 0;
+        ga = inspect_vbios_override_inventory(b, device, 7);
+        check(find(ga, "Clock offset ranges").observation.find("GPC ") == std::string::npos,
+              "An unpaired rail subentry cannot qualify a domain");
+        b = original;
+        b[0xa00] = 0x21;
+        const auto unsupported = inspect_vbios_override_inventory(b, device);
+        check(!find(unsupported, "Operating temperature").identified &&
+              find(unsupported, "Operating temperature").observation.find("21 0b 28 02") != std::string::npos,
+              "Unsupported table reports bounded raw header");
+        b[0xa00] = 0x10;
+        b[0xa03] = 0;
+        const auto empty = inspect_vbios_override_inventory(b, device);
+        check(!find(empty, "Operating temperature").identified &&
+              find(empty, "Operating temperature").observation.find("zero entries") != std::string::npos,
+              "Empty recognized table has a distinct diagnostic");
+        b = original;
         b[mapping + 5] = 1;
         b[0xa35] = 3;
         b[0xb00] = 0;

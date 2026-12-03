@@ -41,4 +41,42 @@ inline bool same_curve(const LiveData& before, const LiveData& after,
     return true;
 }
 
+inline bool idle_for_control_trial(const LiveData& d) {
+    return !d.tuning.maintenance_needed() && !d.frequency.ownership.needs_cleanup() && !d.i2c.clock_owned &&
+        (!(d.telemetry.present & DC_T_VF_LOCKED) || !d.telemetry.vf_locked_count) &&
+        (!(d.telemetry.present & DC_T_CLK_LOCK) || (!d.telemetry.clk_lock_min_mhz && !d.telemetry.clk_lock_max_mhz));
+}
+
+inline bool control_trial_state(const LiveData& before, const LiveData& sample, bool expect_undo) {
+    return sample.telemetry_valid && idle_for_control_trial(sample) && sample.undo_available == expect_undo &&
+        !sample.undo_metadata_only && same_curve(before, sample, {}, CurveMatch::requests);
+}
+
+// Board power can change unpinned driver-derived requests. Compare row identities,
+// explicit pins and each pinned request, excluding observed currents and wattages.
+inline bool same_power_pins(const LiveData& before, const LiveData& sample) {
+    using Pin = std::pair<std::string, std::optional<double>>;
+    const auto collect = [](const LiveData& data, std::map<uint32_t, Pin>& pins) {
+        for (const auto& row : data.power_policies) {
+            if (row.state.availability != Availability::available || row.binding.empty() ||
+                (row.pinned && (!std::isfinite(*row.pinned) || row.state.current != row.pinned)) ||
+                !pins.emplace(row.id, Pin{row.binding, row.pinned}).second) return false;
+        }
+        return true;
+    };
+    std::map<uint32_t, Pin> original, current;
+    return collect(before, original) && collect(sample, current) && original == current;
+}
+
+// A memory-only daily profile owns one session Undo entry while applied.
+inline bool memory_profile_matches(const LiveData& before, const LiveData& sample,
+                                   double expected_mhz, bool expect_undo) {
+    const auto index = static_cast<size_t>(ControlId::memory);
+    const auto& memory = sample.controls[index];
+    return memory.availability == Availability::available && memory.unit == before.controls[index].unit &&
+        memory.current && *memory.current == expected_mhz && sample.undo_available == expect_undo &&
+        !sample.tuning.maintenance_needed() && !sample.frequency.ownership.needs_cleanup() &&
+        !sample.i2c.clock_owned && same_curve(before, sample, {}, CurveMatch::requests);
+}
+
 } // namespace druta::ui::live_check

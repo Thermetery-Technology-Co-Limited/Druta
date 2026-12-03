@@ -21,6 +21,9 @@ int core_low = -1000, core_high = 2000, mem_low = -1000, mem_high = 2000, teleme
 int curve_div = 1, voltage_shift = 0, base_shift = 0, layout_shift = 0, curve_read_fail = 0;
 int clock_step_fail = 0; uint32_t test_clock_step = 1000; int32_t test_clock_measured = 1; bool nonlinear_curve = false;
 int core_value = 30, boost_value = 10, delta = 123, delta2 = 456, curve_failure = 0, curve_writes = 0, fan_mode = 0, fan_level = 40, last_core_preserve = -1; bool fan_auto = false, fan_refuse = false, fan_post_fail = false, curve_corrupt = false, curve_geometry_corrupt = false; int fan_read_fail = 0;
+bool delay_fan_readback = false;
+int stale_fan_level = -1;
+int delayed_fan_writes = 0;
 dc_gpu* handle = reinterpret_cast<dc_gpu*>(1);
 uint32_t DC_CALL version() { return DC_ABI_VERSION; }
 dc_status DC_CALL enumerate(dc_gpu_entry*, size_t, size_t* n) { *n = 0; return DC_OK; }
@@ -66,9 +69,9 @@ dc_status DC_CALL curve_layout(dc_gpu*, int32_t, dc_vf_layout* l) { l->n_entries
 dc_status DC_CALL curve_read(dc_gpu*, dc_vf_curve* c) { if (curve_read_fail > 0) { --curve_read_fail; return DC_E_UNAVAILABLE; } c->count = 2; c->points[0] = {3, 900.0 + voltage_shift, (nonlinear_curve ? 2010.0 : 1500.0) + base_shift + delta / (1000.0 * curve_div), delta}; c->points[1] = {4, 950, (nonlinear_curve ? 2010.0 : 1600.0) + delta2 / (1000.0 * curve_div) + (nonlinear_curve ? delta / (1000.0 * curve_div) : 0), delta2}; return DC_OK; }
 dc_status DC_CALL envelopes(dc_request_envelopes* e) { e->max_abs_delta_khz = 1000000; e->rail_offset_max_mv = 100; e->rail_offset_xoc_max_mv = 500; e->power_limit_xoc_max_mw = 1999000; return DC_OK; }
 dc_status DC_CALL curve_reset(dc_gpu*, dc_outcome* o) { ++curve_writes; delta = delta2 = 0; o->ok = 1; return DC_OK; }
-dc_status DC_CALL fan_get(dc_gpu*, dc_fan_state* s) { if (fan_mode == 2 || fan_read_fail > 0) { if (fan_read_fail > 0) --fan_read_fail; return DC_E_UNAVAILABLE; } std::memcpy(s->source, "nvml", 5); s->count = 2; for (int i = 0; i < 2; ++i) { s->fans[i].id = i; s->fans[i].level = fan_level + (fan_mode == 1 ? i : 0); s->fans[i].policy = fan_auto ? 0u : 1u; s->fans[i].default_policy = 0; s->fans[i].manual = !fan_auto; s->fans[i].min = 0; s->fans[i].max = 100; } return DC_OK; }
+dc_status DC_CALL fan_get(dc_gpu*, dc_fan_state* s) { if (fan_mode == 2 || fan_read_fail > 0) { if (fan_read_fail > 0) --fan_read_fail; return DC_E_UNAVAILABLE; } std::memcpy(s->source, "nvml", 5); s->count = 2; for (int i = 0; i < 2; ++i) { s->fans[i].id = i; s->fans[i].level = (stale_fan_level >= 0 ? stale_fan_level : fan_level) + (fan_mode == 1 ? i : 0); s->fans[i].policy = fan_auto ? 0u : 1u; s->fans[i].default_policy = 0; s->fans[i].manual = !fan_auto; s->fans[i].min = 0; s->fans[i].max = 100; } stale_fan_level = -1; return DC_OK; }
 dc_status DC_CALL fan_caps(dc_gpu*, dc_fan_capabilities* c) { c->manual = 1; c->automatic = 1; c->max = 100; return DC_OK; }
-dc_status DC_CALL fan_set(dc_gpu*, int32_t x, dc_outcome* o) { if (!fan_refuse) { fan_level = x; fan_mode = 0; fan_auto = false; } if (fan_post_fail) fan_read_fail = 2; o->ok = 1; return DC_OK; }
+dc_status DC_CALL fan_set(dc_gpu*, int32_t x, dc_outcome* o) { if (delay_fan_readback) { stale_fan_level = fan_level; ++delayed_fan_writes; } if (!fan_refuse) { fan_level = x; fan_mode = 0; fan_auto = false; } if (fan_post_fail) fan_read_fail = 2; o->ok = 1; return DC_OK; }
 dc_status DC_CALL fan_reset(dc_gpu*, dc_outcome* o) { fan_level = 20; fan_auto = true; if (fan_mode == 2) fan_mode = 0; o->ok = 1; return DC_OK; }
 dc_status DC_CALL fan_restore(dc_gpu*, const dc_fan_snapshot* s, dc_outcome* o) { CHECK(s->count == 2); fan_level = s->fans[0].level; fan_mode = s->fans[1].level != s->fans[0].level ? 1 : 0; fan_auto = !s->fans[0].manual; o->ok = 1; return DC_OK; }
 dc_status DC_CALL boost_get(dc_gpu*, int32_t* v) { *v = boost_value; return DC_OK; }
@@ -486,6 +489,12 @@ TEST_NOINLINE void linked_rail_history_tests(const CoreApi& rail_api, const Comm
 TEST_NOINLINE void rail_readout_tests(const CoreApi& rail_api) {
     std::string error;
     CoreApi with_state = rail_api; with_state.rails.state = rail_state;
+    static int unmatched_rail = 0;
+    with_state.rails.writer_evidence = [](dc_gpu*, dc_rails_writer_evidence* out) -> dc_status {
+        if (unmatched_rail == -2) return DC_E_UNAVAILABLE;
+        if (unmatched_rail >= 0) out->state[unmatched_rail] = DC_RAILS_WRITER_NO_MATCH;
+        return DC_OK;
+    };
     with_state.voltage_evidence.caches = [](dc_gpu*, dc_rails_caches* cache) -> dc_status {
         cache->diagnostics[DC_RAILS_CONTROL][0] = {1, DC_RAILS_CONTROL_VERSION, 0, 1, 1};
         return DC_OK;
@@ -495,6 +504,30 @@ TEST_NOINLINE void rail_readout_tests(const CoreApi& rail_api) {
     // Focused (the default) never shows them: no rail-state read on any poll.
     const int focused_calls = rail_state_calls; auto view = client->read(true); view = client->read(false);
     CHECK(rail_state_calls == focused_calls && !view.rail_readouts);
+    Command mode{};
+    mode.operation = Command::Operation::set_rail_mode;
+    mode.enabled = true;
+    CHECK(client->execute(mode).ok);
+    view = client->read(true);
+    for (const auto& row : view.rail_controls) {
+        CHECK(row.request_available == (row.id.rail == 1));
+        CHECK(row.state.writable == (row.id.rail == 1));
+        if (!row.id.rail) CHECK(!row.state.stock_writable && row.state.current.has_value());
+    }
+    CHECK(view.rail_writable);
+    Command unmatched{};
+    unmatched.operation = Command::Operation::apply;
+    unmatched.rail = RailId{0, 0};
+    const auto writes_before_refusal = rail_set_calls;
+    unmatched_rail = -2;  // A transient evidence read preserves the witnessed refusal.
+    const auto refused = client->execute(unmatched);
+    CHECK(!refused.ok && !refused.may_have_changed && refused.message.find("Reopen") != std::string::npos);
+    CHECK(rail_set_calls == writes_before_refusal);
+    client->close();
+    unmatched_rail = -1;  // A newly opened handle starts with an untested writer.
+    CHECK(client->open("0000:02:00.0", error));
+    view = client->read(true);
+    CHECK(view.rail_controls.front().request_available && !view.rail_controls.front().state.writable);
     CHECK(view.rail_getter_cache && view.rail_getter_cache->diagnostics[DC_RAILS_CONTROL][0].version == DC_RAILS_CONTROL_VERSION);
     client->set_live_readouts(true);
     view = client->read(true);
@@ -940,9 +973,18 @@ TEST_NOINLINE void derived_current_undo_tests(const CoreApi& pa) {
     {   // Regression guard: a pinned row keeps its selection. When its request is derived above the
         // maximum (a pin the core could not re-apply), Undo refuses that request and is retained.
         auto client = fresh(700, true); const int writes = policy_writes;
-        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400 && pinned_value == 400);
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400 && pin_present && pinned_value == 400);
+        const int board_writes = power_writes, pins_before = pin_writes;
         const auto refused = client->execute(undo);
-        CHECK(!refused.ok && peer == 400 && policy_writes == writes + 1 && client->read(false).undo_available);
+        CHECK(!refused.ok && !refused.may_have_changed && client->read(false).undo_available);
+        CHECK(board == 200000 && peer == 400 && power_writes == board_writes && policy_writes == writes + 1);
+        CHECK(pin_present && pinned_value == 400 && pin_writes == pins_before);
+        // The driver derives the saved current again. Retry only needs to restore pin ownership.
+        peer = 700;
+        const auto retried = client->execute(undo);
+        CHECK(retried.ok && !client->read(false).undo_available);
+        CHECK(board == 200000 && peer == 700 && power_writes == board_writes && policy_writes == writes + 1);
+        CHECK(pin_present && pinned_value == 100);
     }
     {   // Regression guard: a board SET re-applies pins, so a pinned current keeps its request. Undo
         // re-sends the earlier board request, which derives the current again, then restores the pin.
@@ -1168,7 +1210,13 @@ dc_status DC_CALL transient_policies(dc_gpu* gpu, dc_cl_confirm_fn confirm, void
         external_board_on_transient = 0;
     }
     error->kind = DC_ERR_TRANSIENT;
-    std::strcpy(error->message, "policy request failed (NTSTATUS 0, RM 0x23)");
+    if (transient_policy_failures) {
+        error->has_ntstatus = 1;
+        error->rm_status = 0x23;
+        std::strcpy(error->message, "policy request failed (NTSTATUS 0, RM 0x23)");
+    } else {
+        std::strcpy(error->message, "no recognized power GET captured");
+    }
     return DC_E_UNAVAILABLE;
 }
 TEST_NOINLINE void transient_board_power_tests(const CoreApi& pa) {
@@ -1194,6 +1242,7 @@ TEST_NOINLINE void transient_board_power_tests(const CoreApi& pa) {
     transient_policy_failures = 2;
     const auto refused = client->execute(apply);
     CHECK(!refused.ok && !refused.may_have_changed && refused.message.find("RM 0x23") != std::string::npos);
+    CHECK(refused.message.find("no recognized power GET captured") != std::string::npos);
     CHECK(transient_policy_attempts == reads_before + 2 && power_writes == initial_full);
     CHECK(nominal_sets == initial_nominal && pin_writes == initial_pins && board == 260000);
     const auto transient = client->read(false).controls[board_index];
@@ -2199,6 +2248,10 @@ int main() {
     rail_readout_tests(rail_api);
     fan_mode = 0; fan_auto = false; fan_level = 40; fan_refuse = true; fan.value = 60; fan.operation = Command::Operation::apply;
     CHECK(!b->execute(fan).ok && b->read(false).undo_available); fan_refuse = false;
+    delay_fan_readback = true;
+    CHECK(b->execute(fan).ok && delayed_fan_writes == 1 && fan_level == 60);
+    delay_fan_readback = false;
+    CHECK(b->execute(undo).ok && fan_level == 40);
     fan_post_fail = true; CHECK(!b->execute(fan).ok && b->read(false).undo_available); fan_post_fail = false;
     curve_div = 2; delta = 123; delta2 = 456; auto fresh = pb->read(true); CHECK(fresh.curve_writable && fresh.curve.size() == 2 && fresh.curve_step_khz == 1000 && fresh.curve_freq_div == 2);
     Command curve{}; curve.operation = Command::Operation::apply_curve; curve.expected_curve = fresh.curve; curve.expected_curve_freq_div = fresh.curve_freq_div; curve.curve_deltas = {{3, 200}};

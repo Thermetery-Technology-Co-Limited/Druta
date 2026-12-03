@@ -97,7 +97,9 @@ struct PolicyClass {
 using Classes = std::initializer_list<PolicyClass>;
 constexpr Classes v30_policy_only = {{1,0}};
 // GM204's short V30 rows expose class-1 bounds, but no qualified weight/write path.
-constexpr Classes v30_gm204_inspection = {{1,0,false}};
+constexpr Classes v30_board_inspection = {{1,0,false}};
+// GP102 V30 common policy fields and runtime types match the TITAN Xp INFO rows.
+constexpr Classes v30_gp102_inspection = {{1,0,false},{4,3,false},{5,4,false},{8,9,false},{10,11,false}};
 constexpr Classes v30_short = {{1,0},{4,3},{5,4},{8,9},{10,11}};
 constexpr Classes v30_ampere = {{1,0},{4,3},{5,4},{16,15},{17,16}};
 constexpr Classes v30_pascal = {{1,0},{4,3},{10,11}};
@@ -128,6 +130,8 @@ struct RelationFormat {
 constexpr RelationFormat short_relations{8,14,turing,true,true};
 constexpr RelationFormat ampere_relations{8,14,ampere,false,true};
 constexpr RelationFormat pascal_relations{8,10,pascal,false};
+// Same 10-byte inspection format. No driver packet or architecture qualifies for writes.
+constexpr RelationFormat gp102_inspection{8,10,{},false};
 constexpr RelationFormat v40_relations{4,18,{},true,false,true};
 
 struct PolicyFields {
@@ -150,7 +154,8 @@ struct PowerTableFormat {
  bool uses_objects() const { return version == 0x40; }
 };
 constexpr PowerTableFormat power_tables[] = {
- {0x30,0x1f,0x2e,v30_fields,v30_gm204_inspection,nullptr,true},
+ {0x30,0x1f,0x2e,v30_fields,v30_board_inspection,nullptr,true},
+ {0x30,0x26,0x36,v30_fields,v30_gp102_inspection,&gp102_inspection},
  {0x30,0x32,0x53,extended_v30_fields,v30_policy_only,nullptr},
  {0x30,0x34,0x5b,extended_v30_fields,v30_policy_only,nullptr},
  {0x30,0x2c,0x4b,extended_v30_fields,v30_policy_only,nullptr},
@@ -177,6 +182,7 @@ class Rom : private VbiosRomReader {
    if (entry.bios != kind) continue;
    const uint32_t unit = (byte(row + fields.unit_byte) >> fields.unit_bit) & 1;
    const auto limits = row + fields.limits;
+   policy.maximum_offset = limits + 8;
    const auto minimum = u32(limits), rated = u32(limits + 4), maximum = u32(limits + 8);
    policy.metadata = PowerRelationshipTarget{index,entry.runtime,byte(row + fields.channel),
                                              unit,minimum,rated,maximum};
@@ -231,7 +237,9 @@ public:
     break;
    }
   }
-  require(format && count, "Unrecognized power table geometry");
+  if (!format)
+   throw std::runtime_error("Unsupported power table header or image layout (hex): " + header_bytes(at,4));
+  require(count, "Recognized power table header with zero policies");
   const uint32_t size = header + stride * count;
   own(at,size,0x13);
   if (format->legacy_image_only)
@@ -241,6 +249,19 @@ public:
   out.stride=stride; out.count=count; out.table_size=size;
   for (uint32_t i=0; i<count; ++i)
    out.policies.push_back(read_policy(at + header + stride*i,i));
+
+  if (format->relations == &gp102_inspection) {
+   // The packed NVIDIA V30 header contains byte indices independent of the policy stride.
+   // These references identify a role assigned by this image, without qualifying the policy.
+   const auto add_role = [&](uint32_t offset, const char* role) {
+    const auto index = byte(at + offset);
+    if (index != 0xff && index < count && out.policies[index].bios_type)
+     out.policies[index].header_roles.emplace_back(role);
+   };
+   add_role(0x0a,"Total graphics power");
+   add_role(0x1f,"Power target");
+   add_role(0x20,"Power target floor");
+  }
 
   if (format->relations) {
    try { read_relationships(out,*format->relations); }
@@ -255,6 +276,23 @@ public:
 bool power_relationship_layout_supported(const PowerRelationshipLayout& layout) {
  return relationship_geometry(layout) != nullptr;
 }
+std::optional<FirmwareFeedbackGeometry> firmware_feedback_geometry(const PowerRelationshipLayout& info,uint32_t status_bytes) {
+ if(layout_equal(info,{0x20802618,3460,56,68}) && !status_bytes)
+  return FirmwareFeedbackGeometry{828,4,12,0,0,0,0,24,0};
+ const bool legacy=info.info_command==0x20802618 && info.info_size==5520;
+ const bool compact=info.info_command==0x2080a618 && (info.info_size==5392 || info.info_size==7724 ||
+                    info.info_size==8236 || info.info_size==8620 || info.info_size==8632);
+ if(!legacy && !compact)return std::nullopt;
+ for(const auto& candidate:druta::backend::catalog::kPowerLayouts){
+  const auto& packet=candidate.layout;
+  const auto command=packet.has_commands?packet.commands[0]:druta::backend::kPowerGetCommands[0];
+  if(command==info.info_command && packet.sizes[0]==info.info_size && packet.info_base==info.policy_base &&
+     packet.info_stride==info.policy_stride && (!status_bytes || packet.sizes[1]==status_bytes))
+   return FirmwareFeedbackGeometry{packet.sizes[2],packet.control_base,packet.control_stride,packet.sizes[1],
+                                   packet.status_base,packet.status_stride,packet.status_mask_word.value_or(1)};
+ }
+ return std::nullopt;
+}
 bool power_policy_info_layout_supported(const PowerRelationshipLayout& layout) {
  for (const auto& candidate : druta::backend::catalog::kPowerLayouts) {
   const auto& packet=candidate.layout;
@@ -267,7 +305,7 @@ bool power_policy_info_layout_supported(const PowerRelationshipLayout& layout) {
 }
 PowerRelationshipReport decode_power_relationships(const PowerRelationshipLayout& layout,const Bytes& info){
  PowerRelationshipReport out;
- if(!power_policy_info_layout_supported(layout)){out.reason="Policy INFO geometry/command unrecognized";return out;}
+ if(!power_policy_info_layout_supported(layout) && !layout_equal(layout,{0x20802618,3460,56,68})){out.reason="Policy INFO geometry/command unrecognized";return out;}
  if(info.size()!=layout.info_size){out.reason="Policy INFO packet invalid/incomplete";return out;}
  const bool legacy_info=layout.info_command==0x20802618;
  out.policy_mask=word32(info,4);
@@ -388,4 +426,77 @@ PowerWeightPlan plan_power_relationship_weights(const Bytes& image,const PowerRe
 PowerWeightVerification verify_power_relationship_weights(const PowerWeightPlan& plan,const PowerRelationshipIdentity& identity,const PowerRelationshipLayout& layout,const Bytes& info,const Bytes* image,bool original){PowerWeightVerification result;try{
  require(plan.ok&&plan.state,"Qualified relationship plan required");identity_valid(identity);const auto& state=*plan.state;require(identity_equal(identity,state.identity),"Relationship adapter identity changed");require(layout_equal(layout,state.layout),"Relationship INFO layout changed");const auto report=decode_power_relationships(layout,info);require(report.available,"Current relationship INFO geometry invalid");require(info==*(original?state.info:state.after_info),"Selected weights or unselected INFO bytes differ");bool relocated=false;if(image){const Bytes& expected=*(original?state.image:state.after_image);if(image->size()!=expected.size())throw std::runtime_error("Complete relationship image length differs");if(*image!=expected){relocated=!original&&frts_relocation_only(expected,*image,identity.architecture);if(!relocated){size_t first=expected.size(),count=0;for(size_t i=0;i<expected.size();++i)if((*image)[i]!=expected[i]){if(first==expected.size())first=i;++count;}char detail[128];std::snprintf(detail,sizeof(detail),"Complete relationship image differs at %zu byte(s); first offset 0x%zX",count,first);throw std::runtime_error(detail);}}}for(const auto& selected:state.selected)checked(report,selected,original?selected.before_raw:selected.after_raw);result.ok=true;result.image_verified=image!=nullptr;result.message=relocated?"Selected weights and preserved INFO verified; only the validated FWSEC FRTS relocation differs":image?"Exact selected weights, preserved INFO and complete image verified":"Exact selected weights and preserved INFO verified; image activation not checked";
  }catch(const std::exception& error){result.message=error.what();}return result;}
+
+PowerWeightPlan plan_firmware_feedback(const Bytes& bytes,const PowerRelationshipIdentity& identity,
+ const PowerRelationshipLayout& layout,const Bytes& info,const Bytes& control,const FirmwareFeedbackEdit& edit) {
+ PowerWeightPlan plan;
+ try {
+  require(identity.architecture && identity.device_id && !identity.slot.empty(),
+          "Firmware feedback requires a paired adapter identity");
+  const auto geometry=firmware_feedback_geometry(layout);
+  require(geometry && info.size()==layout.info_size && control.size()==geometry->control_bytes,
+          "Firmware feedback INFO and CONTROL geometry is unverified");
+  const auto table=inspect_power_weight_image(bytes,identity.device_id);
+  require(table.ok,table.message.c_str());
+  require(table.table_version==0x30 && ((table.header_size==38 && table.stride==54) ||
+          (table.header_size==44 && table.stride==71)) && table.count<=32,
+          "Firmware integral record format is unverified");
+  const auto mask=word32(info,4);
+  require(word32(info,0)==0x130 && mask && word32(control,geometry->control_mask_offset)==mask &&
+          (geometry->control_mask_offset==0 ? (mask<=0xffff && info[28]==edit.policy && info[29]==255) :
+           (word32(control,0)==0 && word32(control,4)==0 && word32(control,8)==0 && word32(control,12)==255)),
+          "Firmware feedback CONTROL mask or INFO header changed");
+  require(edit.policy<table.count && bytes[table.table_offset+0x0a]==edit.policy,
+          "Select the firmware total graphics power policy");
+  const auto live=decode_power_relationships(layout,info);
+  require(live.policies_available,"Policy metadata could not be read");
+  uint32_t selected_rom=0,selected_info=0;
+  for(uint32_t i=0;i<32;++i){
+   const size_t at=layout.policy_base+i*layout.policy_stride;
+   const bool occupied=(mask&(uint32_t{1}<<i))!=0;
+   const uint32_t row=table.table_offset+table.header_size+i*table.stride;
+   const bool enabled=i<table.count && (bytes[row+34]&2)!=0;
+   if(occupied){
+    require(word32(info,at)==0x30 && word32(control,geometry->control_base+i*geometry->control_stride)==info[at+4],
+            "Occupied policy type differs between INFO and CONTROL");
+   }
+   const size_t integral=at+geometry->integral_offset;
+   const bool has_defaults=occupied && (info[integral] || info[integral+1] || word16(info,integral+2) || word16(info,integral+4));
+   require(enabled==has_defaults,"Firmware and INFO disagree on integral policy presence");
+   if(!enabled)continue;
+   const auto& rom_policy=table.policies[i];
+   require(rom_policy.metadata && live.policies[i] && metadata_equal(*rom_policy.metadata,*live.policies[i]) &&
+           std::equal(bytes.begin()+row+35,bytes.begin()+row+41,info.begin()+integral),
+           "Firmware and driver integral policy identity or defaults differ");
+   require(info[integral] && info[integral+1] && word16(info,integral+2)<=word16(info,integral+4),
+           "Malformed integral defaults");
+   if(i==edit.policy){
+    require(rom_policy.bios_type==1 && live.policies[i]->type==0 && live.policies[i]->channel==0 &&
+            live.policies[i]->unit==0,"Selected policy is not a qualified board power definition");
+    require(word32(control,geometry->control_base+4+i*geometry->control_stride)==live.policies[i]->default_value,
+            "Restore the ordinary board power request to its firmware default before driver refresh");
+    const auto lower=word16(info,integral+2),upper=word16(info,integral+4);
+    require(edit.expected_raw==(edit.lower?lower:upper) && edit.requested_raw!=edit.expected_raw &&
+            (edit.lower || edit.requested_raw>0) && edit.requested_raw>=lower && edit.requested_raw<=upper,
+            "Select a changed firmware feedback bound inside the loaded interval");
+    selected_rom=row+(edit.lower?37:39);
+    selected_info=static_cast<uint32_t>(integral+(edit.lower?2:4));
+   }
+  }
+  require(selected_rom,"Board policy integral defaults absent");
+  auto expected_rom=bytes,expected_info=info;
+  for(uint32_t n=0;n<2;++n){
+   const auto value=static_cast<uint8_t>(edit.requested_raw>>(8*n));
+   if(value!=bytes[selected_rom+n]){
+    plan.patches.push_back({selected_rom+n,{bytes[selected_rom+n]},{value}});
+    expected_rom[selected_rom+n]=value;
+    expected_info[selected_info+n]=value;
+   }
+  }
+  plan.expected_image=std::make_shared<const Bytes>(std::move(expected_rom));
+  plan.expected_info=std::make_shared<const Bytes>(std::move(expected_info));
+  plan.ok=true;
+ } catch(const std::exception& error){plan.message=error.what();}
+ return plan;
+}
 }

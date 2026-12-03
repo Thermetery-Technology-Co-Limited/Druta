@@ -8,6 +8,22 @@ restored. It does not mean the hardware responded physically. Druta decides
 support at runtime from capability checks; this matrix is evidence, not an
 allowlist.
 
+## 1.10.2d driver evidence
+
+[RTX 3090 Ti Kingpin and TITAN Xp driver regression for 1.10.2d](experiments/adapter-regression-1.10.2d.md) records the
+per-package checks, refusals and restoration results for these two boards.
+
+### Maximum board-power override PR gate
+
+The [per-package PR gate](experiments/maximum-board-power-pr-gate.md) tracks ordinary board requests, above-ceiling XOC requests and changed board-power maxima independently.
+Publication requires a changed maximum, independent readback and verified restoration on the requested adapters. A blank in the maximum-override row is unverified.
+Each applicable card/package pair also requires verified feedback Apply/Undo through
+its qualified active or firmware-default route, repeated PCIe and thermal reads,
+and no unresolved review items on the final candidate.
+For TITAN Xp on 381.65, the user accepted a clean same-build report of an unavailable configured PCIe target as N. The run must bind that decision to its frozen manifest and archived vendor diagnostic. Thermal readback and the other publication gates still apply. All other pairs require a measured configured PCIe target. Firmware-default writes
+do not establish independent active-ratio readback. Persistent firmware overrides
+must show the reboot-persistence warning and provide explicit restoration.
+
 ## Legend
 
 | Mark | Meaning |
@@ -67,6 +83,7 @@ driver accepts, which is not proof the interface is absent.
 | **Power and current** | | | | | | | | | | | |
 | Board power limit | N | N | N | W | W⁸ | W | W | | W | W | W |
 | Live client power above reported max (XOC) | | | | | W⁸ | | W | W¹⁰ | W¹⁰ | S | W |
+| Maximum board-power override (change and restore the reported maximum) | | | | | | | | | | | |
 | Current limits and named power policies | N | | N | W | W⁸ | W | W | W | W | W | W |
 | Power-policy feedback bounds | | | | | N | | | | W¹¹ | | W⁶ |
 | Power relationships: weight, linked base current | | | | | N | | | | R¹⁵ | | W |

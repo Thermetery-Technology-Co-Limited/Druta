@@ -39,10 +39,19 @@ static dc_status DC_CALL get_hold(dc_gpu*, dc_rails_hold_record* out) { out->pre
 static dc_status DC_CALL get_initial(dc_gpu*, int32_t rail, int32_t* has, int32_t out[4]) {
     *has = available[rail]; for (int k = 0; k < 4; ++k) out[k] = initial_values[rail][k]; return DC_OK;
 }
+static bool refuse_without_dispatch = false;
+static uint32_t DC_CALL trace_size() { return sizeof(dc_rails_setter_trace); }
 static uint32_t last_count = 0, last_order[4]{}; static bool mismatch_second = false;
 static dc_status DC_CALL set_raw(dc_gpu*, int32_t rail, const dc_rails_raw_request* req, int32_t mode, int32_t xoc,
                                  dc_outcome* out, dc_rails_setter_writes* writes) {
     CHECK(lock_depth == 1 && mode == 1 && req->count >= 1 && req->count <= 2);
+    if (refuse_without_dispatch) {
+        writes->calls = 1;
+        if (writes->size == sizeof(dc_rails_setter_trace))
+            reinterpret_cast<dc_rails_setter_trace*>(writes)->confirmed_no_set = 1;
+        std::strcpy(out->message, "No recognized writer");
+        return DC_OK;
+    }
     ++write_calls; observed_xoc = !!xoc; writes->calls = 1; last_count = req->count;
     for (uint32_t i = 0; i < req->count; ++i) {
         const auto field = req->order[i]; last_order[i] = field;
@@ -107,6 +116,15 @@ int main() {
     CHECK(!rails.apply(1, 2, 999, false, true).ok && write_calls == 0);
     hold_rail = 1; CHECK(!rails.apply(1, 2, 999, true, false).ok && !rails.stock(1, 2).ok && write_calls == 0 && reset_calls == 0);
     hold_rail = -1;
+    refuse_without_dispatch = true;
+    auto ambiguous = rails.apply(1, 2, -12345, true, true);
+    CHECK(!ambiguous.ok && ambiguous.may_have_changed && ambiguous.undo);
+    api.trace_size = trace_size;
+    RailControls traced(api, reinterpret_cast<dc_gpu*>(1), device);
+    traced.read();
+    auto refused = traced.apply(1, 2, -12345, true, true);
+    CHECK(!refused.ok && !refused.may_have_changed && !refused.undo && refused.message == "No recognized writer");
+    refuse_without_dispatch = false;
     auto applied = rails.apply(1, 2, -12345, true, true);
     CHECK(applied.ok && applied.may_have_changed && applied.undo && observed_xoc && values[1][2] == -12345);
     CHECK(values[1][0] == -500 && values[1][1] == 600 && values[1][3] == 800 && values[0][2] == 300);

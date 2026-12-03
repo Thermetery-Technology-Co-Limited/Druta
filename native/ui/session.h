@@ -52,6 +52,7 @@ struct SessionSnapshot {
     std::string selected_slot, status;
     LiveData data;
     bool busy = false, opening = false, paused = false;
+    bool identity_mismatch = false;
     bool verifying_clock_offsets = false;
     bool close_refused = false;
     bool i2c_ownership_uncertain = false;

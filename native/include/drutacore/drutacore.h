@@ -248,6 +248,9 @@ DC_API dc_status DC_CALL dc_request_envelopes_get(dc_request_envelopes* out);
 DC_API dc_status DC_CALL dc_gpu_msvdd_domains_get(dc_gpu* gpu, uint32_t which, uint32_t* out,
                                                  size_t capacity, size_t* count);
 
+/* Driver-reported NVML constraints in mW. Absent readings clear all outputs. */
+DC_API dc_status DC_CALL dc_pl_nvml_constraints_read(dc_gpu* gpu, int32_t* has, uint32_t* low, uint32_t* high);
+
 /* One fresh nvmlDeviceGetEnforcedPowerLimit read. DC_OK with *has 0 and *mw 0 when NVML/the export
  * is absent or the call fails; a successful zero is a value. No telemetry sweep or configured/live
  * request fallback. Takes the handle lock. */
@@ -1001,6 +1004,20 @@ DC_API uint32_t DC_CALL dc_cl_max_words(void);
 DC_API dc_status DC_CALL dc_cl_capacity(const dc_power_layout* layout, uint32_t* capacity);
 /* _current_limit_abi: the chosen layout and its index among dc_rm_power_layouts. */
 DC_API dc_status DC_CALL dc_cl_abi(dc_gpu* gpu, dc_power_layout* layout, uint32_t* index, dc_error* error);
+/* Read a typed board definition from the legacy public getter's own response. */
+typedef struct dc_legacy_board_info {
+    uint32_t size, policy, minimum_mw, rated_mw, maximum_mw;
+    uint8_t past_samples, next_samples;
+    uint16_t lower_ratio, upper_ratio;
+} dc_legacy_board_info;
+
+// V1 read-only receipt from the selected adapter's legacy policy getters.
+typedef struct dc_legacy_feedback {
+    uint32_t size, version, board_policy;
+    uint32_t info[865], control[207];
+} dc_legacy_feedback;
+DC_API dc_status DC_CALL dc_cl_legacy_feedback_read(dc_gpu* gpu, dc_legacy_feedback* result, dc_error* error);
+DC_API dc_status DC_CALL dc_cl_legacy_board_info(dc_gpu* gpu, dc_legacy_board_info* result, dc_error* error);
 /* _current_limit_probe_info(layout): the info GET's words for one candidate layout. */
 DC_API dc_status DC_CALL dc_cl_probe_info(dc_gpu* gpu, const dc_power_layout* layout, uint32_t* out, uint32_t capacity,
                                           uint32_t* count, dc_error* error);

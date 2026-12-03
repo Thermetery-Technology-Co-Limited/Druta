@@ -301,6 +301,7 @@ struct App {
         uint64_t generation, actions;
         druta::ui::Command::Operation operation;
         bool front, classic, arm_safe_mode;
+        std::shared_ptr<const druta::ui::FirmwareFeedbackEdit> feedback;
     };
     std::optional<OverridePreparation> weight_prepare_pending;
     std::optional<druta::ui::AppTarget> canceled_clock_refresh;
@@ -1116,12 +1117,19 @@ struct App {
         }
     }
     void handoff_power_weights(const druta::ui::PowerWeightReceipt& receipt,druta::ui::PowerWeightOperation operation,
-                               bool clock_front, bool classic, bool arm_safe_mode = false) {
+                               bool clock_front, bool classic, bool arm_safe_mode = false, const druta::ui::PowerWeightsIntent* saved_action=nullptr) {
         using namespace druta::ui;
         const auto current=session?session->snapshot():nullptr;
         std::string why;
-        if(!current||current->busy||current->opening||view.select_slot||receipt.identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&receipt.uuid!=current->data.identity.uuid))
+        if(!current||current->busy||current->opening||current->identity_mismatch||view.select_slot||receipt.identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&receipt.uuid!=current->data.identity.uuid))
             why="Selected adapter changed or is busy; inspect the saved override again";
+        else if(saved_action&&!saved_action->matches_receipt(receipt,current->generation))
+            why="The displayed override changed. Inspect the saved override again.";
+        else if(receipt.is_maxwell_power()&&!current->data.connected&&
+                (operation!=PowerWeightOperation::remove||!saved_action))
+            why="Connect the selected GPU before applying or verifying its ceiling override";
+        else if(receipt.is_maxwell_power()&&current->data.connected&&receipt.uuid!=current->data.identity.uuid)
+            why="The live GPU identity differs from the saved ceiling override";
         else if(receipt.is_pascal_clocks() && operation!=PowerWeightOperation::verify)
             restart_device_target(*current,why,view.app_actions.administrator);
         const bool clock_apply=receipt.is_pascal_clocks() && operation==PowerWeightOperation::apply;
@@ -1162,13 +1170,16 @@ struct App {
         }
         auto selected_receipt=current->data.power_weights?current->data.power_weights->receipt:std::shared_ptr<const PowerWeightReceipt>{};
         if(!selected_receipt&&view.power_weights_saved)selected_receipt=view.power_weights_saved->receipt;
-        if(selected_receipt&&(selected_receipt->identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&selected_receipt->uuid!=current->data.identity.uuid)))selected_receipt.reset();
+        if(selected_receipt&&(current->identity_mismatch||selected_receipt->identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&selected_receipt->uuid!=current->data.identity.uuid)))selected_receipt.reset();
         if(!weight_initial_receipt.empty()&&!current->opening&&!current->busy){
             sync_power_weights_view(view.power_weights_view,current->data.power_weights.get(),current->generation);
             const auto id=std::move(weight_initial_receipt);weight_initial_receipt.clear();
-            bool clock_result=false,timing_result=false;
+            bool clock_result=false,timing_result=false,feedback_result=false,ceiling_result=false;
+            view.returned_feedback.reset();
             try{auto receipt=read_weight_receipt({},id);if(receipt.identity.slot!=weight_expected_slot||receipt.uuid!=weight_expected_uuid)throw std::runtime_error("Saved override belongs to another startup target");
                 clock_result=receipt.is_pascal_clocks();
+                feedback_result=receipt.feedback_edit.has_value();
+                ceiling_result=receipt.is_maxwell_power();
                 timing_result=clock_result && weight_reopen_page!=Page::daily && receipt_timing_sample(receipt,PascalTimingPhase::applied).has_value();
                 auto data=std::make_shared<PowerWeightsData>();
                 if(clock_result){
@@ -1178,6 +1189,16 @@ struct App {
                         view.power_weights_view.status=receipt.message.empty()?"Clock changes were canceled before activation":receipt.message;
                     if(active) data->receipt=std::make_shared<const PowerWeightReceipt>(std::move(*active));
                     else if(receipt.phase=="removed") data->receipt=std::make_shared<const PowerWeightReceipt>(std::move(receipt));
+                }else if(feedback_result&&receipt.phase!="removed"){
+                    const auto active=discover_weight_receipt({},weight_expected_slot,weight_expected_uuid);
+                    if(!active||active->id!=id||!active->feedback_edit||active->uuid!=weight_expected_uuid||
+                       active->identity.slot!=weight_expected_slot||active->windows.slot!=weight_expected_slot||
+                       active->windows.instance_id.empty()||active->windows.driver_key.empty()||
+                       active->windows.instance_id!=receipt.windows.instance_id||active->windows.driver_key!=receipt.windows.driver_key)
+                        throw std::runtime_error("Returned feedback receipt is no longer active for this Windows device");
+                    data->receipt=std::make_shared<const PowerWeightReceipt>(*active);
+                    data->receipt_from_active_pointer=true;
+                    view.returned_feedback=data->receipt;
                 } else {
                     data->receipt=std::make_shared<const PowerWeightReceipt>(std::move(receipt));
                 }
@@ -1185,7 +1206,15 @@ struct App {
                 view.power_weights_saved=std::move(data);
             }catch(const std::exception& e){view.power_weights_view.status=e.what();}
             view.page=timing_result?Page::timings:clock_result?weight_reopen_page:Page::advanced;
-            view.open_power_weights_requested=!clock_result;view.open_pascal_clocks_requested=clock_result&&!timing_result;
+            view.open_board_maximum_requested=ceiling_result;
+            view.open_power_weights_requested=!clock_result&&!feedback_result&&!ceiling_result;view.open_pascal_clocks_requested=clock_result&&!timing_result;
+            if(feedback_result){
+                view.open_power_integral_requested=true;
+                if(current->data.connected&&current->selected_slot==weight_expected_slot&&current->data.identity.uuid==weight_expected_uuid){
+                    Command read;read.operation=Command::Operation::power_integral_read;
+                    session->submit(read,current->generation,true);
+                }
+            }
             if(clock_result && current->data.connected && !current->busy &&
                current->selected_slot==weight_expected_slot && current->data.identity.uuid==weight_expected_uuid){
                 Command read;
@@ -1196,14 +1225,21 @@ struct App {
         }
         if(weight_prepare_pending){
             const auto pending=*weight_prepare_pending;
-            if(current->generation!=pending.generation){weight_prepare_pending.reset();view.power_weights_view.status="Adapter changed; saved override was not activated";}
+            if(current->generation!=pending.generation){weight_prepare_pending.reset();(pending.feedback?view.power_integral_view.status:view.power_weights_view.status)="Adapter changed; saved override was not activated";}
             else if(!current->busy&&current->completed_actions>pending.actions){
                 weight_prepare_pending.reset();
                 try{if(current->last_action_operation!=pending.operation||!current->last_action_ok||!current->data.power_weights||!current->data.power_weights->receipt)
                     throw std::runtime_error("Activation preparation did not complete; inspect the saved override for details");
+                    const auto& saved=current->data.power_weights->receipt->feedback_edit;
+                    if(pending.feedback&&!view.controls_unlocked)
+                        throw std::runtime_error("Controls were locked. The prepared feedback override is available for inspection.");
+                    if(bool(saved)!=bool(pending.feedback)||(saved&&(saved->policy!=pending.feedback->policy||
+                       saved->expected_raw!=pending.feedback->expected_raw||saved->requested_raw!=pending.feedback->requested_raw||
+                       saved->lower!=pending.feedback->lower)))
+                        throw std::runtime_error("Prepared feedback edit differs from the reviewed request");
                     handoff_power_weights(*current->data.power_weights->receipt,PowerWeightOperation::apply,
                                           pending.front,pending.classic,pending.arm_safe_mode);
-                }catch(const std::exception& e){view.power_weights_view.status=e.what();}
+                }catch(const std::exception& e){(pending.feedback?view.power_integral_view.status:view.power_weights_view.status)=e.what();}
             }
         }
         auto intents=std::move(view.power_weights_intents);view.power_weights_intents.clear();
@@ -1215,6 +1251,69 @@ struct App {
                 throw std::runtime_error("Selected GPU session changed. Read the clock table again.");
             view.power_weights_view.status.clear();Command command;
             switch(intent.operation){
+            case PowerWeightsIntent::Operation::feedback:{
+                if(!intent.feedback)throw std::runtime_error("Missing feedback action");
+                const auto& action=*intent.feedback;
+                if(action.action==PowerIntegralAction::firmware_undo&&!current->data.connected){
+                    PowerIntegralViewContext recovery;
+                    recovery.generation=current->generation;recovery.slot=current->selected_slot;
+                    recovery.uuid=current->data.identity.uuid;recovery.busy=current->busy||current->opening;
+                    recovery.identity_mismatch=current->identity_mismatch;
+                    recovery.unlocked=view.controls_unlocked;recovery.returned_feedback=view.returned_feedback.get();
+                    if(!can_undo_disconnected_feedback(action,recovery,selected_receipt.get()))
+                        throw std::runtime_error("Disconnected recovery requires the feedback receipt returned for this GPU");
+                    const auto active=discover_weight_receipt({},recovery.slot,view.returned_feedback->uuid);
+                    if(!active||!can_undo_disconnected_feedback(action,recovery,&*active))
+                        throw std::runtime_error("The active Windows feedback receipt changed before Undo");
+                    handoff_power_weights(*active,PowerWeightOperation::remove,false,view.presentation==Presentation::classic);
+                    continue;
+                }
+                if(action.generation!=current->generation||action.slot!=current->selected_slot||action.uuid.empty()||
+                   action.uuid!=current->data.identity.uuid||!current->data.connected)
+                    throw std::runtime_error("Selected GPU changed. Read the feedback table again.");
+                view.power_integral_view.status.clear();
+                if(action.action==PowerIntegralAction::firmware_inspect){
+                    view.power_weights_saved.reset();
+                    command.operation=Command::Operation::power_weights_inspect;
+                    break;
+                }
+                if(action.action==PowerIntegralAction::firmware_undo||action.action==PowerIntegralAction::firmware_resume){
+                    if(!view.controls_unlocked||!selected_receipt||!selected_receipt->feedback_edit||
+                       selected_receipt->id!=action.receipt_id||selected_receipt->phase=="removed")
+                        throw std::runtime_error("Read the selected GPU's saved feedback override again");
+                    const bool resume=action.action==PowerIntegralAction::firmware_resume;
+                    if(resume&&(selected_receipt->phase!="prepared"||selected_receipt->uncertain||!selected_receipt->issued_names.empty()))
+                        throw std::runtime_error("This saved feedback override cannot be activated");
+                    handoff_power_weights(*selected_receipt,resume?PowerWeightOperation::apply:PowerWeightOperation::remove,
+                                          false,view.presentation==Presentation::classic);
+                    continue;
+                }
+                const auto& table=current->data.power_integral;
+                if(!table||!table->current||(selected_receipt&&selected_receipt->phase!="removed"))
+                    throw std::runtime_error("Read current feedback defaults and inspect the saved override");
+                const auto row=std::find_if(table->rows.begin(),table->rows.end(),[&](const auto& r){return r.policy==action.policy;});
+                const bool lower=action.field==PowerIntegralField::lower;
+                if(row==table->rows.end()||!row->compact_defaults||row->type||row->channel||row->unit||
+                   row->binding!=action.firmware_binding||(lower?row->reported_lower:row->reported_upper)!=action.expected||
+                   action.raw==action.expected||action.raw<row->reported_lower||action.raw>row->reported_upper||(!lower&&!action.raw))
+                    throw std::runtime_error("The selected board feedback default changed. Read and preview again.");
+                command.firmware_feedback_edit=std::make_shared<const FirmwareFeedbackEdit>(
+                    FirmwareFeedbackEdit{action.policy,action.expected,uint16_t(action.raw),lower});
+                if(action.action==PowerIntegralAction::firmware_preview){
+                    command.operation=Command::Operation::firmware_feedback_preview;break;
+                }
+                if(action.action!=PowerIntegralAction::firmware_apply||!view.controls_unlocked)
+                    throw std::runtime_error("Unlock controls before applying the feedback override");
+                const auto preview=current->data.power_weights?current->data.power_weights->preview:nullptr;
+                if(!preview||!preview->ok||preview->no_change||!preview->feedback_edit||action.preview_sha256.empty()||
+                   preview->expected_image_sha256!=action.preview_sha256||preview->feedback_edit->policy!=action.policy||
+                   preview->feedback_edit->expected_raw!=action.expected||preview->feedback_edit->requested_raw!=action.raw||
+                   preview->feedback_edit->lower!=lower)
+                    throw std::runtime_error("Feedback preview changed. Review the new image before applying.");
+                command.operation=Command::Operation::power_weights_prepare;command.enabled=true;
+                command.feedback_preview_sha256=action.preview_sha256;
+                break;
+            }
             case PowerWeightsIntent::Operation::read_firmware_timings:
                 view.power_weights_saved.reset();
                 command.operation=Command::Operation::pascal_timing_read;break;
@@ -1240,18 +1339,22 @@ struct App {
                 view.power_weights_saved.reset();command.operation=Command::Operation::power_weights_inspect;break;
             case PowerWeightsIntent::Operation::prepare:command.operation=Command::Operation::power_weights_prepare;command.enabled=view.controls_unlocked;break;
             default:
-                if(!selected_receipt)throw std::runtime_error("Inspect the saved override first");
+                if(!selected_receipt||!intent.matches_receipt(*selected_receipt,current->generation))throw std::runtime_error("The displayed override changed. Inspect the saved override again.");
+                if(intent.operation==PowerWeightsIntent::Operation::verify&&selected_receipt->is_maxwell_power()&&!current->data.connected)
+                    throw std::runtime_error("Connect the selected GPU before verifying its saved ceiling override");
+                if(intent.operation==PowerWeightsIntent::Operation::activate_saved&&!current->data.connected)throw std::runtime_error("Connect the selected GPU before activation");
+                if(selected_receipt->feedback_edit)throw std::runtime_error("Use the feedback panel for this firmware override");
                 if(intent.operation!=PowerWeightsIntent::Operation::verify&&!view.controls_unlocked)throw std::runtime_error("Unlock controls before activation or removal");
                 handoff_power_weights(*selected_receipt,intent.operation==PowerWeightsIntent::Operation::remove?PowerWeightOperation::remove:intent.operation==PowerWeightsIntent::Operation::verify?PowerWeightOperation::verify:PowerWeightOperation::apply,
-                                      intent.clock_front,view.presentation==Presentation::classic);continue;
+                                      intent.clock_front,view.presentation==Presentation::classic,false,&intent);continue;
             }
             if(!submit_command(command,current->generation))throw std::runtime_error("Session changed before the request was queued");
             if(command.operation==Command::Operation::power_weights_prepare||command.operation==Command::Operation::pascal_clock_prepare){
                 weight_prepare_pending=OverridePreparation{current->generation,current->completed_actions,command.operation,
                     intent.clock_front,view.presentation==Presentation::classic,
-                    command.operation==Command::Operation::pascal_clock_prepare && intent.arm_safe_mode};
-                view.power_weights_view.status="Saving the recovery record before activation...";}
-        }catch(const std::exception& e){view.power_weights_view.status=e.what();}
+                    command.operation==Command::Operation::pascal_clock_prepare && intent.arm_safe_mode,command.firmware_feedback_edit};
+                (intent.feedback?view.power_integral_view.status:view.power_weights_view.status)="Saving the recovery record before activation...";}
+        }catch(const std::exception& e){(intent.feedback?view.power_integral_view.status:view.power_weights_view.status)=e.what();}
     }
     void consume_actions() {
         consume_app_actions();

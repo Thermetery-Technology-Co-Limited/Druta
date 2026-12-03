@@ -1001,6 +1001,34 @@ class DerivedClampTests(StateCase):
         setup(side)
         return list(side.state.control)
 
+    def test_native_failure_never_replays_derived_request(self):
+        kw, maximum, requested, target = self.CASES["turing"]
+        _, effective, record = geometry(kw)(13)
+        for setter in ("set_current_limit_ma", "_write_policy_limit"):
+            for refused in (True, False):
+                with self.subTest(setter=setter, refused=refused):
+                    side = self.side("native", self.clamp(kw, maximum, requested), **kw)
+                    side.gpu._power_policy_pins = {13: maximum, 14: 100000}
+                    # Either the SET is refused, or it lands and changes an unrelated word.
+                    side.state.refused = refused
+                    side.state.mutate_other = not refused
+                    before = list(side.state.control)
+                    ok, message = getattr(side.gpu, setter)(13, target)
+                    self.assertFalse(ok)
+                    self.assertEqual([w[record + 1] for w in side.state.writes], [target])
+                    self.assertEqual(side.gpu._power_policy_pins, {13: maximum, 14: 100000})
+                    self.assertIn("previous current exceeded its reported maximum", message)
+                    if refused:
+                        self.assertIn(REFUSED_SET, message)
+                        self.assertIn("unchanged and verified", message)
+                        self.assertEqual(side.state.control, before)
+                        self.assertEqual(side.state.dynamic[effective + 1], maximum)
+                    else:
+                        self.assertIn("read-back", message)
+                        self.assertIn("restoration could not be verified", message)
+                        self.assertEqual(side.state.control[record + 1], target)
+                        self.assertEqual(side.state.dynamic[effective + 1], target)
+
     def test_unconfirmed_is_an_invalid_record(self):
         def flip_last(block):
             def change(state):

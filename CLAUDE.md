@@ -32,10 +32,13 @@ across it, or add restart-persistence validation to the functional backlog.
 The user may opt one named profile into a single application at Windows
 sign-in on its bound adapter, as described in AGENTS.md.
 
-The user authorizes a narrow exception for power relationship-weight overrides
-through registry/VBIOS configuration. These overrides require a GPU driver
-refresh to load and persist until removed or changed. Ordinary tuning controls
-remain session-only.
+The user authorizes narrow exceptions for power relationship-weight overrides,
+maximum board-power ceilings and firmware-backed power-feedback defaults through
+registry/VBIOS configuration. These require a selected GPU driver refresh and
+persist until removed or changed. Follow AGENTS.md's explicit behavior, durable
+Undo and driver-loaded-value verification requirements. Ordinary tuning controls
+remain session-only; firmware-default verification is not independent active
+feedback readback.
 
 ## Hardware memory-timing tests
 

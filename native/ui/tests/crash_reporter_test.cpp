@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "crash_reporter.h"
 #include <windows.h>
+#include <tlhelp32.h>
 #include <algorithm>
 #include <cassert>
 #include <cstdio>
@@ -23,17 +24,78 @@ bool launch(const std::wstring& path, const wchar_t* mode, PROCESS_INFORMATION& 
                           nullptr, nullptr, &startup, &process) != FALSE;
 }
 
-HWND dialog_for(DWORD pid) {
-    for (int i = 0; i < 300; ++i) {
-        HWND dialog = FindWindowW(L"DrutaCrashReporter", nullptr);
-        if (dialog) {
-            // The reporter holds a real handle to the crashed child. In this
-            // isolated test no other Druta crash dialog should be open.
-            HANDLE parent = OpenProcess(SYNCHRONIZE, FALSE, pid);
-            const bool live = parent && WaitForSingleObject(parent, 0) == WAIT_TIMEOUT;
-            if (parent) CloseHandle(parent);
-            if (live) return dialog;
+// The controller never switches the user's input desktop. Its descendants
+// inherit a private desktop and a job that closes with this outer process.
+int isolated_suite(const std::wstring& exe) {
+    auto name = L"DrutaCrashTest-" + std::to_wstring(GetCurrentProcessId()) +
+                L"-" + std::to_wstring(GetTickCount64());
+    HDESK desktop = CreateDesktopW(name.c_str(), nullptr, nullptr, 0, GENERIC_ALL, nullptr);
+    if (!desktop) return 1;
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.lpDesktop = name.data();
+    PROCESS_INFORMATION child{};
+    std::wstring command = L"\"" + exe + L"\" --isolated";
+    DWORD code = 1;
+    if (job && SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
+        CreateProcessW(exe.c_str(), command.data(), nullptr, nullptr, FALSE, CREATE_SUSPENDED,
+                       nullptr, nullptr, &startup, &child)) {
+        if (AssignProcessToJobObject(job, child.hProcess) &&
+            ResumeThread(child.hThread) != static_cast<DWORD>(-1) &&
+            WaitForSingleObject(child.hProcess, 55000) == WAIT_OBJECT_0) {
+            GetExitCodeProcess(child.hProcess, &code);
+        } else {
+            TerminateProcess(child.hProcess, 3);
+            WaitForSingleObject(child.hProcess, 1000);
         }
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+    }
+    if (job) CloseHandle(job);
+    CloseDesktop(desktop);
+    return static_cast<int>(code);
+}
+
+struct DialogSearch {
+    DWORD parent;
+    HWND result = nullptr;
+};
+
+BOOL CALLBACK match_dialog(HWND window, LPARAM parameter) {
+    auto& search = *reinterpret_cast<DialogSearch*>(parameter);
+    wchar_t cls[64]{};
+    if (!GetClassNameW(window, cls, static_cast<int>(std::size(cls))) ||
+        wcscmp(cls, L"DrutaCrashReporter") != 0 || !GetDlgItem(window, 101)) return TRUE;
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return TRUE;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more; more = Process32NextW(snapshot, &entry)) {
+        if (entry.th32ProcessID == pid && entry.th32ParentProcessID == search.parent) {
+            search.result = window;
+            break;
+        }
+    }
+    CloseHandle(snapshot);
+    return !search.result;
+}
+
+HWND current_dialog(DWORD pid) {
+    DialogSearch search{pid};
+    EnumDesktopWindows(GetThreadDesktop(GetCurrentThreadId()), match_dialog,
+                       reinterpret_cast<LPARAM>(&search));
+    return search.result;
+}
+
+HWND dialog_for(const PROCESS_INFORMATION& child) {
+    for (int i = 0; i < 300; ++i) {
+        if (WaitForSingleObject(child.hProcess, 0) != WAIT_TIMEOUT) return nullptr;
+        if (HWND dialog = current_dialog(child.dwProcessId)) return dialog;
         Sleep(50);
     }
     return nullptr;
@@ -93,18 +155,32 @@ bool wait_for_file(const std::wstring& path) {
     return false;
 }
 
+struct TestChild : PROCESS_INFORMATION {
+    TestChild() : PROCESS_INFORMATION{} {}
+    ~TestChild() {
+        if (hThread) CloseHandle(hThread);
+        if (hProcess) {
+            if (WaitForSingleObject(hProcess, 0) == WAIT_TIMEOUT) {
+                TerminateProcess(hProcess, 3);
+                WaitForSingleObject(hProcess, 1000);
+            }
+            CloseHandle(hProcess);
+        }
+    }
+};
+
 bool exercise(const std::wstring& exe, const wchar_t* mode, int button, bool dump) {
-    PROCESS_INFORMATION child{};
+    TestChild child;
     if (!launch(exe, mode, child)) return false;
     fprintf(stderr, "crash-test: launched pid=%lu button=%d dump=%d\n", child.dwProcessId, button, dump);
-    CloseHandle(child.hThread);
-    HWND dialog = dialog_for(child.dwProcessId);
-    if (!dialog) { fprintf(stderr, "crash-test: no dialog\n"); TerminateProcess(child.hProcess, 3); CloseHandle(child.hProcess); return false; }
+    HWND dialog = dialog_for(child);
+    if (!dialog) { fprintf(stderr, "crash-test: no dialog\n"); return false; }
     fprintf(stderr, "crash-test: dialog=%p\n", static_cast<void*>(dialog));
     if (dump) {
         HWND checkbox = GetDlgItem(dialog, 103);
         if (!checkbox) return false;
-        SendMessageW(checkbox, BM_CLICK, 0, 0);
+        if (!SendMessageTimeoutW(checkbox, BM_CLICK, 0, 0, SMTO_ABORTIFHUNG | SMTO_BLOCK,
+                                 1000, nullptr)) return false;
     }
     HWND action = GetDlgItem(dialog, button);
     if (!action) return false;
@@ -125,16 +201,13 @@ bool exercise(const std::wstring& exe, const wchar_t* mode, int button, bool dum
     fprintf(stderr, "crash-test: acknowledged=%d\n", acknowledged);
     const bool exited = WaitForSingleObject(child.hProcess, 10000) == WAIT_OBJECT_0;
     fprintf(stderr, "crash-test: exited=%d\n", exited);
-    if (!exited) { PostMessageW(dialog, WM_CLOSE, 0, 0); TerminateProcess(child.hProcess, 3); }
-    CloseHandle(child.hProcess);
     return acknowledged && exited;
 }
 
 bool exercise_keep_waiting(const std::wstring& exe) {
-    PROCESS_INFORMATION child{};
+    TestChild child;
     if (!launch(exe, L"--hang", child)) return false;
-    CloseHandle(child.hThread);
-    HWND first = dialog_for(child.dwProcessId);
+    HWND first = dialog_for(child);
     bool continued = false;
     if (first) {
         HWND button = GetDlgItem(first, 105);
@@ -144,27 +217,22 @@ bool exercise_keep_waiting(const std::wstring& exe) {
             if (!continued) Sleep(20);
         }
     }
-    HWND second = continued ? dialog_for(child.dwProcessId) : nullptr;
+    HWND second = continued ? dialog_for(child) : nullptr;
     if (second) {
         HWND button = GetDlgItem(second, 101);
         if (button) PostMessageW(button, BM_CLICK, 0, 0);
     }
     const bool exited = second && WaitForSingleObject(child.hProcess, 10000) == WAIT_OBJECT_0;
-    if (!exited) TerminateProcess(child.hProcess, 3);
-    CloseHandle(child.hProcess);
     return continued && exited;
 }
 
 bool exercise_responsive(const std::wstring& exe) {
-    PROCESS_INFORMATION child{};
+    TestChild child;
     if (!launch(exe, L"--responsive", child)) return false;
-    CloseHandle(child.hThread);
     const bool exited = WaitForSingleObject(child.hProcess, 5000) == WAIT_OBJECT_0;
     DWORD code = 1;
     if (exited) GetExitCodeProcess(child.hProcess, &code);
-    if (!exited) TerminateProcess(child.hProcess, 3);
-    CloseHandle(child.hProcess);
-    return exited && code == 0 && !FindWindowW(L"DrutaCrashReporter", nullptr);
+    return exited && code == 0 && !current_dialog(child.dwProcessId);
 }
 
 LRESULT CALLBACK hanging_window(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
@@ -224,6 +292,13 @@ int wmain(int argc, wchar_t** argv) {
         CloseHandle(file); return 0;
     }
     const auto exe = own_path();
+    if (argc == 1) return isolated_suite(exe);
+    if (argc != 2 || wcscmp(argv[1], L"--isolated") != 0) return 2;
+    wchar_t desktop_name[128]{};
+    DWORD required = 0;
+    if (!GetUserObjectInformationW(GetThreadDesktop(GetCurrentThreadId()), UOI_NAME,
+                                   desktop_name, sizeof(desktop_name), &required) ||
+        wcsncmp(desktop_name, L"DrutaCrashTest-", 15) != 0) return 2;
     wchar_t temp[MAX_PATH]{};
     if (!GetTempPathW(MAX_PATH, temp)) return 5;
     const auto directory = std::wstring(temp) + L"DrutaCrashTest-" + std::to_wstring(GetCurrentProcessId());

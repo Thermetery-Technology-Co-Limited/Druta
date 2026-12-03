@@ -69,6 +69,21 @@ void client_wiring(){setup(true);CoreApi core;core.abi_version=provider_version;
 }
 }
 int main(){
+ setup();{
+  const uint8_t rh[]={0x20,5,17,1,0}, vh[]={0x30,9,25,50,24,6};
+  std::copy_n(rh,5,rom.begin()+rail);std::copy_n(vh,6,rom.begin()+legacy_vfe);
+  rom[rail+9]=2;rom[rail+10]=3;rom[rail+11]=5;
+  const auto base=legacy_vfe+9+25*50;
+  for(unsigned i:{2u,3u,5u}){const auto at=base+24*i;rom[at]=1;rom[at+1]=0;rom[at+2]=255;rom[at+23]=2;
+   for(unsigned j=0;j<5;++j)number(rom,at+3+4*j,j<3?1100000.f:0.f);}
+  VoltageLimitsService service(limits_api(),reinterpret_cast<dc_gpu*>(1),limits_fixture_device);
+  const auto& observed=service.read(1);
+  CHECK(observed.equations_message.find("REL equation 2, ALT equation 3")!=std::string::npos);
+  CHECK(observed.equations_message.find("OV equation 5, OV 1100000 uV stored constant")!=std::string::npos);
+  CHECK(observed.rows.empty()&&sets==0);
+  word(rom,0x86,0x2346);
+  CHECK(service.read(1).equations_message.find("ROM PCI device differs")!=std::string::npos&&sets==0);
+ }
  for(bool object:{false,true}){setup(object);auto a=limits_api();CHECK(image_reads==0&&peer_reads==0&&sets==0);VoltageLimitsService service(a,reinterpret_cast<dc_gpu*>(1),limits_fixture_device);const auto& data=service.read(1);ready(data);
   const auto& ov=find_row(data,VoltageLimitKind::ov);CHECK(ov.writable&&ov.value==1210000&&ov.stored_value==1200000);CHECK(find_row(data,VoltageLimitKind::rel).stored_value==1120000&&find_row(data,VoltageLimitKind::rel).value==1130000);CHECK(!data.rows.empty()&&image_reads>=2&&peer_reads>0&&sets==0);
   const auto original=ec;CHECK(service.apply(request(service,VoltageLimitKind::ov,2,1250000)).ok&&sets==1);CHECK(ec[0x408+2*0x80+0x60]==0x9d&&find_row(service.state(),VoltageLimitKind::ov).value==1250000);CHECK(service.undo().ok&&ec==original&&sets==2);

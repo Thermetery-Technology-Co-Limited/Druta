@@ -147,7 +147,7 @@ using ReadPolicyInputs = PolicyInputs (*)(void* context);
 struct ReadPoliciesResult {  // read_power_policies: (rows, error)
     bool legacy_power_pair = false;
     bool legacy_nominal_only = false;  // no validated current-policy profile; NVML board control is independent
-    RmErrorKind table_error_kind = RmErrorKind::none;
+    RmError table_error;
     bool in_bounds = true;  // as PolicyRowsResult::in_bounds (Python raises instead of returning)
     bool caller_failed = false;  // PolicyInputs::failed: Python raised; no rows, nothing to store
     std::vector<PolicyRow> rows;
@@ -179,7 +179,7 @@ public:
     // `unavailable` first, as Python does, even when the read then fails.
     StateResult state(ConfirmDerivedClamp confirm, void* context);
     // get_current_limits: the rows, with the error bookkeeping the UI and the profiles read.
-    std::vector<CurrentRow> get_current_limits(ConfirmDerivedClamp confirm, void* context);
+    std::vector<CurrentRow> get_current_limits(ConfirmDerivedClamp confirm, void* context, RmError* failure = nullptr);
     // set_current_limit_ma: change one policy, verify stored and effective limits, else restore.
     // `policy` and `ma` are Python ints the binding has already type-checked.
     SetResult set_current_limit_ma(std::int64_t policy, std::int64_t ma, bool pin, ConfirmDerivedClamp confirm,

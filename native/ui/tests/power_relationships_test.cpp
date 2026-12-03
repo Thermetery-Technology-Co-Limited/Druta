@@ -458,6 +458,64 @@ std::vector<uint8_t> gm204_policy_fixture(uint16_t device=0x13c0) {
  return rom;
 }
 
+void gp102_policy_inspection_test() {
+ auto rom=fixture(false,0x1b02);
+ constexpr size_t table=0x5000, row=table+0x26+2*0x36;
+ dword(rom,0x22c,table);
+ std::fill_n(rom.begin()+table,0x26+20*0x36,uint8_t{0});
+ rom[table]=0x30;rom[table+1]=0x26;rom[table+2]=0x36;rom[table+3]=20;
+ rom[table+0x0a]=2;rom[table+0x1f]=15;rom[table+0x20]=14;
+ rom[table+0x26+15*0x36]=10;rom[table+0x26+14*0x36]=10;
+ const size_t rail=table+0x26+3*0x36;
+ rom[rail]=4;rom[rail+1]=3;
+ dword(rom,rail+2,1000);dword(rom,rail+6,66000);dword(rom,rail+10,78000);
+ rom[table+0x26+11*0x36]=8;
+ rom[row]=0x21;
+ dword(rom,row+2,125000);dword(rom,row+6,250000);dword(rom,row+10,300000);
+ const size_t threshold=table+0x26+7*0x36;
+ rom[threshold]=0x15;rom[threshold+1]=4;
+ dword(rom,threshold+2,1000);dword(rom,threshold+6,14000);dword(rom,threshold+10,17000);
+ rom[table+8]=10;rom[table+9]=3;
+ const size_t relations=table+0x26+20*0x36;
+ rom[relations]=1;rom[relations+1]=2;word(rom,relations+2,4096);
+ rom[relations+10]=2;rom[relations+11]=3;word(rom,relations+12,0x7d05);
+ const auto parsed=inspect_power_weight_image(rom,0x1b02);
+ check(parsed.ok && parsed.policies.size()==20 && parsed.policies[2].metadata &&
+       parsed.policies[2].metadata->minimum==125000 && parsed.policies[2].metadata->default_value==250000 &&
+       parsed.policies[2].metadata->maximum==300000 && !parsed.policies[2].qualified &&
+       parsed.relationships_available && parsed.relationships.size()==3 &&
+       parsed.relationships[0].weight_raw==4096 && !parsed.relationships[0].qualified &&
+       !parsed.relationships[1].weight_raw && !parsed.relationships[2].weight_raw,
+       "GP102 board bounds and type-1 weights are inspection-only; other payloads remain opaque");
+ if (parsed.ok && parsed.policies.size()==20) {
+  check(parsed.policies[2].header_roles==std::vector<std::string>{"Total graphics power"} &&
+        parsed.policies[14].header_roles==std::vector<std::string>{"Power target floor"} &&
+        parsed.policies[15].header_roles==std::vector<std::string>{"Power target"} &&
+        parsed.policies[15].metadata && parsed.policies[15].metadata->type==11 && !parsed.policies[15].qualified,
+        "GP102 header selectors and class-10 runtime type are inspection-only");
+  const auto& rail_policy=parsed.policies[3];
+  const auto& zero_policy=parsed.policies[11];
+  check(rail_policy.metadata && rail_policy.metadata->type==3 && rail_policy.metadata->channel==3 &&
+        rail_policy.metadata->minimum==1000 && rail_policy.metadata->default_value==66000 &&
+        rail_policy.metadata->maximum==78000 && !rail_policy.qualified,
+        "GP102 class-4 common limits and driver class are inspection-only");
+  check(zero_policy.metadata && zero_policy.metadata->type==9 && zero_policy.metadata->maximum==0 &&
+        !zero_policy.qualified, "GP102 class-8 zero limits are retained for inspection");
+  rom[table+0x1f]=14;
+  const auto shared=inspect_power_weight_image(rom,0x1b02);
+  check(shared.ok && shared.policies[14].header_roles==std::vector<std::string>{"Power target","Power target floor"},
+        "Multiple header selectors can reference the same policy");
+  rom[table+0x0a]=19;rom[table+0x1f]=0xff;rom[table+0x20]=20;
+  const auto missing=inspect_power_weight_image(rom,0x1b02);
+  check(missing.ok && std::none_of(missing.policies.begin(),missing.policies.end(),
+        [](const auto& p){return !p.header_roles.empty();}),"Empty, absent and out-of-range selectors assign no role");
+  const auto& r=parsed.policies[7];
+  check(!r.qualified && r.metadata && r.metadata->type==4 && r.metadata->channel==4 &&
+        r.metadata->unit==1 && r.metadata->minimum==1000 && r.metadata->default_value==14000 &&
+        r.metadata->maximum==17000, "GP102 class-5 hardware thresholds match driver metadata for inspection");
+ }
+}
+
 void gm204_policy_inspection_tests() {
  constexpr size_t table=0x5d00, header=0x1f, stride=0x2e, count=15;
  auto rom=gm204_policy_fixture();
@@ -722,4 +780,4 @@ void power_tests(){PowerRelationshipLayout layout;
  c.identity.architecture=10;c.identity.device_id=0x1234;c.identity.subsystem_id=0x76543210;c.identity.slot="0000:7b:01.1";for(const auto at:{0x86u,0x1086u,0x2706u,0x3086u})word(c.image,at,0x1234);dword(c.image,0x220c,0x1234);check(plan_power_relationship_weights(c.image,c.identity,layout,c.info,{{0,1,{}}}).ok,"Alternate current architecture/identity not selected by board or driver lists");
 }
 }
-int main(){power_tests();short_v30_tests();legacy_info_tests();rm26_tests();read_only_table_tests();gm204_policy_inspection_tests();modern_pairing_tests();individual_policy_readbacks();older_relationship_rows();extended_relationship_info();std::printf("Power relationships: %d checks, %d failures\n",checks,failures);return failures?1:0;}
+int main(){gp102_policy_inspection_test();power_tests();short_v30_tests();legacy_info_tests();rm26_tests();read_only_table_tests();gm204_policy_inspection_tests();modern_pairing_tests();individual_policy_readbacks();older_relationship_rows();extended_relationship_info();std::printf("Power relationships: %d checks, %d failures\n",checks,failures);return failures?1:0;}

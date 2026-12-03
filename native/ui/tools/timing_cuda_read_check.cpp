@@ -43,6 +43,6 @@ int wmain(int argc,wchar_t** argv){
   }
   if(!settled)throw std::runtime_error("Three stable valid memory readings were not observed");
  }catch(const std::exception& e){report["error"]=e.what();}
- TimingCudaProcessStatus cleanup;if(process)cleanup=process->stop(200,1000);report["cleanup"]={{"finished",cleanup.finished},{"ok",cleanup.ok},{"pending",process?process->pending():false},{"cleanup_pending",cleanup.cleanup_pending},{"message",cleanup.message}};
+ const auto stop_began=GetTickCount64();TimingCudaProcessStatus cleanup;if(process)cleanup=process->stop_capture();report["cleanup"]={{"elapsed_ms",GetTickCount64()-stop_began},{"finished",cleanup.finished},{"ok",cleanup.ok},{"pending",process?process->pending():false},{"cleanup_pending",cleanup.cleanup_pending},{"message",cleanup.message}};
  const auto closed=backend->prepare_close();report["close"]={{"ok",closed.ok},{"may_have_changed",closed.may_have_changed},{"message",closed.message}};backend->close();report["elapsed_ms"]=GetTickCount64()-began;report["ok"]=started&&settled&&cleanup.finished&&cleanup.ok&&!cleanup.cleanup_pending&&process&&!process->pending()&&closed.ok&&!closed.may_have_changed&&!report.contains("error");std::puts(report.dump(2).c_str());return report["ok"].get<bool>()?0:1;
 }

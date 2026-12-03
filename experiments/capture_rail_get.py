@@ -88,7 +88,8 @@ def capture(slot):
         if version == 0x00010AC8 and raw["nvapi_status"] == 0:
             matches = [c for c in raw["captures"] if c.get("escape_size") == 972
                        and c.get("escape_ntstatus") == 0
-                       and c.get("escape_header_after", [0] * 17)[14:17] == [0x20803213, 904, 0]
+                       and c.get("escape_header", [0] * 17)[14] in (0x20803213, 0x2080B213)
+                       and c.get("escape_header_after", [0] * 17)[14:17] == [c["escape_header"][14], 904, 0]
                        and len(c.get("escape_output_params", [])) == 226]
             if len(matches) == 1:
                 params = matches[0]["escape_output_params"]

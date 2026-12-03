@@ -59,6 +59,10 @@ public:
     Outcome restore_fan_control_state(const FanSnapshot& state);
 
 private:
+    std::optional<NativeFanState> read_nvml_fan_state();
+    std::optional<Outcome> try_readable_native_writer(std::optional<std::int32_t> percent);
+    Outcome set_native_fans(const NativeFanState& native, std::optional<std::int32_t> percent);
+    Outcome write_fan_snapshot(const FanSnapshot& state, const NativeFanState& current);
     Outcome set_nvapi_fans(std::optional<std::int32_t> percent);
     std::uint32_t fan_min() const { return caps_.fan_min.value_or(30); }
     std::uint32_t fan_max() const { return caps_.fan_max.value_or(100); }

@@ -33,6 +33,8 @@ void display(const LiveData& d) {
               << "\nxoc_known=" << d.xoc_known << " xoc_enabled=" << d.xoc_enabled << " rail_mode=" << d.rail_mode_enabled << "\n";
     const char* names[] = {"core", "memory", "board_power", "fan", "boost"};
     for (size_t i = 0; i < d.controls.size(); ++i) { const auto& s = d.controls[i]; std::cout << names[i] << " unit=" << s.unit << " availability=" << static_cast<int>(s.availability) << " writable=" << s.writable; number("request", s.current); number("low", s.low); number("high", s.high); number("stock", s.stock); std::cout << " detail=" << s.detail << '\n'; }
+    number("nvml_board_power_min_w", d.nvml_power_min_w);
+    number("nvml_board_power_max_w", d.nvml_power_max_w);
     number("enforced_board_power_w", d.enforced_power_w); std::cout << '\n';
     for (const auto& p : d.power_policies) { std::cout << "policy id=" << p.id << " label=" << p.label << " unit=" << p.state.unit << " writable=" << p.state.writable; number("request", p.state.current); number("low", p.state.low); number("high", p.state.high); std::cout << " detail=" << p.state.detail << '\n'; }
     for (const auto& r : d.rail_controls) { std::cout << "rail=" << r.id.rail << " field=" << r.id.field << " unit=" << r.state.unit << " writable=" << r.state.writable; number("requested_delta", r.state.current); number("low", r.state.low); number("high", r.state.high); number("estimated_base_mv", r.estimated_base_mv); std::cout << " detail=" << r.state.detail << '\n'; }

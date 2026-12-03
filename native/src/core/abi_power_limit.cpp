@@ -158,6 +158,19 @@ DC_API dc_status DC_CALL dc_pl_read_nvml(dc_gpu* handle, int32_t* has, uint32_t*
     });
 }
 
+DC_API dc_status DC_CALL dc_pl_nvml_constraints_read(dc_gpu* handle, int32_t* has, uint32_t* low, uint32_t* high) {
+    if (!handle || !has || !low || !high) return DC_E_ARGUMENT;
+    return guarded(nullptr, [&]() -> dc_status {
+        druta::LockGuard guard(handle->gpu.lock());
+        bool transient = false;
+        const auto bounds = handle->telemetry.query_power_bounds_nvml(transient);
+        *has = bounds.has_value();
+        *low = bounds ? static_cast<uint32_t>(bounds->low) : 0;
+        *high = bounds ? static_cast<uint32_t>(bounds->high) : 0;
+        return DC_OK;
+    });
+}
+
 DC_API dc_status DC_CALL dc_pl_enforced_read(dc_gpu* handle, int32_t* has, uint32_t* mw) {
     if (!handle || !has || !mw) return DC_E_ARGUMENT;
     return guarded(nullptr, [&]() -> dc_status {

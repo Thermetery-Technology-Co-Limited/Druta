@@ -158,7 +158,11 @@ bool get_order(uint32_t count, const uint32_t (&order)[4], Passed passed, std::s
 
 // The writer trace into the caller's struct.
 void put_writes(const druta::backend::RailWriterTrace& trace, dc_rails_setter_writes* writes) {
+    const auto size = writes->size;
     clear(writes);
+    writes->size = size;
+    if (size == sizeof(dc_rails_setter_trace))
+        reinterpret_cast<dc_rails_setter_trace*>(writes)->confirmed_no_set = trace.confirmed_no_set;
     writes->calls = trace.calls;
     writes->attributes = trace.attributes ? 1 : 0;
     writes->last_attributes = trace.last_attributes ? 1 : 0;
@@ -664,11 +668,13 @@ DC_API dc_status DC_CALL dc_rails_set_limits(dc_gpu* handle, int32_t rail, const
     });
 }
 
+DC_API uint32_t DC_CALL dc_rails_setter_trace_size(void) { return sizeof(dc_rails_setter_trace); }
+
 DC_API dc_status DC_CALL dc_rails_set_limits_raw(dc_gpu* handle, int32_t rail, const dc_rails_raw_request* limits,
                                                  int32_t write_enabled, int32_t xoc, dc_outcome* out,
                                                  dc_rails_setter_writes* writes) {
     if (!handle || !limits || !out || !writes || limits->size != sizeof(dc_rails_raw_request) ||
-        writes->size != sizeof(dc_rails_setter_writes))
+        (writes->size != sizeof(dc_rails_setter_writes) && writes->size != sizeof(dc_rails_setter_trace)))
         return DC_E_ARGUMENT;
     return guarded([&]() -> dc_status {
         druta::backend::RailRawRequest request;
@@ -688,7 +694,7 @@ DC_API dc_status DC_CALL dc_rails_reset_limits(dc_gpu* handle, int32_t has_rail,
                                                const dc_rails_reset_request* fields, dc_outcome* out,
                                                dc_rails_setter_writes* writes) {
     if (!handle || !fields || !out || !writes || fields->size != sizeof(dc_rails_reset_request) ||
-        writes->size != sizeof(dc_rails_setter_writes) || fields->field_mask >> DC_RAILS_LIMIT_FIELDS)
+        (writes->size != sizeof(dc_rails_setter_writes) && writes->size != sizeof(dc_rails_setter_trace)) || fields->field_mask >> DC_RAILS_LIMIT_FIELDS)
         return DC_E_ARGUMENT;
     return guarded([&]() -> dc_status {
         druta::backend::RailResetRequest request;

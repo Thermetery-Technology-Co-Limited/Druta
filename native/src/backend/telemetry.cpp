@@ -410,23 +410,26 @@ std::optional<std::uint32_t> Telemetry::read_power_limit_nvml() {
     return std::nullopt;
 }
 
-std::optional<PowerBounds> Telemetry::read_power_bounds_nvml(bool& transient, bool fresh) {
+std::optional<PowerBounds> Telemetry::query_power_bounds_nvml(bool& transient) {
     transient = false;
     Nvml& nv = gpu_.nvml;
     using ConstraintsFn = int(DRUTA_CDECL*)(void*, std::uint32_t*, std::uint32_t*);
     auto fn = nv.ok ? nv.get<ConstraintsFn>("nvmlDeviceGetPowerManagementLimitConstraints") : nullptr;
-    if (!fn) return fresh ? std::nullopt : nvml_power_bounds_;
-    if (nvml_power_bounds_ && !fresh) return nvml_power_bounds_;
+    if (!fn) return std::nullopt;
 
     std::uint32_t low = 0, high = 0;
     const int status = fn(nv.dev, &low, &high);
     constexpr int not_supported = 3;  // NVML_ERROR_NOT_SUPPORTED
-    if (status == 0 && low <= high && high < UINT32_MAX)
-        nvml_power_bounds_ = PowerBounds{low, high};
-    else {
-        transient = status != not_supported;
-        if (fresh) return std::nullopt;
-    }
+    if (status == 0 && low <= high && high < UINT32_MAX) return PowerBounds{low, high};
+    transient = status != not_supported;
+    return std::nullopt;
+}
+
+std::optional<PowerBounds> Telemetry::read_power_bounds_nvml(bool& transient, bool fresh) {
+    transient = false;
+    if (nvml_power_bounds_ && !fresh) return nvml_power_bounds_;
+    if (auto bounds = query_power_bounds_nvml(transient)) nvml_power_bounds_ = bounds;
+    else if (fresh) return std::nullopt;
     return nvml_power_bounds_;
 }
 

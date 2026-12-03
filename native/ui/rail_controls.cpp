@@ -189,7 +189,10 @@ RailResult RailControls::write(int rail, const Target* targets, std::size_t coun
     if (count == 2) { undo.partner_field = targets[1].field; undo.partner_requested_uv = previous[1]; }
     RailResult result; result.undo = undo;
     if (before_write) before_write(*result.undo); // a throwing capture prevents the setter
-    dc_outcome outcome{}; dc_rails_setter_writes writes{}; writes.size = sizeof(writes);
+    dc_outcome outcome{};
+    dc_rails_setter_trace trace{};
+    auto& writes = trace.base;
+    writes.size = api_.trace_size && api_.trace_size() == sizeof(trace) ? sizeof(trace) : sizeof(writes);
     dc_status status;
     if (stock_action) {
         dc_rails_reset_request request{}; request.size = sizeof(request); request.has_fields = 1;
@@ -205,7 +208,7 @@ RailResult RailControls::write(int rail, const Target* targets, std::size_t coun
         }
         status = api_.set_raw(gpu_, rail, &request, 1, xoc ? 1 : 0, &outcome, &writes);
     }
-    result.may_have_changed = writes.calls != 0 || status != DC_OK;
+    result.may_have_changed = status != DC_OK || (writes.calls != 0 && !trace.confirmed_no_set);
     if (!result.may_have_changed) result.undo.reset();
     dc_rails_limit_row after{};
     bool verified = identity(api_, gpu_, target_) && limits(api_, gpu_, rail, after) && after.type == before.type;
@@ -216,7 +219,7 @@ RailResult RailControls::write(int rail, const Target* targets, std::size_t coun
     result.ok = status == DC_OK && outcome.ok && verified;
     result.message = outcome.message[0] ? outcome.message
         : result.ok ? (count == 2 ? "Linked requests verified" : "Selected request verified") : "Rail write failed";
-    if (!verified) result.message += count == 2 ? "; linked requests readback differs or is unavailable"
+    if (!verified && result.may_have_changed) result.message += count == 2 ? "; linked requests readback differs or is unavailable"
                                                 : "; selected request readback differs or is unavailable";
     return result;
 }

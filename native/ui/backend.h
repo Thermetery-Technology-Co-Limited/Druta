@@ -27,6 +27,7 @@ struct PerfViewModel;
 struct PowerArbitrationModel;
 struct PowerWeightsData;struct PowerWeightRequest;
 struct MaxwellPowerEdit;
+struct FirmwareFeedbackEdit;
 struct PascalClockTable;
 struct VbiosOverrideInventory;
 struct PascalClockEdit;
@@ -107,7 +108,12 @@ struct I2cViewData {
     uint64_t prepared_preset_revision = 0;
 };
 struct ModelInputInventory;
+struct OriginalBoardPowerRange {
+    int64_t minimum_mw, maximum_mw;
+};
 struct LiveData {
+    std::optional<OriginalBoardPowerRange> original_board_power_range;
+    std::optional<dc_fan_state> fan_requests;
     FrequencyLockData frequency;
     std::shared_ptr<const PowerSavingData> power_saving;
     std::shared_ptr<const ClockGatingData> clock_gating;
@@ -161,6 +167,7 @@ struct LiveData {
     bool telemetry_valid = false;
     std::string telemetry_error;
     std::array<ControlState, static_cast<size_t>(ControlId::count)> controls{};
+    std::optional<double> nvml_power_min_w, nvml_power_max_w;
     std::optional<double> enforced_power_w;
     std::string xoc_power_range_note;
     // Python native_power_limit_for_ui (W): read on Classic polls only; unset
@@ -217,7 +224,7 @@ struct Command {
         // Python restore_raised_limits_now and the headroom setting turned off:
         // take this session's hold raise off; the hold stays.
         restore_raised_limits, pascal_clock_read, pascal_clock_prepare, pascal_timing_read,
-        verify_clock_offset, restore_clock_test, verify_all_clock_offsets, read_tuning_support };
+        verify_clock_offset, restore_clock_test, verify_all_clock_offsets, read_tuning_support, firmware_feedback_preview };
     Operation operation = Operation::apply;
     ControlId control = ControlId::memory;
     double value = 0;
@@ -254,6 +261,8 @@ struct Command {
     uint32_t voltage_families = 3;
     std::shared_ptr<const std::vector<PowerWeightRequest>> power_weight_requests;
     std::shared_ptr<const MaxwellPowerEdit> maxwell_power_edit;
+    std::shared_ptr<const FirmwareFeedbackEdit> firmware_feedback_edit;
+    std::string feedback_preview_sha256;
     std::string power_weight_receipt_id;
     std::shared_ptr<const std::vector<PascalClockEdit>> pascal_clock_edits;
     std::shared_ptr<const std::vector<VoltageTableRequest>> voltage_table_requests;

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Production ImGui rendering; no backend, service calls or hardware.
 #include "power_integral_view.h"
+#include "power_weights_service.h"
 #include "imgui_internal.h"
 #include <cstdio>
 #include <string>
@@ -140,6 +141,76 @@ void run(){
     ++c.generation;frame(v,d,c,true);check(!v.loaded_document&&!v.included[3][1]&&v.status.empty(),"generation change clears staged document/selection/status");
 }
 }
+static void firmware_defaults(bool classic_skin){
+    PowerIntegralViewState view;view.open=true;
+    PowerIntegralData data;data.current=true;
+    PowerIntegralRow board;board.policy=2;board.compact_defaults=true;board.reported_lower=1024;board.reported_upper=4096;
+    PowerIntegralViewContext context;context.connected=context.unlocked=true;context.generation=11;
+    context.slot="0000:03:00.0";context.uuid="GPU-feedback-test";data.rows={board};
+    PowerWeightsData weights;context.firmware=&weights;
+    const auto click=[&](const char* label){return press(view,data,context,label,-1,true,classic_skin);};
+    std::string text;frame(view,data,context,true,&text,classic_skin);
+    check(text.find("persistent Windows registry override")!=std::string::npos,"both skins disclose persistence and driver refresh");
+    auto action=click("Preview firmware default");
+    check(action.size()==1&&action[0].action==PowerIntegralAction::firmware_preview&&action[0].policy==2&&
+          action[0].expected==4096&&action[0].raw==4095&&action[0].uuid==context.uuid,"preview carries reviewed board and one-Q12 decrement");
+    check(click("Apply feedback default and refresh GPU").empty(),"no firmware Apply before preview");
+    auto preview=std::make_shared<PowerWeightsPreview>();preview->ok=true;preview->windows.slot=context.slot;
+    preview->feedback_edit=FirmwareFeedbackEdit{2,4096,4095};preview->expected_image_sha256=std::string(64,'a');weights.preview=preview;
+    data.current=false;check(click("Apply feedback default and refresh GPU").empty(),"stale feedback read refuses Apply");data.current=true;
+    context.unlocked=false;check(click("Apply feedback default and refresh GPU").empty(),"locked feedback Apply refused");context.unlocked=true;
+    preview->feedback_edit->policy=3;check(click("Apply feedback default and refresh GPU").empty(),"unrelated preview refuses Apply");
+    preview->feedback_edit->policy=2;action=click("Apply feedback default and refresh GPU");
+    check(action.size()==1&&action[0].action==PowerIntegralAction::firmware_apply&&
+          action[0].preview_sha256==preview->expected_image_sha256,"Apply carries reviewed output image hash");
+    click("Lower firmware bound");view.firmware_percent=power_integral_raw_to_percent(1300)+0.001;
+    action=click("Preview firmware default");
+    check(action.size()==1&&action[0].expected==1024&&action[0].raw==1300&&action[0].field==PowerIntegralField::lower,
+          "a deliberate percentage rounds to the same Q12 unit as the session editor and carries the lower baseline");
+    check(click("Apply feedback default and refresh GPU").empty(),"an upper-bound preview cannot apply a lower draft");
+    view.firmware_percent=-1;check(click("Preview firmware default").empty(),"invalid percentage rejected");
+    view.firmware_percent=power_integral_raw_to_percent(5000);check(click("Preview firmware default").empty(),"draft above loaded upper bound rejected");
+    view.firmware_percent=power_integral_raw_to_percent(1300);data.rows.front().reported_upper=4000;
+    check(click("Preview firmware default").empty(),"a peer-bound change stales the retained draft");
+    data.rows.front().reported_upper=4096;click("Upper firmware bound");
+    auto receipt=std::make_shared<PowerWeightReceipt>();receipt->id="receipt";receipt->phase="active";
+    receipt->identity.slot=context.slot;receipt->uuid=context.uuid;weights.receipt=receipt;
+    check(click("Apply feedback default and refresh GPU").empty()&&click("Undo feedback override and refresh GPU").empty(),
+          "another firmware override blocks feedback Apply and cannot be undone here");
+    receipt->feedback_edit=FirmwareFeedbackEdit{2,4096,4095};
+    action=click("Undo feedback override and refresh GPU");
+    check(action.size()==1&&action[0].action==PowerIntegralAction::firmware_undo&&action[0].receipt_id=="receipt",
+          "Undo targets the displayed feedback receipt");
+    receipt->uuid="other";check(click("Undo feedback override and refresh GPU").empty(),"wrong-adapter receipt is ineligible");
+    receipt->uuid=context.uuid;receipt->windows={context.slot,"PCI-device-instance","display-driver-key"};
+    receipt->phase="uncertain";receipt->uncertain=true;
+    const auto returned=*receipt;
+    context.returned_feedback=&returned;context.connected=false;context.uuid.clear();
+    action=click("Undo feedback override and refresh GPU");
+    check(action.size()==1&&action[0].action==PowerIntegralAction::firmware_undo&&
+          can_undo_disconnected_feedback(action[0],context,receipt.get()),
+          "failed-refresh return emits a dispatchable Undo with no live UUID");
+    if(!action.empty()){
+        const auto undo=action[0];auto forged=*receipt;
+        forged.windows.instance_id="other";check(!can_undo_disconnected_feedback(undo,context,&forged),"foreign Windows device rejected at dispatch");
+        forged=*receipt;forged.id="replaced";check(!can_undo_disconnected_feedback(undo,context,&forged),"changed active receipt rejected at dispatch");
+        forged=*receipt;forged.uuid="foreign";check(!can_undo_disconnected_feedback(undo,context,&forged),"foreign active UUID rejected");
+        auto stale=undo;++stale.generation;check(!can_undo_disconnected_feedback(stale,context,receipt.get()),"stale disconnected action rejected");
+        stale=undo;stale.action=PowerIntegralAction::firmware_resume;
+        check(!can_undo_disconnected_feedback(stale,context,receipt.get()),"offline identity cannot authorize activation");
+        context.uuid="conflicting live UUID";check(!can_undo_disconnected_feedback(undo,context,receipt.get()),"available conflicting UUID vetoes recovery");
+        context.uuid.clear();
+        context.identity_mismatch=true;check(!can_undo_disconnected_feedback(undo,context,receipt.get()),"session's known wrong adapter vetoes recovery after identity redaction");
+        context.identity_mismatch=false;
+    }
+    receipt->phase="prepared";receipt->uncertain=false;
+    check(click("Activate saved feedback default and refresh GPU").empty(),"saved preview cannot activate while disconnected");
+    context.returned_feedback=nullptr;
+    check(click("Undo feedback override and refresh GPU").empty(),"a disconnected receipt without return provenance cannot authorize Undo");
+    context.connected=true;context.uuid=returned.uuid;
+    weights.receipt.reset();weights.preview.reset();data.rows.front().channel=1;
+    check(click("Preview firmware default").empty(),"nonboard compact row offers no firmware draft");
+}
 int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.0f/60;
-    unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);run();classic();ImGui::DestroyContext();
+    unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);run();classic();firmware_defaults(false);firmware_defaults(true);ImGui::DestroyContext();
     std::printf("Power integral view: %d failures\n",failures);return failures?1:0;}

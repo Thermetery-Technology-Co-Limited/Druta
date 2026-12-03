@@ -40,10 +40,13 @@ startup application. The user may explicitly bind one supported named profile
 to its adapter for application at Windows sign-in. GPU driver resets continue
 to clear ordinary tuning for the session.
 
-The user authorizes a narrow exception for power relationship-weight overrides
-through registry/VBIOS configuration. These overrides require a GPU driver
-refresh to load and persist until removed or changed. This exception does not
-change the session-only rule for ordinary tuning controls.
+The user authorizes narrow exceptions for power relationship-weight overrides,
+maximum board-power ceilings and firmware-backed power-feedback defaults through
+registry/VBIOS configuration. These overrides require a selected GPU driver
+refresh to load and persist until removed or changed. Firmware-backed feedback
+must identify this behavior, retain durable Undo and verify the driver-loaded
+values and restoration. This exception does not change the session-only rule
+for ordinary tuning controls or imply independent active feedback readback.
 
 # Agent collaboration
 

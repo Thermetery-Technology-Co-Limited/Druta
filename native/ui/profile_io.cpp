@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "profile_io.h"
+#include "../src/core/sha256.h"
 #include <windows.h>
 #include <algorithm>
 #include <atomic>
@@ -68,11 +69,35 @@ struct TemporaryFile {
     }
 };
 
+// Keep the destination's ordinary Win32 semantics. Only generated siblings
+// need an extended path when their names push them beyond legacy MAX_PATH.
+std::wstring sidecar_path(const std::wstring& destination, const std::wstring& suffix) {
+    const auto leaf_start = destination.find_last_of(L"\\") + 1;
+    auto leaf = destination.substr(leaf_start);
+    if (leaf.size() + suffix.size() > 255) {
+        // Per-component limits still apply to extended paths. Fold the complete
+        // leaf so case aliases of a long filename share one publication lock.
+        const int count = LCMapStringW(LOCALE_INVARIANT, LCMAP_UPPERCASE, leaf.c_str(), -1, nullptr, 0);
+        if (!count) failure("Map profile sidecar name", destination, GetLastError());
+        std::wstring folded(count, L'\0');
+        if (!LCMapStringW(LOCALE_INVARIANT, LCMAP_UPPERCASE, leaf.c_str(), -1, folded.data(), count))
+            failure("Map profile sidecar name", destination, GetLastError());
+        const auto digest = sha256_hex(reinterpret_cast<const std::uint8_t*>(folded.data()),
+                                       (folded.size() - 1) * sizeof(wchar_t));
+        leaf.assign(digest.begin(), digest.end());
+    }
+    auto result = destination.substr(0, leaf_start) + leaf + suffix;
+    if (result.size() < MAX_PATH || result.compare(0, 4, L"\\\\?\\") == 0 ||
+        result.compare(0, 4, L"\\\\.\\") == 0) return result;
+    if (result.compare(0, 2, L"\\\\") == 0) return L"\\\\?\\UNC\\" + result.substr(2);
+    return L"\\\\?\\" + result;
+}
+
 void create_temporary(const std::wstring& destination, TemporaryFile& temporary) {
     static std::atomic<unsigned long> serial{0};
     for (unsigned int attempt = 0; attempt < 32; ++attempt) {
-        temporary.path = destination + L".druta-tmp-" + std::to_wstring(GetCurrentProcessId())
-            + L"-" + std::to_wstring(serial.fetch_add(1, std::memory_order_relaxed));
+        temporary.path = sidecar_path(destination, L".druta-tmp-" + std::to_wstring(GetCurrentProcessId())
+            + L"-" + std::to_wstring(serial.fetch_add(1, std::memory_order_relaxed)));
         temporary.file.handle = CreateFileW(temporary.path.c_str(), GENERIC_WRITE, 0, nullptr,
             CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (temporary.file.handle != INVALID_HANDLE_VALUE) {
@@ -175,8 +200,9 @@ void write_profile(const std::wstring& path, const ProfileJson& document, Profil
     temporary.file.handle = INVALID_HANDLE_VALUE;
     // Serialize Druta writers across windows. Validate the reviewed document after staging
     // the new bytes so a stale capture cannot overwrite a newer named profile.
-    File publication(CreateFileW((full_path + L".druta-write-lock").c_str(), GENERIC_WRITE | DELETE, 0,
-        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+    const auto lock_path = sidecar_path(full_path, L".druta-write-lock");
+    File publication(CreateFileW(lock_path.c_str(), GENERIC_WRITE | DELETE, 0,
+        nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
     if (publication.handle == INVALID_HANDLE_VALUE) failure("Lock profile for saving", full_path, GetLastError());
     if (mode == ProfileWriteMode::update_only) {
         if (!expected_document || read_profile(full_path) != *expected_document)

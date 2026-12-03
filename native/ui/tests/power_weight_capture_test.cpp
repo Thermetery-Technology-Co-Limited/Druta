@@ -26,6 +26,7 @@ dc_status DC_CALL image(dc_gpu*,uint8_t* bytes,uint32_t capacity,uint32_t* count
  std::fill_n(bytes,32,uint8_t{0xa5});*count=32;if(mode==5)bytes[31]=uint8_t(images);if(mode==6)++adapter.nvapi_handle;if(mode==14)generation=3;return DC_OK;}
 dc_status DC_CALL abi(dc_gpu*,dc_power_layout* layout,uint32_t* index,dc_error* error){
  ++abis;
+ if(mode==19 || mode==20 || mode==21){error->kind=mode==19?DC_ERR_TRANSIENT:mode==20?DC_ERR_MALFORMED:DC_ERR_IDENTITY;return DC_E_FAILED;}
  if(mode==7){error->kind=DC_ERR_UNSUPPORTED;return DC_E_UNAVAILABLE;}
  const bool rm26=rm26_info_layout();
  layout->size=sizeof(*layout);
@@ -46,6 +47,32 @@ PowerWeightCaptureApi api(){PowerWeightCaptureApi a;a.evidence.target.identity=i
  a.resolve_windows=[](const dc_gpu_identity&,const dc_target& target){++windows;VoltageScaffoldWindowsTarget value{target.slot,"PCI\\VEN_10DE&DEV_6789\\A","0007"};if(mode==13&&windows>1)value.driver_key="0008";return value;};
  a.registry_read=[](const VoltageScaffoldWindowsTarget&){++registries;if(mode==12)throw VoltageEquationEvidenceError("Registry unavailable",VoltagePolicyAvailability::transient);return PowerWeightRegistrySnapshot{{L"EnableGpuFirmware",4,{1,0,0,0}},{L"romOverride00",3,{1,2,3}}};};return a;}
 void fresh(){images=infos=abis=windows=registries=locks=mode=resets=clock_binds=perf_binds=0;generation=7;adapter={};adapter.size=sizeof(adapter);std::strcpy(adapter.slot,"0000:7b:01.1");std::strcpy(adapter.uuid,"GPU-read-alt");adapter.nvapi_ok=adapter.nvapi_selected=1;adapter.nvapi_handle=42;adapter.nvapi_devid=0x6789;adapter.nvapi_subsys=0xaabbccdd;}
+
+unsigned legacy_feedback_reads=0;
+dc_status DC_CALL legacy_feedback(dc_gpu*,dc_legacy_feedback* out,dc_error*) {
+ ++legacy_feedback_reads;CHECK(out->size==sizeof(*out) && out->version==1);
+ out->board_policy=5;out->info[0]=0x130;out->info[1]=0x21;out->info[7]=0xff05;
+ out->control[0]=0x21;out->control[206]=0x78563412;
+ return DC_OK;
+}
+void feedback_fallback() {
+ auto* gpu=reinterpret_cast<dc_gpu*>(1);
+ for(int failure:{7,19,20,21}){
+  fresh();mode=failure;legacy_feedback_reads=0;
+  auto a=api();a.legacy_feedback=legacy_feedback;
+  try{
+   const auto result=capture_feedback_firmware(a,adapter,gpu,false);
+   if(failure==7){
+    CHECK(legacy_feedback_reads==2 && result.info.size()==3460 && result.feedback_control.size()==828);
+    CHECK(result.feedback_control.back()==0x78);
+   }else{
+    CHECK(failure!=21 && legacy_feedback_reads==0);
+    CHECK(result.info_availability==(failure==19?VoltagePolicyAvailability::transient:VoltagePolicyAvailability::invalid));
+   }
+  }catch(const VoltageEquationEvidenceError& e){CHECK(failure==21 && legacy_feedback_reads==0 && e.kind==VoltagePolicyAvailability::invalid);}
+  CHECK(locks==0 && infos==0);
+ }
+}
 
 int tick_count=0,timing_mode=0;
 dc_status DC_CALL p0_tick(dc_gpu*,dc_telemetry* tick) {
@@ -239,4 +266,17 @@ void run(){fresh();auto capture=make_power_weight_capture(api(),adapter);CHECK(i
  fresh();auto missing_api=api();missing_api.evidence.image=nullptr;missing_api.abi=nullptr;auto missing=make_power_weight_capture(missing_api,adapter);read=missing(gpu,false);CHECK(read.image_availability==VoltagePolicyAvailability::unsupported&&read.info_availability==VoltagePolicyAvailability::unsupported&&images==0&&infos==0&&registries==0);
 }
 }
-int main(){run();run_5520_capture();run_rm26_info_capture();run_legacy_capture();run_timing_capture();inspect_image_without_tuning_support();std::printf("Power weight capture: %u checks passed\n",checks);return 0;}
+int main(){
+ for(bool changed:{false,true}){
+  fresh();adapter.nvapi_ok=adapter.nvapi_selected=0;adapter.nvapi_handle=0;
+  adapter.nvml_ok=adapter.nvml_selected=1;const auto opened=adapter;
+  if(changed)std::strcpy(adapter.uuid,"GPU-other");
+  bool refused=false;
+  try{capture_firmware_image(api(),opened,reinterpret_cast<dc_gpu*>(1));}
+  catch(const VoltageEquationEvidenceError& e){
+   refused=e.kind==(changed?VoltagePolicyAvailability::invalid:VoltagePolicyAvailability::transient) &&
+           std::string(e.what()).find(changed?"UUID":"NVAPI")!=std::string::npos;
+  }
+  CHECK(refused && locks==0 && images==0);
+ }
+ feedback_fallback();run();run_5520_capture();run_rm26_info_capture();run_legacy_capture();run_timing_capture();inspect_image_without_tuning_support();std::printf("Power weight capture: %u checks passed\n",checks);return 0;}

@@ -26,6 +26,7 @@ Parity cases compare outputs, driver logs, statics, live bookkeeping and pins. N
 cases assert the board request contract where probe and ownership behavior differs from Python.
 
 Recorded divergences (asserted below as the binding's behaviour where reachable):
+- A failed native current edit reads back a previously above-maximum request without replaying it.
 - A static pl_* value that is not equal to an int64 is None to the core (B2's _cl_statics_fill);
   Python compares or returns it as given (AbiTests.test_a_non_integer_static_is_none).
 - The live back-fill comes from the core's capability store (A6's contract): where that store
@@ -788,13 +789,18 @@ class LiveRouteTests(LiveCase):
                                  configure=faults(((0x2080E61B, 1), event)) if event else None)
                 pins = lambda fake: {p: base for p, (base, _) in fake.peer_requests.items()}  # noqa: E731
                 result, log, fake_calls, now, state = self.run_both(
-                    rig, steps(set_mw(600000)), xoc=True, pins=pins,
+                    rig, steps(set_mw(600000)), xoc=True, pins=pins, native_only=name == "refused",
                     static={"pl_min_mw": 200000, "pl_def_mw": 321000, "pl_max_mw": 550000})
                 (_, (ok, message)), = result
                 self.assertTrue(message.startswith("power request configured to 600 W; the driver may recalculate "
                                                    "other policies; downstream power/current limits can be lower"),
                                 message)
                 self.assertEqual(ok, name == "restored", message)
+                if name == "refused":
+                    # This mock applies the pin and then returns an RM refusal.
+                    self.assertIn("RM 0x55", message)
+                    self.assertIn("restoration could not be verified: restoration read-back disagrees", message)
+                    self.assertEqual(rig.fake.peer_writes, list(state["pins"].items()))
                 self.assertIn("the driver recalculated policies", message)
                 self.assertEqual(now, 600000)
                 self.assertFalse(nvml_writes(log))
@@ -1170,8 +1176,8 @@ class DerivedCurrentTests(LiveCase):
         self.assertFalse(ok)  # the pin failure is still reported
         self.assertIn("; the driver recalculated policies 2; re-applying your values FAILED: policy 2: ", message)
         self.assertTrue(message.endswith("; " + RETURNED + "policy 2 to 23 A"), message)
-        # the refused pin and its replay, then the pinned row returns to its own maximum (not to the pin)
-        self.assertEqual(writes, [(2, 21000), (2, derive(20000, 600000)), (2, 23000)])
+        # The refused pin is retained. The repair can still write the row's legal maximum.
+        self.assertEqual(writes, [(2, 21000), (2, 23000)])
         self.assertEqual(after[2], 23000)
         self.assert_named_kept(8, after)
         # the pins map is unchanged, so the next board SET re-applies the user's value
@@ -1326,11 +1332,11 @@ class DerivedCurrentTests(LiveCase):
                 self.assertFalse(ok)
                 self.assertTrue(message.startswith(COUPLED + "; " + RETURNED + "policy 3 to 35 A; "), message)
                 self.assertIn("returning policy 2 to its maximum 23 A FAILED (policy 2: policy request failed "
-                              "(NTSTATUS 0, RM 0x1F); original limit restored and verified)", message)
+                              "(NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its "
+                              "reported maximum; original limit unchanged and verified)", message)
                 self.assertTrue(message.endswith(THROTTLE), message)
-                # the refused write and its replay of the derived record; the other unnamed current is
-                # still written, and the named currents are not
-                self.assertEqual(writes, [(2, 23000), (2, derive(20000, 600000)), (3, 35000)])
+                # Continue with the other unnamed current after verifying the refused request.
+                self.assertEqual(writes, [(2, 23000), (3, 35000)])
                 self.assertEqual((after[2], after[3]), (derive(20000, 600000), 35000))
                 self.assert_named_kept(arch, after)
                 self.assertEqual(now, 600000)  # the board request is not rolled back

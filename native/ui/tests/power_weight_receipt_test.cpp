@@ -269,4 +269,35 @@ void maxwell_power_receipt_tests() {
                "Same-value Maxwell edit has no patches or registry additions");
 }
 }
-int main(){receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}
+void original_range_receipt_tests() {
+ Temp directory;
+ const auto environment_size=GetEnvironmentVariableW(L"LOCALAPPDATA",nullptr,0);
+ std::wstring previous(environment_size,L'\0');
+ if(environment_size) previous.resize(GetEnvironmentVariableW(L"LOCALAPPDATA",previous.data(),environment_size));
+ struct RestoreEnvironment {
+  const std::wstring& value;
+  ~RestoreEnvironment(){_wputenv_s(L"LOCALAPPDATA",value.c_str());}
+ } restore{previous};
+ receipt_check(_wputenv_s(L"LOCALAPPDATA",directory.path.c_str())==0,"Isolate receipt lookup");
+ const auto capture=test::maxwell_power_receipt_capture();
+ receipt_check(original_power_range_image(capture)==capture.image,"Verified absent returns selected current image");
+ auto unknown=capture;
+ unknown.registry->push_back({L"RomOverride00",3,{0}});
+ receipt_reject([&]{original_power_range_image(unknown);},"Unowned override suppresses baseline");
+ auto receipt=make_maxwell_power_receipt(capture,{5,330000,350000});
+ const auto expected=derive_weight_receipt(receipt);
+ create_weight_receipt({},receipt);
+ receipt_reject([&]{original_power_range_image(capture);},"Pending native receipt suppresses baseline");
+ receipt.phase="active";
+ save_weight_receipt({},receipt);
+ auto current=capture;
+ current.image=expected.maxwell_plan.expected_image;
+ current.registry=expected.after;
+ receipt_check(original_power_range_image(current)==capture.image,"Verified native active returns original saved image");
+ current.registry->back().bytes[0]^=1;
+ receipt_reject([&]{original_power_range_image(current);},"Changed registry suppresses saved original");
+ current.registry=expected.after;
+ current.image.back()^=1;
+ receipt_reject([&]{original_power_range_image(current);},"Changed running image suppresses saved original");
+}
+int main(){original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_weight_host.h"
 #include "core_client.h"
+#include "../src/core/sha256.h"
 #include "clock_recovery_boot_bcd.h"
 #include "clock_recovery_logon.h"
 #include "device_restart.h"
@@ -29,12 +30,13 @@ bool target_same(const PowerWeightReceipt& r,const PowerWeightCapture& c){return
 PowerWeightReceipt active(const std::string& id){const auto dir=power_weight_receipt_directory();if(dir.empty())throw std::runtime_error("Weight receipt directory unavailable");auto r=read_weight_receipt(dir,id);auto found=discover_weight_receipt(dir,r.identity.slot,r.uuid);if(!found||found->id!=id)throw std::runtime_error("Weight receipt is not active");return r;}
 std::wstring result_path(const std::string& id){const auto directory=full(power_weight_receipt_directory());if(directory.empty())throw std::runtime_error("Weight receipt directory unavailable");for(unsigned i=0;i<128;++i){auto path=directory+L"\\verify-"+wide(id)+L"-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L"-"+std::to_wstring(i)+L".json";HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(h!=INVALID_HANDLE_VALUE){CloseHandle(h);return path;}if(GetLastError()!=ERROR_FILE_EXISTS)break;}throw std::runtime_error("Cannot reserve verification result");}
 bool valid_result(const std::wstring& path,const std::string& id){const auto root=full(power_weight_receipt_directory()),p=full(path);if(root.empty()||p.empty())return false;const auto at=p.find_last_of(L"\\/");return at!=std::wstring::npos&&_wcsicmp(root.c_str(),p.substr(0,at).c_str())==0&&p.substr(at+1).rfind(L"verify-"+wide(id)+L"-",0)==0&&p.size()>5&&_wcsicmp(p.c_str()+p.size()-5,L".json")==0;}
-PowerWeightBoundaryResult verify_child(const std::wstring& exe,const std::wstring& core,const PowerWeightReceipt& receipt,bool original,bool staged=false){PowerWeightBoundaryResult result;std::wstring path;try{path=result_path(receipt.id);PROCESS_INFORMATION pi{};const auto cmd=quote(exe)+L" --weight-verify-child "+wide(receipt.id)+(original?L" original ":staged?L" staged ":L" expected ")+quote(path)+L" "+quote(core);if(!spawn(exe,cmd,pi))throw std::runtime_error("Cannot launch fresh verification process");CloseHandle(pi.hThread);const auto status=WaitForSingleObject(pi.hProcess,30000);if(status==WAIT_TIMEOUT){TerminateProcess(pi.hProcess,1);const auto stopped=WaitForSingleObject(pi.hProcess,5000);CloseHandle(pi.hProcess);result=power_weight_child_timeout(stopped==WAIT_OBJECT_0);throw std::runtime_error("Fresh verification timed out");}DWORD exit_code=1;const bool exited=status==WAIT_OBJECT_0&&GetExitCodeProcess(pi.hProcess,&exit_code);CloseHandle(pi.hProcess);if(!exited||exit_code)throw std::runtime_error("Fresh verification process failed");const auto doc=read_profile(path,65536);if(!doc.is_object()||doc.value("format",std::string())!="druta-weight-verify"||doc.value("id",std::string())!=receipt.id||!doc.contains("original")||!doc["original"].is_boolean()||doc["original"].get<bool>()!=original||doc.value("staged",false)!=staged||!doc.contains("ok")||!doc["ok"].is_boolean()||!doc.contains("message")||!doc["message"].is_string())throw std::runtime_error("Fresh verification result malformed");result.ok=doc["ok"].get<bool>();result.message=doc["message"].get<std::string>();result.retryable=staged&&doc.value("retryable",false);result.image_matches_timing_pending=!staged&&!result.ok&&doc.value("image_matches_timing_pending",false);}catch(const std::exception& e){result.message=e.what();}if(!path.empty())DeleteFileW(path.c_str());return result;}
+PowerWeightBoundaryResult verify_child(const std::wstring& exe,const std::wstring& core,const PowerWeightReceipt& receipt,bool original,bool staged=false){PowerWeightBoundaryResult result;std::wstring path;try{path=result_path(receipt.id);PROCESS_INFORMATION pi{};const auto cmd=quote(exe)+L" --weight-verify-child "+wide(receipt.id)+(original?L" original ":staged?L" staged ":L" expected ")+quote(path)+L" "+quote(core);if(!spawn(exe,cmd,pi))throw std::runtime_error("Cannot launch fresh verification process");CloseHandle(pi.hThread);const auto status=WaitForSingleObject(pi.hProcess,30000);if(status==WAIT_TIMEOUT){TerminateProcess(pi.hProcess,1);const auto stopped=WaitForSingleObject(pi.hProcess,5000);CloseHandle(pi.hProcess);result=power_weight_child_timeout(stopped==WAIT_OBJECT_0);throw std::runtime_error("Fresh verification timed out");}DWORD exit_code=1;const bool exited=status==WAIT_OBJECT_0&&GetExitCodeProcess(pi.hProcess,&exit_code);CloseHandle(pi.hProcess);if(!exited||exit_code)throw std::runtime_error("Fresh verification process failed");const auto doc=read_profile(path,65536);if(!doc.is_object()||doc.value("format",std::string())!="druta-weight-verify"||doc.value("id",std::string())!=receipt.id||!doc.contains("original")||!doc["original"].is_boolean()||doc["original"].get<bool>()!=original||doc.value("staged",false)!=staged||!doc.contains("ok")||!doc["ok"].is_boolean()||!doc.contains("message")||!doc["message"].is_string())throw std::runtime_error("Fresh verification result malformed");result.ok=doc["ok"].get<bool>();result.message=doc["message"].get<std::string>();result.retryable=(staged||receipt.feedback_edit.has_value()||receipt.board_ceiling.has_value())&&doc.value("retryable",false);result.image_matches_timing_pending=!staged&&!result.ok&&doc.value("image_matches_timing_pending",false);}catch(const std::exception& e){result.message=e.what();}if(!path.empty())DeleteFileW(path.c_str());return result;}
 int verify_main(const std::string& id,bool original,bool staged,const std::wstring& result,const std::wstring& core) {
  if(!valid_result(result,id)||full(core).empty())return 1;
- bool ok=false,retryable=false,image_matches_timing_pending=false;std::string message;
+ bool ok=false,retryable=false,image_matches_timing_pending=false,retry_transient=staged;std::string message;
  try {
   const auto receipt=active(id);
+  retry_transient=staged || receipt.feedback_edit.has_value() || receipt.board_ceiling.has_value();
   if(staged&&(!receipt.is_pascal_clocks()||receipt.phase!="clock_initializing"))
    throw std::runtime_error("A staged clock proof requires the current initializing clock receipt");
   // Once the image loads, release the temporary registry records immediately.
@@ -42,7 +44,7 @@ int verify_main(const std::string& id,bool original,bool staged,const std::wstri
   const auto timing=staged?std::optional<PascalTimingSample>{}:receipt_timing_sample(receipt,
                       original?PascalTimingPhase::original:PascalTimingPhase::applied);
   const auto capture=capture_power_weights_from_core(full(core),receipt.identity.slot,receipt.uuid,true,
-                                                     receipt.is_pascal_clocks()||receipt.is_maxwell_power(),timing.has_value());
+                                                     receipt.is_pascal_clocks()||receipt.is_maxwell_power(),timing.has_value(),receipt.board_ceiling.has_value(),receipt.feedback_edit.has_value());
   if(!target_same(receipt,capture))throw std::runtime_error("Fresh verification adapter mismatch");
   if(receipt.is_maxwell_power() &&
      (capture.adapter.size!=sizeof(capture.adapter)||!capture.adapter.nvapi_ok||!capture.adapter.nvapi_selected||
@@ -51,16 +53,34 @@ int verify_main(const std::string& id,bool original,bool staged,const std::wstri
       capture.target.device_id!=receipt.identity.device_id||capture.target.subsystem_id!=receipt.identity.subsystem_id||
       capture.target.architecture!=receipt.identity.architecture))
    throw std::runtime_error("Fresh Maxwell power capture is not paired to the selected GPU");
+  const auto derived=derive_weight_receipt(receipt);
+  if(receipt.feedback_edit || receipt.board_ceiling){
+   const auto& expected=original?receipt.image:receipt.feedback_edit?*derived.plan.expected_image:derived.maxwell_plan.expected_image;
+   validate_firmware_proof_components(capture,expected);
+  }
   if(!capture.windows||capture.windows->slot!=receipt.windows.slot||
      capture.windows->instance_id!=receipt.windows.instance_id||capture.windows->driver_key!=receipt.windows.driver_key||
      capture.registry_availability!=VoltagePolicyAvailability::available||!capture.registry||
      !power_weight_verify_registry(receipt,*capture.registry,original,staged))
    throw std::runtime_error("Fresh verification Windows target or registry differs");
-  const auto derived=derive_weight_receipt(receipt);
-  if(receipt.is_maxwell_power()) {
-   ok=capture.image_availability==VoltagePolicyAvailability::available&&
-      capture.image==(original?receipt.image:derived.maxwell_plan.expected_image);
-   message=ok?"Complete selected Maxwell power image verified":"Complete selected Maxwell power image differs";
+  if(receipt.feedback_edit){
+   ok=matches_feedback_capture(receipt,derived,capture,original);
+   message=ok?(original?"Original firmware feedback default, complete ROM, INFO, CONTROL and registry restored":
+                        "Firmware default loaded; complete ROM, INFO, ordinary requests and registry verified"):
+              "Firmware feedback ROM, INFO, ordinary requests or driver identity differ";
+   retryable=!ok && (capture.image_availability==VoltagePolicyAvailability::transient ||
+                     capture.info_availability==VoltagePolicyAvailability::transient);
+  } else if(receipt.is_maxwell_power()) {
+   const auto image_proof=verify_power_firmware_image(capture,original?receipt.image:derived.maxwell_plan.expected_image,
+                                                       receipt.board_ceiling.has_value());
+   ok=image_proof.ok;retryable=image_proof.retryable;message=image_proof.message;
+   if(ok&&receipt.board_ceiling){
+    const auto& b=*receipt.board_ceiling;
+    const auto& expected=original?receipt.image:derived.maxwell_plan.expected_image;
+    ok=capture.board_ceiling&&matches_board_ceiling(*capture.board_ceiling,b,
+       original?b.maximum_mw:receipt.maxwell_power->requested_max_mw,druta::sha256_hex(expected.data(),expected.size()));
+    message=ok?"Board maximum and unchanged requested power verified":"Live board policy or NVML constraints differ";
+   }
   } else if(receipt.is_pascal_clocks()) {
    ok=capture.image_availability==VoltagePolicyAvailability::available&&
       capture.image==(original?receipt.image:derived.clock_plan.image);
@@ -84,7 +104,7 @@ int verify_main(const std::string& id,bool original,bool staged,const std::wstri
    ok=checked.ok;message=checked.message;
   }
  } catch(const VoltageEquationEvidenceError& error) {
-  retryable=staged&&error.kind==VoltagePolicyAvailability::transient;
+  retryable=retry_transient&&error.kind==VoltagePolicyAvailability::transient;
   message=error.what();
  } catch(const std::exception& error) { message=error.what(); }
  try {
@@ -404,10 +424,10 @@ int helper(const PowerWeightHostRequest& request,bool supervised=false){bool par
  if(request.arm_safe_mode && (!supervised || !ratio_change(receipt) ||
     !clock_logon_recovery_armed(receipt) || !clock_recovery_boot_is_armed(receipt.id)))
   throw std::runtime_error("Requested Safe Mode recovery is no longer armed. Clock staging was canceled.");
- dc_gpu_identity opened{};try{const auto initial=capture_power_weights_from_core(full(request.core),receipt.identity.slot,receipt.uuid,true,receipt.is_pascal_clocks()||receipt.is_maxwell_power());if(!target_same(receipt,initial))throw std::runtime_error("Weight helper adapter mismatch");opened=initial.adapter;}catch(const VoltageEquationEvidenceError& e){if(request.operation!=PowerWeightOperation::remove||(e.kind!=VoltagePolicyAvailability::transient&&e.kind!=VoltagePolicyAvailability::unsupported))throw;}
+ dc_gpu_identity opened{};try{const auto initial=capture_power_weights_from_core(full(request.core),receipt.identity.slot,receipt.uuid,true,receipt.is_pascal_clocks()||receipt.is_maxwell_power(),false,receipt.board_ceiling.has_value(),receipt.feedback_edit.has_value());if(!target_same(receipt,initial))throw std::runtime_error("Weight helper adapter mismatch");opened=initial.adapter;}catch(const VoltageEquationEvidenceError& e){if(request.operation!=PowerWeightOperation::remove||(e.kind!=VoltagePolicyAvailability::transient&&e.kind!=VoltagePolicyAvailability::unsupported))throw;}
  std::wstring live_service;
  if(receipt.is_pascal_clocks() && opened.size==sizeof(opened))verify_clock_recovery_binding(receipt,false,&live_service);
- PowerWeightTransactionApi api;api.capture=[&](dc_gpu*,bool registry){return capture_power_weights_from_core(full(request.core),receipt.identity.slot,receipt.uuid,registry,receipt.is_pascal_clocks()||receipt.is_maxwell_power(),receipt.is_pascal_clocks()&&receipt_timing_sample(receipt,PascalTimingPhase::previous).has_value());};api.persist=[&](const auto& r,bool create){if(create){const auto existing=active(r.id);auto normalized=r;normalized.phase=existing.phase;normalized.message=existing.message;normalized.issued_names=existing.issued_names;normalized.refresh_requested=existing.refresh_requested;normalized.uncertain=existing.uncertain;if(encode_weight_receipt(normalized)!=encode_weight_receipt(existing))throw std::runtime_error("Prepared weight receipt differs");}save_weight_receipt(dir,r);};api.clear_active=[&](const auto& r){return clear_active_weight_receipt(dir,r);};api.write=[&](const auto& t,const auto& before,const auto& after,const auto& journal){if(receipt.is_pascal_clocks())return write_clock_records(receipt,t,before,after,journal,&live_service);return write_power_weight_registry(t,before,after,journal);};api.restart=[&](const auto& t){DeviceRestartTarget wanted{t.slot,std::wstring(t.instance_id.begin(),t.instance_id.end()),L"selected GPU"};DeviceRestartApi a;a.enumerate=enumerate_restart_targets;a.started=restart_target_started;a.launch_child=[&](const auto& device,uint32_t timeout){return receipt.is_pascal_clocks()?launch_clock_restart_child(own(),device,timeout):launch_device_restart_child(own(),device,timeout);};const auto v=restart_device(wanted,a);return power_weight_restart_result(v);};api.recovery_registry=[](const auto& r){return r.is_pascal_clocks()?read_clock_recovery_binding(r):recover_registry(r);};api.fresh_verify=[&](const auto& r,bool original){return verify_child(own(),full(request.core),r,original);};api.fresh_verify_staged=[&](const auto& r){return verify_child(own(),full(request.core),r,false,true);};api.wait_clock_ready=[](){Sleep(400);};PowerWeightTransaction transaction(api,reinterpret_cast<dc_gpu*>(1),opened);const auto result=transaction.run(request.operation,receipt,request.operation==PowerWeightOperation::verify&&receipt.restoring);
+ PowerWeightTransactionApi api;api.capture=[&](dc_gpu*,bool registry){return capture_power_weights_from_core(full(request.core),receipt.identity.slot,receipt.uuid,registry,receipt.is_pascal_clocks()||receipt.is_maxwell_power(),receipt.is_pascal_clocks()&&receipt_timing_sample(receipt,PascalTimingPhase::previous).has_value(),receipt.board_ceiling.has_value(),receipt.feedback_edit.has_value());};api.persist=[&](const auto& r,bool create){if(create){const auto existing=active(r.id);auto normalized=r;normalized.phase=existing.phase;normalized.message=existing.message;normalized.issued_names=existing.issued_names;normalized.refresh_requested=existing.refresh_requested;normalized.uncertain=existing.uncertain;if(encode_weight_receipt(normalized)!=encode_weight_receipt(existing))throw std::runtime_error("Prepared weight receipt differs");}save_weight_receipt(dir,r);};api.clear_active=[&](const auto& r){return clear_active_weight_receipt(dir,r);};api.write=[&](const auto& t,const auto& before,const auto& after,const auto& journal){if(receipt.is_pascal_clocks())return write_clock_records(receipt,t,before,after,journal,&live_service);return write_power_weight_registry(t,before,after,journal);};api.restart=[&](const auto& t){DeviceRestartTarget wanted{t.slot,std::wstring(t.instance_id.begin(),t.instance_id.end()),L"selected GPU"};DeviceRestartApi a;a.enumerate=enumerate_restart_targets;a.started=restart_target_started;a.launch_child=[&](const auto& device,uint32_t timeout){return receipt.is_pascal_clocks()?launch_clock_restart_child(own(),device,timeout):launch_device_restart_child(own(),device,timeout);};const auto v=restart_device(wanted,a);return power_weight_restart_result(v);};api.recovery_registry=[](const auto& r){return r.is_pascal_clocks()?read_clock_recovery_binding(r):recover_registry(r);};api.fresh_verify=[&](const auto& r,bool original){return verify_child(own(),full(request.core),r,original);};api.fresh_verify_staged=[&](const auto& r){return verify_child(own(),full(request.core),r,false,true);};api.wait_clock_ready=[](){Sleep(400);};PowerWeightTransaction transaction(api,reinterpret_cast<dc_gpu*>(1),opened);const auto result=transaction.run(request.operation,receipt,request.operation==PowerWeightOperation::verify&&receipt.restoring);
  if(supervised&&!result.ok) {
   auto journal=active(receipt.id);
   if(unused_clock_preparation(journal)&&journal.message!=result.message) {
@@ -544,6 +564,25 @@ bool is_clock_rescue_driver(const std::wstring& service,const std::wstring& prov
  // the same four-digit key, even with the same PCI instance.
  return !service.empty() && _wcsicmp(service.c_str(),L"BasicDisplay") &&
         (!_wcsicmp(provider.c_str(),L"NVIDIA") || !_wcsicmp(provider.c_str(),L"NVIDIA Corporation"));
+}
+void validate_firmware_proof_components(const PowerWeightCapture& capture,const std::vector<uint8_t>& expected) {
+ if(capture.image_availability==VoltagePolicyAvailability::available && capture.image!=expected)
+  throw VoltageEquationEvidenceError("Complete selected firmware image differs",VoltagePolicyAvailability::invalid);
+ if(!capture.windows && !capture.registry && capture.registry_availability==VoltagePolicyAvailability::transient)
+  throw VoltageEquationEvidenceError(capture.registry_message.empty()?"Fresh registry read unavailable":capture.registry_message,
+                                    VoltagePolicyAvailability::transient);
+}
+PowerWeightBoundaryResult verify_power_firmware_image(const PowerWeightCapture& capture,
+ const std::vector<uint8_t>& expected,bool board_ceiling) {
+ PowerWeightBoundaryResult proof;
+ if(capture.image_availability!=VoltagePolicyAvailability::available){
+  proof.retryable=board_ceiling && capture.image_availability==VoltagePolicyAvailability::transient;
+  proof.message=capture.image_message.empty()?"Complete selected firmware image unavailable":capture.image_message;
+  return proof;
+ }
+ proof.ok=capture.image==expected;
+ proof.message=proof.ok?"Complete selected Maxwell power image verified":"Complete selected Maxwell power image differs";
+ return proof;
 }
 PowerWeightBoundaryResult power_weight_child_timeout(bool exit_confirmed){PowerWeightBoundaryResult out;out.timed_out=true;out.uncertain=true;out.cleanup_pending=!exit_confirmed;out.message="Fresh verification timed out";return out;}
 PowerWeightBoundaryResult power_weight_restart_result(const DeviceRestartResult& value){PowerWeightBoundaryResult out;out.ok=value.ok;out.reboot_required=value.reboot_required;out.uncertain=value.uncertain;out.message=value.message;return out;}

@@ -146,6 +146,8 @@ Words CurrentLimits::probe_info(const PowerLayout& layout) {
         rm_.power.reset();
         rm_.layout_choice.reset();
         out.error = transient(request_failed(r.result, r.packet[16]));
+        if (r.result.outcome == EscapeOutcome::issued) out.error.ntstatus = r.result.ntstatus;
+        out.error.rm_status = r.packet[16];
         return out;
     }
     // .fixed marks a rejection that is a property of this layout on this driver (its size, or a
@@ -157,6 +159,8 @@ Words CurrentLimits::probe_info(const PowerLayout& layout) {
         }
         out.error = transient("policy info layout rejected (RM 0x" + hex_upper(r.packet[16]) + ")",
                               get_size_rejected(r.packet[16]));
+        out.error.ntstatus = r.result.ntstatus;
+        out.error.rm_status = r.packet[16];
         return out;
     }
     std::vector<std::uint32_t> info(r.packet.begin() + 17, r.packet.end());
@@ -360,6 +364,8 @@ Words CurrentLimits::rm(std::uint32_t command, const std::vector<std::uint32_t>*
             return out;
         }
         out.error = transient(request_failed(r.result, r.packet[16]));
+        if (r.result.outcome == EscapeOutcome::issued) out.error.ntstatus = r.result.ntstatus;
+        out.error.rm_status = r.packet[16];
         return out;
     }
     out.words = std::vector<std::uint32_t>(r.packet.begin() + 17, r.packet.end());
@@ -518,7 +524,7 @@ StateResult CurrentLimits::state(ConfirmDerivedClamp confirm, void* context) {
     return out;
 }
 
-std::vector<CurrentRow> CurrentLimits::get_current_limits(ConfirmDerivedClamp confirm, void* context) {
+std::vector<CurrentRow> CurrentLimits::get_current_limits(ConfirmDerivedClamp confirm, void* context, RmError* failure) {
     // `error` is every reason a policy is unavailable (shown in the UI and diagnostics).
     // `read_error` is the part that is a failed READ - what profiles and Reset all must not hide.
     // The rest is an interface this build does not understand, for which no control exists; it
@@ -533,6 +539,7 @@ std::vector<CurrentRow> CurrentLimits::get_current_limits(ConfirmDerivedClamp co
     }
     StateResult s = state(confirm, context);
     if (s.error.kind != RmErrorKind::none) {
+        if (failure) *failure = s.error;
         error = s.error.message;
         read_error = s.error.kind == RmErrorKind::unsupported && !established_before ? "" : s.error.message;
         last_rows.clear();
@@ -569,8 +576,7 @@ SetResult CurrentLimits::set_current_limit_ma(std::int64_t policy, std::int64_t 
 
 SetResult CurrentLimits::set_unpinned(std::int64_t policy, std::int64_t ma, ConfirmDerivedClamp confirm, void* context) {
     // Change one policy and verify stored AND effective limits. Preserve all other control bytes.
-    // If verification fails, replay only this policy's original record and report whether
-    // restoration verified.
+    // Verify recovery after a failure. Only a directly writable original request can be replayed.
     const GenerationPolicies specs = rm_.generation_policies();
     bool supported = false;
     for (std::size_t i = 0; i < specs.count; ++i)
@@ -633,21 +639,22 @@ SetResult CurrentLimits::set_unpinned(std::int64_t policy, std::int64_t ma, Conf
     }
     // This also runs when the SET itself failed: an uncertain write must not be mistaken for proof
     // that nothing changed.
-    std::vector<std::uint32_t> restore = original;
-    restore[mask_word] = std::uint32_t{1} << policy;
-    std::string note;
-    Words replay = rm(kControlSet, &restore, std::nullopt, false);
-    if (!replay.words) {
-        note = "restoration could not be verified: " + replay.error.message;
+    if (!derived_clamp) {
+        std::vector<std::uint32_t> restore = original;
+        restore[mask_word] = std::uint32_t{1} << policy;
+        Words replay = rm(kControlSet, &restore, std::nullopt, false);
+        if (!replay.words) return {false, failure + "; restoration could not be verified: " + replay.error.message};
     } else {
-        StateResult restored = state(confirm, context);
-        if (restored.error.kind != RmErrorKind::none)
-            note = "restoration could not be verified: " + restored.error.message;
-        else if (!restored.control || *restored.control != original || limits_of(restored.rows) != before)
-            note = "restoration could not be verified: restoration read-back disagrees";
-        else
-            note = "original current limit restored and verified";
+        failure += "; direct restoration skipped: previous current exceeded its reported maximum";
     }
+    std::string note;
+    StateResult restored = state(confirm, context);
+    if (restored.error.kind != RmErrorKind::none)
+        note = "restoration could not be verified: " + restored.error.message;
+    else if (!restored.control || *restored.control != original || limits_of(restored.rows) != before)
+        note = "restoration could not be verified: restoration read-back disagrees";
+    else
+        note = derived_clamp ? "original current limit unchanged and verified" : "original current limit restored and verified";
     return {false, failure + "; " + note};
 }
 
@@ -772,16 +779,20 @@ ReadPoliciesResult CurrentLimits::read_power_policies(ConfirmDerivedClamp confir
     // a named policy read correctly earlier this session keeps its slider through a failed read
     // (get_current_limits then returns nothing)
     std::uint32_t named = 0;
-    for (const CurrentRow& row : get_current_limits(confirm, context))
+    RmError first_failure;
+    for (const CurrentRow& row : get_current_limits(confirm, context, &first_failure))
         if (row.policy < 32) named |= std::uint32_t{1} << row.policy;
     named |= established;
     std::optional<PolicyTable> table = last_policy_table;
     if (!table) {
         PolicyTableResult read = policy_table();
         if (!read.table) {
-            out.error = read.error.message;
-            out.legacy_power_pair = read.error.legacy_power_pair;
-            out.table_error_kind = read.error.kind;
+            // If reacquiring the rejected transport did not reach a policy GET, retain the
+            // issued request's diagnostic. A completed retry or a fixed capability finding wins.
+            out.table_error = !rm_.power && read.error.kind == RmErrorKind::transient &&
+                              !read.error.ntstatus && first_failure.ntstatus ? first_failure : read.error;
+            out.error = out.table_error.message;
+            out.legacy_power_pair = out.table_error.legacy_power_pair;
             return out;
         }
         table = std::move(read.table);
@@ -870,7 +881,8 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
     std::map<std::uint32_t, std::size_t> words;  // ascending q, as Python's dict
     for (std::uint32_t q = 0; q < 32; ++q)
         if (mask >> q & 1) words[q] = static_cast<std::size_t>(limit_word(layout, q));
-    const std::int32_t unit = row_of(rows.rows, policy)->unit;
+    const PolicyRow& prior = *row_of(rows.rows, policy);
+    const std::int32_t unit = prior.unit;
     const std::size_t w = words[p];
     if (control[w] == value) {
         out.ok = true;
@@ -941,8 +953,32 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
             }
         }
     }
-    // This also runs when the SET itself failed: replay the original record and say whether the
-    // limit word read back as it was.
+    // A board-derived request above a current's own maximum is not a legal direct SET.
+    // Check the original control and effective limits without issuing a second request.
+    if (unit == kPolicyUnitMa && prior.requested > prior.maximum) {
+        PolicyTableResult again = policy_table();
+        std::string note;
+        if (!again.table) {
+            note = "restoration could not be verified: " + again.error.message;
+        } else {
+            bool matches = again.table->layout == table.layout && again.table->info == table.info &&
+                           again.table->control == table.control;
+            if (matches) {
+                const auto after = policy_rows(layout, table.info, control, status_of(*again.table), 0,
+                                               std::nullopt, {}, std::nullopt);
+                matches = after.in_bounds && after.rows.size() == rows.rows.size() &&
+                          std::equal(rows.rows.begin(), rows.rows.end(), after.rows.begin(),
+                                     [](const PolicyRow& a, const PolicyRow& b) {
+                                         return a.limit == b.limit && a.consistent == b.consistent;
+                                     });
+            }
+            note = matches ? "original limit unchanged and verified" :
+                             "restoration could not be verified: restoration read-back disagrees";
+        }
+        out.message = name + ": " + *failure + "; direct restoration skipped: previous current exceeded its reported maximum; " + note;
+        return out;
+    }
+    // For an ordinary request, replay the original record even when the SET itself failed.
     std::vector<std::uint32_t> restore = control;
     restore[static_cast<std::size_t>(mask_word)] = std::uint32_t{1} << p;
     std::string note;

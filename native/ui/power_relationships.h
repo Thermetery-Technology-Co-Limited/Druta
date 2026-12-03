@@ -10,6 +10,13 @@
 namespace druta::ui {
 struct PowerRelationshipIdentity {std::string slot;uint32_t architecture=0,device_id=0,subsystem_id=0;};
 struct PowerRelationshipLayout {uint32_t info_command=0x2080a618,info_size=20512,policy_base=0xcc,policy_stride=0x104;};
+struct FirmwareFeedbackGeometry {
+ uint32_t control_bytes,control_base,control_stride,status_bytes,status_base,status_stride,status_mask_word;
+ uint32_t integral_offset=32,control_mask_offset=16;
+};
+// Both 8620-byte INFO variants have the same CONTROL record. A live capture
+// supplies the STATUS size to bind the complete native layout as well.
+std::optional<FirmwareFeedbackGeometry> firmware_feedback_geometry(const PowerRelationshipLayout&,uint32_t status_bytes=0);
 bool power_relationship_layout_supported(const PowerRelationshipLayout&);
 bool power_policy_info_layout_supported(const PowerRelationshipLayout&);
 struct PowerRelationshipTarget {uint32_t policy=0,type=0,channel=0,unit=0,minimum=0,default_value=0,maximum=0;}; // unit:0 mW,1 mA
@@ -26,7 +33,7 @@ struct PowerRelationshipReport {
  bool policies_available=false;
 };
 PowerRelationshipReport decode_power_relationships(const PowerRelationshipLayout&,const std::vector<uint8_t>& info);
-struct PowerWeightImagePolicy {uint32_t index=0,bios_type=0;std::optional<PowerRelationshipTarget> metadata;bool qualified=false;std::string reason;};
+struct PowerWeightImagePolicy {uint32_t index=0,bios_type=0;std::optional<PowerRelationshipTarget> metadata;bool qualified=false;std::string reason;std::vector<std::string> header_roles;std::optional<uint32_t> maximum_offset;};
 struct PowerWeightImageRelationship {uint32_t index=0,kind=0,target=0,offset=0;std::optional<uint16_t> weight_raw;bool qualified=false;std::string reason;};
 struct PowerWeightImage {
  bool ok=false,relationships_available=false;std::string message,relationship_message;
@@ -39,6 +46,7 @@ PowerWeightImage inspect_power_weight_image(const std::vector<uint8_t>& image,
 // Read-only comparison of a firmware policy definition with a fresh configured INFO row.
 const char* firmware_power_policy_evidence(const PowerWeightImagePolicy&,const PowerRelationshipReport&);
 uint16_t power_weight_raw(double multiplier); // Throws unless exact unsigned Q4.12.
+struct FirmwareFeedbackEdit { uint32_t policy; uint16_t expected_raw, requested_raw; bool lower=false; };
 struct PowerWeightRequest {uint32_t index=0;double multiplier=1;std::optional<uint16_t> expected_raw;};
 struct PowerWeightPatch {uint32_t offset=0;std::vector<uint8_t> before,after;};
 struct PowerWeightSelection {uint32_t index=0,offset=0,target=0;uint16_t before_raw=0,after_raw=0;PowerRelationshipTarget metadata;}; // offset is record base; weight is +2
@@ -50,6 +58,10 @@ struct PowerWeightPlan {
 };
 PowerWeightPlan plan_power_relationship_weights(const std::vector<uint8_t>& image,const PowerRelationshipIdentity&,
  const PowerRelationshipLayout&,const std::vector<uint8_t>& info,const std::vector<PowerWeightRequest>&);
+// The verified V30 board-policy route tightens one loaded firmware default ratio.
+PowerWeightPlan plan_firmware_feedback(const std::vector<uint8_t>& image,const PowerRelationshipIdentity&,
+ const PowerRelationshipLayout&,const std::vector<uint8_t>& info,const std::vector<uint8_t>& control,
+ const FirmwareFeedbackEdit&);
 struct PowerWeightVerification {bool ok=false;std::string message;bool image_verified=false;};
 // Exact INFO preservation is mandatory. Supplying an image additionally
 // verifies complete planned/original image equality; no archive hash repair.

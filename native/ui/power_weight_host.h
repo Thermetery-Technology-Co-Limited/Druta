@@ -22,6 +22,8 @@ void cancel_unused_clock_preparation(const PowerWeightReceipt&,const std::wstrin
 ClockWorkerCompletion run_clock_worker(const std::wstring& exe,std::wstring command,uint32_t timeout_ms);
 bool is_clock_rescue_driver(const std::wstring& service,const std::wstring& provider);
 bool power_weight_host_gate(uint32_t,const std::function<bool(uint32_t)>& wait_parent,const std::function<void()>& admitted);
+void validate_firmware_proof_components(const PowerWeightCapture&,const std::vector<uint8_t>& expected);
+PowerWeightBoundaryResult verify_power_firmware_image(const PowerWeightCapture&,const std::vector<uint8_t>& expected,bool board_ceiling);
 PowerWeightBoundaryResult power_weight_child_timeout(bool exit_confirmed);
 PowerWeightBoundaryResult power_weight_restart_result(const DeviceRestartResult&);
 bool power_weight_verify_result(const ProfileJson&,const std::string& receipt_id,bool original);

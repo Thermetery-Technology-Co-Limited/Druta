@@ -18,7 +18,8 @@ int fake_child(int argc,wchar_t** argv){
  if(frame->slot[6]=='5'){InterlockedExchange(&frame->state,timing_cuda_protocol::cleanup);std::snprintf(frame->message,sizeof(frame->message),"CUDA driver export unavailable: cuMemcpyDtoD_v2");frame->result_flags=0;InterlockedExchange(&frame->state,timing_cuda_protocol::failed);UnmapViewOfFile(frame);return 1;}
  if(frame->slot[6]=='6'){WaitForSingleObject(stop,30000);InterlockedExchange(&frame->state,timing_cuda_protocol::cleanup);Sleep(30000);return 0;}
 
- WaitForSingleObject(stop,30000);InterlockedExchange(&frame->state,timing_cuda_protocol::cleanup);frame->result_flags=timing_cuda_protocol::clean|timing_cuda_protocol::cancelled;InterlockedExchange(&frame->state,timing_cuda_protocol::done);UnmapViewOfFile(frame);return 0;
+ WaitForSingleObject(stop,30000);InterlockedExchange(&frame->state,timing_cuda_protocol::cleanup);if(frame->slot[6]=='7')Sleep(600);
+ frame->result_flags=timing_cuda_protocol::clean|timing_cuda_protocol::cancelled;InterlockedExchange(&frame->state,timing_cuda_protocol::done);UnmapViewOfFile(frame);return 0;
 }
 TimingCudaProcessStatus wait_state(TimingCudaProcess& p,bool wanted_copy){TimingCudaProcessStatus status;for(int i=0;i<200;++i){status=p.poll();if(status.finished||(wanted_copy&&status.copying))break;Sleep(10);}return status;}
 }
@@ -26,6 +27,11 @@ int wmain(int argc,wchar_t** argv){
  if(argc>1&&std::wcscmp(argv[1],L"--timing-cuda-worker")==0)return fake_child(argc,argv);
  wchar_t exe[32768]{};CHECK(GetModuleFileNameW(nullptr,exe,32768)>0);std::string error;
  auto good=make_timing_cuda_process(exe);CHECK(good->start("0000:01:00.0",5000,error));CHECK(wait_state(*good,true).copying);auto done=good->stop(500,2000);CHECK(done.finished&&done.ok&&!done.cleanup_pending&&!good->pending());
+ auto slow=make_timing_cuda_process(exe);
+ CHECK(slow->start("0000:07:00.0",5000,error));
+ CHECK(wait_state(*slow,true).copying);
+ done=slow->stop_capture();
+ CHECK(done.finished&&done.ok&&!done.cleanup_pending&&!slow->pending());
  auto early=make_timing_cuda_process(exe);CHECK(early->start("0000:02:00.0",5000,error));auto failed=wait_state(*early,false);CHECK(failed.finished&&!failed.ok&&!early->pending());
  auto malformed=make_timing_cuda_process(exe);CHECK(malformed->start("0000:03:00.0",5000,error));failed=wait_state(*malformed,false);CHECK(!failed.ok);failed=malformed->stop(20,2000);CHECK(failed.finished&&!failed.ok&&!malformed->pending());
  auto blocked=make_timing_cuda_process(exe);CHECK(blocked->start("0000:04:00.0",5000,error));CHECK(wait_state(*blocked,true).copying);const auto began=GetTickCount64();failed=blocked->stop(20,2000);CHECK(failed.finished&&!failed.ok&&!failed.cleanup_pending&&!blocked->pending()&&GetTickCount64()-began<4000);

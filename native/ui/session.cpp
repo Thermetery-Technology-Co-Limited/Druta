@@ -178,6 +178,7 @@ struct Session::Impl {
     ~Impl() { if (thread) CloseHandle(thread); if (wake) CloseHandle(wake); DeleteCriticalSection(&lock); }
     void publish_locked() {
         state.verifying_clock_offsets = state.busy && command.operation == Command::Operation::verify_all_clock_offsets;
+        state.identity_mismatch=identity_mismatch;
         ++state.revision; published = std::make_shared<SessionSnapshot>(state);
     }
     void signal() { if (wake) SetEvent(wake); }
@@ -249,6 +250,7 @@ struct Session::Impl {
             for (auto& row : fresh.rail_controls) row.state.availability = Availability::transient;
         }
         if (!fresh.connected) {
+            fresh.original_board_power_range.reset();
             fresh.telemetry_valid = false;
             for (auto& c : fresh.controls)
                 if (c.availability == Availability::available) c.availability = Availability::transient;

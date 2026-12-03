@@ -487,9 +487,14 @@ class FailureTests(PolicyCase):
         )
         self.assertEqual((status, error.kind, count.value), (native.DC_E_UNAVAILABLE, native.DC_ERR_TRANSIENT, 0))
         self.assertEqual(error.message, b"policy request failed (NTSTATUS 0, RM 0x23)")
+        self.assertEqual((error.has_ntstatus, error.ntstatus, error.rm_status), (1, 0, 0x23))
         self.assertEqual(failures, [])
-        self.assertEqual([entry[1][14] for entry in side.driver.log], [base.INFO, base.INFO])
+        # RM 0x23 invalidates the client. This rig has no public getter to capture a fresh
+        # envelope, so the fallback cannot issue another INFO on the rejected client.
+        self.assertEqual([entry[1][14] for entry in side.driver.log], [base.INFO])
+        self.assertIsNone(gpu._current_limit_transport)
         side.driver.refuse = None
+        gpu._current_limit_transport = (list(side.header), dict(FIELDS))
         recovered_rows, recovery_error = gpu.read_power_policies()
         self.assertTrue(recovered_rows)
         self.assertIsNone(recovery_error)
