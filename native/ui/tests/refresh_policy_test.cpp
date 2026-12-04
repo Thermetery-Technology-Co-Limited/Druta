@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "../refresh_policy.h"
+#include "../renderer_recovery.h"
 
 #include <cmath>
 #include <cstdio>
@@ -140,6 +141,31 @@ void renderer_backoff_preserves_services() {
     policy.set_maintenance_required(false, 10.6);
     check(std::isinf(policy.wait_seconds(10.6, 99.0)), "renderer retry does not wake a fully paused app");
 }
+
+void stranded_device_replacement() {
+    druta::ui::RendererRecovery recovery;
+    check(!recovery.replacement_due(1000.0), "time without a failed attempt (minimized, paused) replaces nothing");
+    recovery.failed(10.0);
+    recovery.failed(10.25);
+    recovery.failed(11.75);
+    check(!recovery.replacement_due(11.75), "a device that is lost briefly is kept");
+    recovery.presented();
+    check(!recovery.replacement_due(13.0), "a presented frame clears the earlier failures");
+    recovery.failed(20.0);
+    check(!recovery.replacement_due(21.9) && recovery.replacement_due(22.0), "two seconds without recovery calls for a new device");
+    recovery.replaced(22.0);
+    recovery.failed(22.25);
+    check(!recovery.replacement_due(23.9) && recovery.replacement_due(24.0), "a replacement that presents nothing is retried after two seconds");
+    recovery.replaced(24.0);
+    check(!recovery.replacement_due(27.9) && recovery.replacement_due(28.0), "the next retry waits four seconds");
+    recovery.replaced(28.0);
+    recovery.replaced(36.0);
+    recovery.replaced(52.0);
+    check(!recovery.replacement_due(67.9) && recovery.replacement_due(68.0), "a lasting loss (lock screen) is retried every sixteen seconds at most");
+    recovery.presented();
+    recovery.failed(100.0);
+    check(!recovery.replacement_due(101.9) && recovery.replacement_due(102.0), "after a presented frame a new loss waits two seconds again");
+}
 } // namespace
 
 int main() {
@@ -148,6 +174,7 @@ int main() {
     independent_maintenance();
     slow_completion();
     renderer_backoff_preserves_services();
+    stranded_device_replacement();
     std::printf("Refresh policy: %d checks, %d failures\n", checks, failures);
     return failures == 0 ? 0 : 1;
 }

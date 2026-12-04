@@ -478,6 +478,15 @@ wait for messages. No `timeBeginPeriod` request is made. Direct3D 9's software
 vertex-processing fallback is still a D3D9 renderer. Border dragging currently
 pauses submission inside the Win32 move/size modal loop.
 
+A lost device is reset when Direct3D allows it. If no frame reaches the screen
+for 2 seconds, the window gets a new Direct3D object and device; the old pair is
+released only once the new one exists. Further attempts wait 2, 4, 8 and then
+16 seconds until a frame is presented, and the operation log records the last
+Direct3D result. On one two-GPU machine, after the monitor moved to the other
+GPU, the window drew nothing for minutes: its device stayed on the GPU with no
+output, while a newly created device drew at once. The smoke sequence's last
+phase replaces a working device and requires frames from the new one.
+
 ## Qualification checkpoint
 
 **2026-11-12, Windows 10 x64 build 19045, RTX 3070 Ti:** integrated Release work

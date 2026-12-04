@@ -12,6 +12,7 @@
 #include "imgui_internal.h"
 #include "imgui_freetype.h"
 #include "refresh_policy.h"
+#include "renderer_recovery.h"
 #include "ui_view.h"
 #include "bug_report.h"
 #include "crash_reporter.h"
@@ -273,7 +274,10 @@ struct App {
     bool resize_pending = false, device_lost = false, initialized = false, quit = false;
     float pending_scale = 0, scale = 1, scale_override = 0;
     double device_retry_at = 0;
-    unsigned long long frames = 0, presents = 0, fixture_sample_ticks = 0, resets = 0;
+    druta::ui::RendererRecovery renderer_recovery;
+    HRESULT device_status = S_OK; // last TestCooperativeLevel, Reset or Present result
+    std::optional<bool> noted_replacement; // outcome already in the log since the last presented frame
+    unsigned long long frames = 0, presents = 0, fixture_sample_ticks = 0, resets = 0, replacements = 0;
     bool i2c_save_waiting = false;
     uint64_t i2c_save_generation = 0, i2c_save_selection = 0, i2c_save_action = 0;
     struct CatalogPending {
@@ -1624,31 +1628,64 @@ struct App {
         SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    bool create_device() {
-        d3d = Direct3DCreate9(D3D_SDK_VERSION);
-        if (!d3d) return false;
-        present.Windowed = TRUE; present.SwapEffect = D3DSWAPEFFECT_DISCARD;
-        present.BackBufferFormat = D3DFMT_UNKNOWN;
-        present.BackBufferWidth = width; present.BackBufferHeight = height;
-        // One pacing owner: the policy sleeps after completed frames.
-        present.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    // A new Direct3D object and device for the window; on failure neither is kept
+    // and the present parameters are unchanged.
+    HRESULT make_device(IDirect3D9*& made_d3d, IDirect3DDevice9*& made_device) {
+        made_device = nullptr;
+        made_d3d = Direct3DCreate9(D3D_SDK_VERSION);
+        if (!made_d3d) return E_FAIL;
+        D3DPRESENT_PARAMETERS params{};
+        const auto create = [&](DWORD vertex_processing) {
+            params = present;
+            params.Windowed = TRUE; params.SwapEffect = D3DSWAPEFFECT_DISCARD;
+            params.BackBufferFormat = D3DFMT_UNKNOWN;
+            params.BackBufferWidth = width; params.BackBufferHeight = height;
+            // One pacing owner: the policy sleeps after completed frames.
+            params.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+            return made_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
+                vertex_processing, &params, &made_device);
+        };
         // Only vertex processing falls back; do not silently substitute a CPU renderer.
-        HRESULT hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
-            D3DCREATE_HARDWARE_VERTEXPROCESSING, &present, &device);
-        if (FAILED(hr)) hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
-            D3DCREATE_SOFTWARE_VERTEXPROCESSING, &present, &device);
-        return SUCCEEDED(hr);
+        HRESULT hr = create(D3DCREATE_HARDWARE_VERTEXPROCESSING);
+        if (FAILED(hr)) hr = create(D3DCREATE_SOFTWARE_VERTEXPROCESSING);
+        if (FAILED(hr)) { made_d3d->Release(); made_d3d = nullptr; made_device = nullptr; return hr; }
+        present = params; return hr;
+    }
+    bool create_device() { return SUCCEEDED(make_device(d3d, device)); }
+    // The device did not come back (see RendererRecovery). Swap in a new one only
+    // once it exists; otherwise keep the old one and let Reset keep trying.
+    bool replace_device(double now) {
+        renderer_recovery.replaced(now);
+        IDirect3D9* made_d3d = nullptr; IDirect3DDevice9* made_device = nullptr;
+        const HRESULT made = make_device(made_d3d, made_device);
+        if (SUCCEEDED(made)) {
+            ImGui_ImplDX9_Shutdown();
+            device->Release(); d3d->Release();
+            d3d = made_d3d; device = made_device;
+            ImGui_ImplDX9_Init(device);
+            device_lost = resize_pending = false; ++replacements;
+        }
+        if (session && noted_replacement != SUCCEEDED(made)) {
+            char text[220];
+            snprintf(text, sizeof(text), SUCCEEDED(made)
+                ? "Drawing stopped: the window's Direct3D 9 device did not recover (last result 0x%08lX). It now draws on a new device."
+                : "Drawing stopped: the window's Direct3D 9 device did not recover (last result 0x%08lX), and a new device failed (0x%08lX). Retrying.",
+                static_cast<unsigned long>(device_status), static_cast<unsigned long>(made));
+            session->note(SUCCEEDED(made), text);
+            noted_replacement = SUCCEEDED(made);
+        }
+        return SUCCEEDED(made);
     }
     bool recover_device(double now) {
         if (now < device_retry_at) return false;
-        const HRESULT status = device->TestCooperativeLevel();
+        const HRESULT status = device_status = device->TestCooperativeLevel();
         if (status == D3DERR_DEVICELOST) { device_retry_at = now + 0.25; return false; }
         if (FAILED(status) && status != D3DERR_DEVICENOTRESET) {
             device_retry_at = now + 0.25; return false;
         }
         ImGui_ImplDX9_InvalidateDeviceObjects();
         present.BackBufferWidth = width; present.BackBufferHeight = height;
-        if (FAILED(device->Reset(&present))) { device_retry_at = now + 0.25; return false; }
+        if (FAILED(device_status = device->Reset(&present))) { device_retry_at = now + 0.25; return false; }
         if (!ImGui_ImplDX9_CreateDeviceObjects()) { device_retry_at = now + 0.25; return false; }
         device_lost = resize_pending = false; ++resets; return true;
     }
@@ -1680,7 +1717,11 @@ struct App {
         if (copy) copy->Release(); back->Release(); return ok;
     }
     bool render(const std::wstring& capture_path = {}) {
-        if ((device_lost || resize_pending) && !recover_device(now_seconds())) return false;
+        if (device_lost || resize_pending) {
+            const double now = now_seconds();
+            if (renderer_recovery.replacement_due(now)) replace_device(now);
+            if ((device_lost || resize_pending) && !recover_device(now)) { renderer_recovery.failed(now); return false; }
+        }
         if (pending_scale > 0) {
             scale = pending_scale; pending_scale = 0;
             druta::ui::apply_theme(scale); ImGui::GetStyle().FontScaleDpi = scale;
@@ -1700,13 +1741,19 @@ struct App {
         device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
         device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(12,16,22), 1, 0);
-        if (FAILED(device->BeginScene())) { device_lost = true; device_retry_at = now_seconds()+0.25; return false; }
+        if (const HRESULT scene = device->BeginScene(); FAILED(scene)) {
+            device_status = scene; device_lost = true; device_retry_at = now_seconds()+0.25;
+            renderer_recovery.failed(now_seconds()); return false;
+        }
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); device->EndScene();
         ++frames;
         const bool captured = capture_path.empty() || capture(capture_path);
         const HRESULT result = device->Present(nullptr, nullptr, nullptr, nullptr);
-        if (SUCCEEDED(result)) ++presents;
-        else { device_lost = true; device_retry_at = now_seconds() + 0.25; }
+        if (SUCCEEDED(result)) { ++presents; renderer_recovery.presented(); noted_replacement.reset(); }
+        else {
+            device_status = result; device_lost = true; device_retry_at = now_seconds() + 0.25;
+            renderer_recovery.failed(now_seconds());
+        }
         return captured;
     }
 };
@@ -1814,12 +1861,12 @@ void load_font() {
 // An opt-in bounded renderer harness. Live mode only reads; fixture mode opens
 // no GPU handle. The report keeps real completed reads and fixture ticks separate.
 struct Smoke {
-    static constexpr int phase_count=23;
+    static constexpr int phase_count=24;
     const wchar_t* captures[phase_count] = {L"01-focused.bmp", L"02-always.bmp", L"03-minimized.bmp", nullptr,
         L"05-restored.bmp", nullptr, L"07-default.bmp", L"08-classic.bmp", L"09-advanced.bmp",
-        L"10-monitor.bmp", L"11-small.bmp", L"12-shunt.bmp", L"13-catalog-focused.bmp", L"14-catalog-classic.bmp", L"15-policy-workspace.bmp", L"16-timing-capture.bmp", L"17-power-saving.bmp", L"18-clock-gating.bmp", L"19-policy-profiles.bmp", L"20-integral-profiles.bmp", L"21-voltage-requests.bmp", L"22-device-delays.bmp", L"23-power-weights.bmp"};
+        L"10-monitor.bmp", L"11-small.bmp", L"12-shunt.bmp", L"13-catalog-focused.bmp", L"14-catalog-classic.bmp", L"15-policy-workspace.bmp", L"16-timing-capture.bmp", L"17-power-saving.bmp", L"18-clock-gating.bmp", L"19-policy-profiles.bmp", L"20-integral-profiles.bmp", L"21-voltage-requests.bmp", L"22-device-delays.bmp", L"23-power-weights.bmp", L"24-device-replaced.bmp"};
     const char* names[phase_count] = {"visible_default", "always_visible", "always_minimized", "explicit_pause",
-        "hotkey_restore", "default_minimized", "default_restored", "classic", "advanced", "monitor", "resize_1024x768", "shunt_editor", "catalog_focused", "catalog_classic", "policy_workspace", "timing_capture_controls", "power_saving_controls", "clock_gating_controls", "policy_profile_controls", "integral_profile_controls", "voltage_request_controls", "voltage_delay_controls", "power_weight_controls"};
+        "hotkey_restore", "default_minimized", "default_restored", "classic", "advanced", "monitor", "resize_1024x768", "shunt_editor", "catalog_focused", "catalog_classic", "policy_workspace", "timing_capture_controls", "power_saving_controls", "clock_gating_controls", "policy_profile_controls", "integral_profile_controls", "voltage_request_controls", "voltage_delay_controls", "power_weight_controls", "device_replaced"};
     int phase = 0; bool captured = false, passed = true, finished = false, live = false;
     double start = 0, cpu = 0;
     unsigned long long frames = 0, presents = 0, samples = 0;
@@ -1882,6 +1929,8 @@ struct Smoke {
         if(phase==20)ok=ok&&app.view.voltage_tables_intents.empty()&&!app.view.open_voltage_tables_requested;
         if(phase==21)ok=ok&&app.view.voltage_limits_intents.empty()&&!app.view.open_voltage_limits_requested;
         if(phase==22)ok=ok&&app.view.commands.empty()&&app.view.power_weights_intents.empty()&&!app.view.open_power_weights_requested;
+        // Frames, presents and the capture above come from the replacement device.
+        if (phase == 23) ok = ok && app.replacements == 1;
         passed = passed && ok;
         char row[400];
         snprintf(row, sizeof(row), "    {\"phase\": \"%s\", \"frames\": %llu, \"presents\": %llu, \"%s\": %llu, \"cpu_seconds\": %.6f, \"passed\": %s}%s\n",
@@ -1897,6 +1946,7 @@ struct Smoke {
             report += "  ],\n  \"completed_worker_actions\": " + std::to_string(snapshot ? snapshot->completed_actions : 0)
                 + ",\n  \"worker_actions\": " + actions.dump(-1, ' ', false, druta::ui::ProfileJson::error_handler_t::replace)
                 + ",\n  \"device_resets\": " + std::to_string(app.resets)
+                + ",\n  \"device_replacements\": " + std::to_string(app.replacements)
                 + ",\n  \"hotkey_registered\": " + (app.view.hotkey_available ? "true" : "false")
                 + ",\n  \"passed\": " + (passed ? "true" : "false") + "\n}\n";
             passed = write_bytes(directory + L"\\smoke.json", report.data(), DWORD(report.size())) && passed;
@@ -1938,6 +1988,8 @@ struct Smoke {
         if(phase==20){app.view.presentation=druta::ui::Presentation::focused;app.view.open_voltage_tables_requested=live;}
         if(phase==21){app.view.presentation=druta::ui::Presentation::classic;app.view.open_voltage_limits_requested=live;}
         if(phase==22){app.view.presentation=druta::ui::Presentation::focused;app.view.open_power_weights_requested=live;}
+        // Replace a working device, as a stranded one is replaced: the new device must draw.
+        if (phase == 23) app.replace_device(now_seconds());
         begin(app);
     }
 };
