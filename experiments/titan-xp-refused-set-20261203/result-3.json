@@ -1,0 +1,3409 @@
+{
+ "identity": {
+  "name": "NVIDIA TITAN Xp",
+  "slot": "0000:02:00.0",
+  "driver": "566.36",
+  "vbios": "86.02.3d.00.01"
+ },
+ "argv": [
+  "--repo",
+  "<local path>",
+  "--slot",
+  "0000:02:00.0",
+  "--expect",
+  "TITAN Xp",
+  "--board",
+  "1999000",
+  "--out",
+  "<local path>",
+  "none",
+  "lone:13=218001",
+  "raw:13=218001",
+  "raw:13=218001"
+ ],
+ "cases": [
+  {
+   "case": "none",
+   "t": 6.09,
+   "fresh": [
+    [
+     true,
+     "power limit configured to 250 W"
+    ],
+    [
+     true,
+     "power request configured to 1999 W; the driver may recalculate other policies; downstream power/current limits can be lower; returned current policies above their own maximum to it: policy 7 to 17 A, policy 8 to 32.7 A"
+    ]
+   ],
+   "steady": true,
+   "before": {
+    "0": [
+     5001000,
+     222341,
+     85961
+    ],
+    "2": [
+     1999000,
+     300000,
+     163620
+    ],
+    "7": [
+     17000,
+     17000,
+     3056
+    ],
+    "8": [
+     32700,
+     32700,
+     7696
+    ],
+    "13": [
+     669934,
+     669934,
+     68665
+    ]
+   },
+   "pre": [
+    {
+     "pstate": 2,
+     "power_w": 163.524,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 40,
+     "t": 13.25
+    },
+    {
+     "pstate": 2,
+     "power_w": 163.263,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 41,
+     "t": 13.76
+    },
+    {
+     "pstate": 2,
+     "power_w": 163.36,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 41,
+     "t": 14.27
+    },
+    {
+     "pstate": 2,
+     "power_w": 163.648,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 41,
+     "t": 14.78
+    },
+    {
+     "pstate": 2,
+     "power_w": 163.716,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 41,
+     "t": 15.29
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.033,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 42,
+     "t": 15.81
+    }
+   ],
+   "writes": [
+    {
+     "step": "none",
+     "result": null,
+     "t": 16.31
+    }
+   ],
+   "write": null,
+   "write_t": 16.31,
+   "post": [
+    {
+     "pstate": 2,
+     "power_w": 163.744,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 42,
+     "t": 16.31
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.322,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 42,
+     "t": 16.83
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.582,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 42,
+     "t": 17.34
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.514,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 43,
+     "t": 17.85
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.514,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 43,
+     "t": 18.36
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.967,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 43,
+     "t": 18.88
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.61,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 44,
+     "t": 19.39
+    },
+    {
+     "pstate": 2,
+     "power_w": 165.256,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 44,
+     "t": 19.9
+    },
+    {
+     "pstate": 2,
+     "power_w": 165.38,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 44,
+     "t": 20.41
+    },
+    {
+     "pstate": 2,
+     "power_w": 164.899,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 44,
+     "t": 20.92
+    },
+    {
+     "pstate": 2,
+     "power_w": 165.737,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 45,
+     "t": 21.43
+    },
+    {
+     "pstate": 2,
+     "power_w": 165.476,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1043.75,
+     "temp_edge": 45,
+     "t": 21.95
+    },
+    {
+     "pstate": 2,
+     "power_w": 166.933,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 45,
+     "t": 22.46
+    },
+    {
+     "pstate": 2,
+     "power_w": 166.823,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 45,
+     "t": 22.97
+    },
+    {
+     "pstate": 2,
+     "power_w": 166.919,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 46,
+     "t": 23.48
+    },
+    {
+     "pstate": 2,
+     "power_w": 166.933,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 46,
+     "t": 23.99
+    },
+    {
+     "pstate": 2,
+     "power_w": 167.606,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 46,
+     "t": 24.5
+    },
+    {
+     "pstate": 2,
+     "power_w": 167.496,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 47,
+     "t": 25.02
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.143,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 47,
+     "t": 25.53
+    },
+    {
+     "pstate": 2,
+     "power_w": 167.662,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 47,
+     "t": 26.04
+    },
+    {
+     "pstate": 2,
+     "power_w": 167.855,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 47,
+     "t": 26.55
+    },
+    {
+     "pstate": 2,
+     "power_w": 167.991,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 47,
+     "t": 27.06
+    },
+    {
+     "pstate": 2,
+     "power_w": 167.977,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 48,
+     "t": 27.57
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.28,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 48,
+     "t": 28.09
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.28,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 48,
+     "t": 28.6
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.17,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 48,
+     "t": 29.11
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.376,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 49,
+     "t": 29.62
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.568,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 49,
+     "t": 30.14
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.625,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 49,
+     "t": 30.65
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.857,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 49,
+     "t": 31.16
+    },
+    {
+     "pstate": 2,
+     "power_w": 168.843,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 49,
+     "t": 31.67
+    },
+    {
+     "pstate": 2,
+     "power_w": 169.146,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 50,
+     "t": 32.18
+    },
+    {
+     "pstate": 2,
+     "power_w": 169.049,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 50,
+     "t": 32.69
+    },
+    {
+     "pstate": 2,
+     "power_w": 169.683,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 50,
+     "t": 33.21
+    },
+    {
+     "pstate": 2,
+     "power_w": 170.974,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 50,
+     "t": 33.72
+    },
+    {
+     "pstate": 2,
+     "power_w": 172.292,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 50,
+     "t": 34.23
+    },
+    {
+     "pstate": 2,
+     "power_w": 172.58,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 51,
+     "t": 34.74
+    },
+    {
+     "pstate": 2,
+     "power_w": 172.292,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 51,
+     "t": 35.26
+    },
+    {
+     "pstate": 2,
+     "power_w": 172.869,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 51,
+     "t": 35.76
+    },
+    {
+     "pstate": 2,
+     "power_w": 172.609,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 51,
+     "t": 36.28
+    }
+   ],
+   "after": {
+    "0": [
+     5001000,
+     220968,
+     93837
+    ],
+    "2": [
+     1999000,
+     300000,
+     172869
+    ],
+    "7": [
+     17000,
+     17000,
+     3336
+    ],
+    "8": [
+     32700,
+     32700,
+     7968
+    ],
+    "13": [
+     669934,
+     669934,
+     74119
+    ]
+   },
+   "summary": {
+    "pre_core": [
+     1911
+    ],
+    "post_core_min": 1911,
+    "post_core_last": 1911,
+    "low_samples": 0,
+    "samples": 40,
+    "first_low_after_s": null
+   }
+  },
+  {
+   "case": "lone:13=218001",
+   "t": 36.78,
+   "fresh": [
+    [
+     true,
+     "power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower"
+    ],
+    [
+     true,
+     "power request configured to 1999 W; the driver may recalculate other policies; downstream power/current limits can be lower; returned current policies above their own maximum to it: policy 7 to 17 A, policy 8 to 32.7 A"
+    ]
+   ],
+   "steady": true,
+   "before": {
+    "0": [
+     5001000,
+     220751,
+     95188
+    ],
+    "2": [
+     1999000,
+     300000,
+     174437
+    ],
+    "7": [
+     17000,
+     17000,
+     3384
+    ],
+    "8": [
+     32700,
+     32700,
+     8016
+    ],
+    "13": [
+     669934,
+     669934,
+     75234
+    ]
+   },
+   "pre": [
+    {
+     "pstate": 2,
+     "power_w": 174.437,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 54,
+     "t": 43.94
+    },
+    {
+     "pstate": 2,
+     "power_w": 174.793,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 54,
+     "t": 44.45
+    },
+    {
+     "pstate": 2,
+     "power_w": 174.697,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 54,
+     "t": 44.96
+    },
+    {
+     "pstate": 2,
+     "power_w": 174.918,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 54,
+     "t": 45.47
+    },
+    {
+     "pstate": 2,
+     "power_w": 174.697,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 55,
+     "t": 45.98
+    },
+    {
+     "pstate": 2,
+     "power_w": 174.985,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 55,
+     "t": 46.5
+    }
+   ],
+   "writes": [
+    {
+     "step": "lone:13=218001",
+     "result": [
+      false,
+      "policy request failed (NTSTATUS 0, RM 0x1F)"
+     ],
+     "t": 47.0
+    }
+   ],
+   "write": [
+    false,
+    "policy request failed (NTSTATUS 0, RM 0x1F)"
+   ],
+   "write_t": 47.0,
+   "post": [
+    {
+     "pstate": 2,
+     "power_w": 159.674,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 55,
+     "t": 47.02
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 53,
+     "t": 47.53
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.849,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 52,
+     "t": 48.04
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.829,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 52,
+     "t": 48.55
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.753,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 49.07
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 49.58
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.464,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 50.09
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.753,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 50.6
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 51.11
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 51.62
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.55,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 52.14
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.444,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 52.65
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.647,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 53.16
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.444,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 53.67
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.637,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 54.18
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 54.69
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.348,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 55.21
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.348,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 55.72
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 56.23
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.368,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 56.74
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 57.25
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.368,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 57.76
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.444,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 58.28
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.454,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 58.79
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.513,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 59.3
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.407,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 59.81
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.368,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 60.32
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.647,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 60.83
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.444,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 61.35
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.271,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 61.86
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.464,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 62.37
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.513,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 62.88
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.513,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 63.39
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.464,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 63.9
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 64.42
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.454,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 64.93
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.454,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 65.44
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 65.95
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.599,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 66.46
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.368,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 66.97
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.55,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 67.49
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.55,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 68.0
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.252,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 68.51
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 69.03
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.56,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 69.54
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 70.05
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.637,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 70.56
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.464,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 71.08
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 71.59
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.637,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 72.1
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 72.61
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 73.12
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.56,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 73.63
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.599,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 74.15
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.609,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 74.66
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 75.17
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 75.68
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.541,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 76.2
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.637,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 76.71
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.753,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 77.22
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.647,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 77.73
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.898,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 78.24
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.647,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 78.75
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.56,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 79.27
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.802,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 79.78
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 80.29
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.733,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 80.8
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.802,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 81.31
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 81.82
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.802,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 82.34
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 82.84
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.839,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 83.36
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.733,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 83.87
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 84.38
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.849,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 84.89
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.091,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 85.4
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.802,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 85.91
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.849,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 86.43
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.849,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 50,
+     "t": 86.95
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.56,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 87.46
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.829,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 87.97
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.637,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 88.48
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.656,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 88.99
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 89.5
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.599,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 90.02
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.898,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 90.53
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.802,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 91.05
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.898,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 91.56
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.802,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 92.07
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.792,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 92.58
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 93.1
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.829,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 93.61
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.081,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 94.12
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.138,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 94.63
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.898,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 95.15
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.042,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 95.66
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.042,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 96.16
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.829,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 96.67
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.753,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 97.18
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.042,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 97.7
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.849,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 98.21
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 98.72
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 99.23
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 99.74
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.829,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 100.25
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.042,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 100.76
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.945,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 101.27
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.022,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 101.78
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.994,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 102.3
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.042,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 102.81
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.187,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 103.32
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.091,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 103.83
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.091,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 104.34
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.081,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 104.85
+    },
+    {
+     "pstate": 2,
+     "power_w": 117.984,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 105.37
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.177,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 105.88
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.091,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 106.39
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.177,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 106.9
+    },
+    {
+     "pstate": 2,
+     "power_w": 118.177,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 51,
+     "t": 107.41
+    }
+   ],
+   "after": {
+    "0": [
+     5001000,
+     223604,
+     41685
+    ],
+    "2": [
+     1999000,
+     300000,
+     118081
+    ],
+    "7": [
+     17000,
+     17000,
+     1480
+    ],
+    "8": [
+     32700,
+     32700,
+     6648
+    ],
+    "13": [
+     669934,
+     669934,
+     53926
+    ]
+   },
+   "summary": {
+    "pre_core": [
+     1911
+    ],
+    "post_core_min": 1404,
+    "post_core_last": 1404,
+    "low_samples": 119,
+    "samples": 119,
+    "first_low_after_s": 0.02
+   }
+  },
+  {
+   "case": "raw:13=218001",
+   "t": 107.92,
+   "fresh": [
+    [
+     true,
+     "power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower"
+    ],
+    [
+     true,
+     "power request configured to 1999 W; the driver may recalculate other policies; downstream power/current limits can be lower; returned current policies above their own maximum to it: policy 7 to 17 A, policy 8 to 32.7 A"
+    ]
+   ],
+   "steady": true,
+   "before": {
+    "0": [
+     5001000,
+     220595,
+     98562
+    ],
+    "2": [
+     1999000,
+     300000,
+     177967
+    ],
+    "7": [
+     17000,
+     17000,
+     3504
+    ],
+    "8": [
+     32700,
+     32700,
+     8104
+    ],
+    "13": [
+     669934,
+     669934,
+     77420
+    ]
+   },
+   "pre": [
+    {
+     "pstate": 2,
+     "power_w": 177.871,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 58,
+     "t": 115.08
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.679,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 58,
+     "t": 115.59
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.967,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 116.1
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.967,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 116.61
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.448,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 117.12
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.641,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 117.64
+    }
+   ],
+   "writes": [
+    {
+     "step": "raw:13=218001",
+     "result": [
+      false,
+      "policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; restoration could not be verified: restoration read-back disagrees; policy 7 re-sent unchanged and verified, since a refused request can hold the clock down until the driver accepts one"
+     ],
+     "t": 118.15
+    }
+   ],
+   "write": [
+    false,
+    "policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; restoration could not be verified: restoration read-back disagrees; policy 7 re-sent unchanged and verified, since a refused request can hold the clock down until the driver accepts one"
+   ],
+   "write_t": 118.15,
+   "post": [
+    {
+     "pstate": 2,
+     "power_w": 120.92,
+     "core": 1430,
+     "mem": 5508,
+     "event_mask": 1,
+     "perf_decrease": 10,
+     "vcore_mv": 750.0,
+     "temp_edge": 59,
+     "t": 118.16
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.241,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 118.67
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.833,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 119.18
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.025,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 59,
+     "t": 119.7
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.122,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 120.21
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.929,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 120.72
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.122,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 121.23
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.41,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 121.75
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.218,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 122.26
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.9,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 122.77
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.581,
+     "core": 1911,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1062.5,
+     "temp_edge": 60,
+     "t": 123.28
+    },
+    {
+     "pstate": 2,
+     "power_w": 176.909,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 123.8
+    },
+    {
+     "pstate": 2,
+     "power_w": 176.524,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 60,
+     "t": 124.31
+    },
+    {
+     "pstate": 2,
+     "power_w": 176.983,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 124.82
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.079,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 125.33
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.079,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 125.85
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.079,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 126.36
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.079,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 126.87
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.294,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 127.38
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.368,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 127.89
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.39,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 128.4
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.56,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 128.92
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.397,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 61,
+     "t": 129.43
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.294,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 129.94
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.041,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 130.45
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.782,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 130.97
+    },
+    {
+     "pstate": 2,
+     "power_w": 177.775,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 131.47
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.352,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 131.99
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.256,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 132.5
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.352,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 133.01
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.137,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 133.52
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.352,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 134.04
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.544,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 134.55
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.426,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 62,
+     "t": 135.06
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.544,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 63,
+     "t": 135.57
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.641,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 63,
+     "t": 136.09
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.352,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 63,
+     "t": 136.6
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.641,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 63,
+     "t": 137.11
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.641,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 63,
+     "t": 137.62
+    },
+    {
+     "pstate": 2,
+     "power_w": 178.833,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 63,
+     "t": 138.14
+    }
+   ],
+   "after": {
+    "0": [
+     5001000,
+     220727,
+     99464
+    ],
+    "2": [
+     1999000,
+     300000,
+     178737
+    ],
+    "7": [
+     17000,
+     17000,
+     3536
+    ],
+    "8": [
+     32700,
+     32700,
+     8136
+    ],
+    "13": [
+     669934,
+     669934,
+     79703
+    ]
+   },
+   "summary": {
+    "pre_core": [
+     1911
+    ],
+    "post_core_min": 1430,
+    "post_core_last": 1898,
+    "low_samples": 1,
+    "samples": 40,
+    "first_low_after_s": 0.01
+   }
+  },
+  {
+   "case": "raw:13=218001",
+   "t": 138.64,
+   "fresh": [
+    [
+     true,
+     "power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower"
+    ],
+    [
+     true,
+     "power request configured to 1999 W; the driver may recalculate other policies; downstream power/current limits can be lower; returned current policies above their own maximum to it: policy 7 to 17 A, policy 8 to 32.7 A"
+    ]
+   ],
+   "steady": true,
+   "before": {
+    "0": [
+     5001000,
+     221081,
+     100587
+    ],
+    "2": [
+     1999000,
+     300000,
+     179506
+    ],
+    "7": [
+     17000,
+     17000,
+     3576
+    ],
+    "8": [
+     32700,
+     32700,
+     8168
+    ],
+    "13": [
+     669934,
+     669934,
+     80284
+    ]
+   },
+   "pre": [
+    {
+     "pstate": 2,
+     "power_w": 179.795,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 145.8
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.795,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 146.31
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.351,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 146.83
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.188,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 147.34
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.285,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 147.85
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.581,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 148.36
+    }
+   ],
+   "writes": [
+    {
+     "step": "raw:13=218001",
+     "result": [
+      false,
+      "policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; restoration could not be verified: restoration read-back disagrees; policy 7 re-sent unchanged and verified, since a refused request can hold the clock down until the driver accepts one"
+     ],
+     "t": 148.88
+    }
+   ],
+   "write": [
+    false,
+    "policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; restoration could not be verified: restoration read-back disagrees; policy 7 re-sent unchanged and verified, since a refused request can hold the clock down until the driver accepts one"
+   ],
+   "write_t": 148.88,
+   "post": [
+    {
+     "pstate": 2,
+     "power_w": 123.605,
+     "core": 1404,
+     "mem": 5508,
+     "event_mask": 1,
+     "perf_decrease": 10,
+     "vcore_mv": 743.75,
+     "temp_edge": 64,
+     "t": 148.89
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.491,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 149.4
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.966,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 149.91
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.062,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 150.42
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.083,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 150.93
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.468,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 151.44
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.083,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 151.96
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.468,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 152.47
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.447,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 64,
+     "t": 152.98
+    },
+    {
+     "pstate": 2,
+     "power_w": 179.803,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 153.49
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.447,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 154.0
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.639,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 154.51
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.468,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 155.03
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.832,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 155.54
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.573,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 156.05
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.736,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 156.56
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.736,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 157.08
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.736,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 157.59
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.949,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 158.1
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.757,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 158.61
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.949,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 159.12
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.121,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 159.63
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.949,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 160.15
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.024,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 160.66
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.853,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 161.17
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.853,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 161.68
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.949,
+     "core": 1898,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 162.2
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.121,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 162.71
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.045,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 163.22
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.949,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 65,
+     "t": 163.73
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.43,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 164.24
+    },
+    {
+     "pstate": 2,
+     "power_w": 180.639,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 164.75
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.121,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 165.27
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.142,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 165.77
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.247,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 166.29
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.055,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 166.8
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.409,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 167.31
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.719,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 167.83
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.734,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 168.34
+    },
+    {
+     "pstate": 2,
+     "power_w": 181.794,
+     "core": 1885,
+     "mem": 5508,
+     "event_mask": 0,
+     "perf_decrease": 10,
+     "vcore_mv": 1050.0,
+     "temp_edge": 66,
+     "t": 168.86
+    }
+   ],
+   "after": {
+    "0": [
+     5001000,
+     220571,
+     101713
+    ],
+    "2": [
+     1999000,
+     300000,
+     181142
+    ],
+    "7": [
+     17000,
+     17000,
+     3616
+    ],
+    "8": [
+     32700,
+     32700,
+     8216
+    ],
+    "13": [
+     669934,
+     669934,
+     81776
+    ]
+   },
+   "summary": {
+    "pre_core": [
+     1898
+    ],
+    "post_core_min": 1404,
+    "post_core_last": 1885,
+    "low_samples": 1,
+    "samples": 40,
+    "first_low_after_s": 0.01
+   }
+  }
+ ],
+ "baseline": {
+  "board_mw": 250000,
+  "watch": {
+   "0": [
+    5001000,
+    146987,
+    83261
+   ],
+   "2": [
+    250000,
+    257813,
+    160925
+   ],
+   "7": [
+    14000,
+    14000,
+    2960
+   ],
+   "8": [
+    27000,
+    27000,
+    7632
+   ],
+   "13": [
+    204700,
+    204700,
+    66838
+   ]
+  },
+  "tel": {
+   "pstate": 2,
+   "power_w": 161.022,
+   "core": 1911,
+   "mem": 5508,
+   "event_mask": 0,
+   "perf_decrease": 10,
+   "vcore_mv": 1043.75,
+   "temp_edge": 35
+  }
+ },
+ "restore": {
+  "notes": [
+   [
+    "board",
+    "(True, 'power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower')"
+   ]
+  ],
+  "requests_equal_baseline": true,
+  "board_mw": 250000,
+  "watch": {
+   "0": [
+    5001000,
+    166841,
+    102165
+   ],
+   "2": [
+    250000,
+    257813,
+    181911
+   ],
+   "7": [
+    14000,
+    14000,
+    3632
+   ],
+   "8": [
+    27000,
+    27000,
+    8256
+   ],
+   "13": [
+    204700,
+    204700,
+    81831
+   ]
+  },
+  "tel": {
+   "pstate": 2,
+   "power_w": 182.083,
+   "core": 1885,
+   "mem": 5508,
+   "event_mask": 0,
+   "perf_decrease": 10,
+   "vcore_mv": 1050.0,
+   "temp_edge": 66
+  },
+  "xoc": false
+ },
+ "load": {
+  "error": "",
+  "stats": {
+   "slot": "0000:02:00.0",
+   "device_name": "NVIDIA TITAN Xp",
+   "copies": 34648,
+   "bytes": 37203006717952,
+   "seconds": 171.82567049999489,
+   "buf_mib": 1024,
+   "free_mib": 11211,
+   "total_mib": 12287,
+   "gbps_traffic": 433.03199818391636,
+   "hit_deadline": false
+  }
+ },
+ "core": "fixed core, re-send before the derived check, sha256 88b1daab..."
+}

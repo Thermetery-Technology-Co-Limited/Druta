@@ -23,3 +23,23 @@ each run. The findings apply to this card, driver and operating point only.
 The requests read back unchanged after every refused SET. The original event
 (1,404 MHz until the next board request) is run 18 of
 `../titan-xp-extended-power-20261201.json`, with driver 581.42.
+
+## Runs 3 to 5: the re-send after a refusal
+
+All at 1,999 W. `raw:` is Druta's own write path, whose replay of the derived
+669.934 A is skipped (PR 104).
+
+| Run | Core | Writes | Result |
+|---|---|---|---|
+| 4 | PR 104, no re-send | raw write of policy 13 at 218.001 A, refused | 1,404 MHz for all 60 s; "original limit unchanged and verified" |
+| 3, 5 | with the re-send | one SET of policy 13 at 218.001 A, refused (control) | 1,404 MHz for all 60 s |
+| 3, 5 | with the re-send | raw write of policy 13 at 218.001 A, refused, then policy 7 re-sent at its unchanged 17 A, accepted | one sample at 1,404–1,430 MHz 0.01 s after the call, 1,885–1,911 MHz from 0.52 s on (4 cases) |
+| 3, 5 | with the re-send | none | 1,898–1,911 MHz throughout |
+
+In run 3 the re-send ran before PR 104's check of the original table, which
+then reported "restoration read-back disagrees" although every request read
+back unchanged. That check also compares the effective limits of all policies.
+`drift.py` (in `run-4.log`, at the stock 250 W request, nothing written) saw
+policy 0's effective limit take 8 values in 12 reads 0.25 s apart, while every
+other policy's stayed fixed. Run 5 runs that check first and the re-send after
+it; the re-send verifies its own read-back.
