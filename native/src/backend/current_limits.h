@@ -269,6 +269,13 @@ public:
 
 private:
     SetResult set_unpinned(std::int64_t policy, std::int64_t ma, ConfirmDerivedClamp confirm, void* context);
+    // The driver evaluated this SET and refused it (issued, NTSTATUS 0, an RM status), and the
+    // client is still held: not a transport failure, a rejected client or a request refused here.
+    bool refused_by_driver(const Words& set) const;
+    // After such a refusal with no SET accepted since: re-send, once, the request of one other
+    // in-range mA policy unchanged, from a fresh table read, and verify the control block did not
+    // change. Returns the note for the caller's message. Pins are not touched.
+    std::string follow_refusal(std::uint32_t refused);
 
     Gpu& gpu_;
     Telemetry& telemetry_;

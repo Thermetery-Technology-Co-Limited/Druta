@@ -1,0 +1,29 @@
+core: <repo>/native/build/legacy-x64/drutacore.dll (1.10.2d, sha256 22d8473b...)
+load on 0000:02:00.0 NVIDIA TITAN Xp
+
+== lone:7=17000: write=[True, 'SET accepted'] steady=True summary={'pre_core': [1898, 1911], 'post_core_min': 1885, 'post_core_last': 1885, 'low_samples': 0, 'samples': 40, 'first_low_after_s': None}
+   before {0: [5001000, 220802, 99080], 2: [1999000, 300000, 178278], 7: [17000, 17000, 3520], 8: [32700, 32700, 8136], 13: [669934, 669934, 77503]}
+   after  {0: [5001000, 220322, 99755], 2: [1999000, 300000, 179433], 7: [17000, 17000, 3544], 8: [32700, 32700, 8176], 13: [669934, 669934, 80226]}
+
+== lone:7=17001+lone:7=17000: write=[False, 'policy request failed (NTSTATUS 0, RM 0x1F)'] steady=True summary={'pre_core': [1885], 'post_core_min': 1404, 'post_core_last': 1885, 'low_samples': 13, 'samples': 52, 'first_low_after_s': -6.14}
+   before {0: [5001000, 220293, 100881], 2: [1999000, 300000, 180588], 7: [17000, 17000, 3584], 8: [32700, 32700, 8224], 13: [669934, 669934, 81104]}
+   after  {0: [5001000, 219734, 102232], 2: [1999000, 300000, 182498], 7: [17000, 17000, 3632], 8: [32700, 32700, 8296], 13: [669934, 669934, 82693]}
+
+== lone:13=218001+lone:7=17000: write=[False, 'policy request failed (NTSTATUS 0, RM 0x1F)'] steady=True summary={'pre_core': [1885], 'post_core_min': 1404, 'post_core_last': 1873, 'low_samples': 13, 'samples': 52, 'first_low_after_s': -6.13}
+   before {0: [5001000, 219656, 103132], 2: [1999000, 300000, 183476], 7: [17000, 17000, 3664], 8: [32700, 32700, 8304], 13: [669934, 669934, 83151]}
+   after  {0: [5001000, 220279, 103740], 2: [1999000, 300000, 183461], 7: [17000, 17000, 3688], 8: [32700, 32700, 8304], 13: [669934, 669934, 83783]}
+
+== nominal-raw:13=218001: write=[False, 'policy 13: policy request failed (NTSTATUS 0, RM 0x1F); original limit restored and verified'] steady=True summary={'pre_core': [1873], 'post_core_min': 1873, 'post_core_last': 1873, 'low_samples': 0, 'samples': 40, 'first_low_after_s': None}
+   before {0: [5001000, 168569, 104189], 2: [250000, 257813, 184200], 7: [14000, 14000, 3704], 8: [27000, 27000, 8328], 13: [204700, 204700, 84149]}
+   after  {0: [5001000, 170629, 105765], 2: [250000, 257813, 185578], 7: [14000, 14000, 3760], 8: [27000, 27000, 8352], 13: [204700, 204700, 85031]}
+
+== nominal-lone:13=218001+lone:13=204700: write=[False, 'policy request failed (NTSTATUS 0, RM 0x1F)'] steady=True summary={'pre_core': [1873], 'post_core_min': 1404, 'post_core_last': 1873, 'low_samples': 13, 'samples': 52, 'first_low_after_s': -6.16}
+   before {0: [5001000, 169205, 105089], 2: [250000, 257813, 185547], 7: [14000, 14000, 3736], 8: [27000, 27000, 8368], 13: [204700, 204700, 85096]}
+   after  {0: [5001000, 169119, 104639], 2: [250000, 257813, 184808], 7: [14000, 14000, 3720], 8: [27000, 27000, 8336], 13: [204700, 204700, 84480]}
+
+== raw:13=218001+lone:13=200000: write=[False, 'policy 13: policy request failed (NTSTATUS 0, RM 0x1F); restoration could not be verified: policy request failed (NTSTATUS 0, RM 0x1F)'] steady=True summary={'pre_core': [1873], 'post_core_min': 1404, 'post_core_last': 1873, 'low_samples': 13, 'samples': 52, 'first_low_after_s': -6.14}
+   before {0: [5001000, 219605, 104413], 2: [1999000, 300000, 184808], 7: [17000, 17000, 3712], 8: [32700, 32700, 8360], 13: [669934, 669934, 84657]}
+   after  {0: [5001000, 220416, 105159], 2: [1999000, 300000, 184743], 7: [17000, 17000, 3736], 8: [32700, 32700, 8336], 13: [200000, 200000, 84400]}
+
+>>> restore: {'notes': [['board', "(True, 'power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower')"]], 'requests_equal_baseline': True, 'board_mw': 250000, 'watch': {0: [5001000, 169078, 104709], 2: [250000, 257813, 184712], 7: [14000, 14000, 3720], 8: [27000, 27000, 8344], 13: [204700, 204700, 84588]}, 'tel': {'pstate': 2, 'power_w': 184.808, 'core': 1873, 'mem': 5508, 'event_mask': 0, 'perf_decrease': 10, 'vcore_mv': 1043.75, 'temp_edge': 70}, 'xoc': False}
+wrote <local path>

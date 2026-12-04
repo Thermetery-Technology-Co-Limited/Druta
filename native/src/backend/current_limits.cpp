@@ -639,14 +639,20 @@ SetResult CurrentLimits::set_unpinned(std::int64_t policy, std::int64_t ma, Conf
     }
     // This also runs when the SET itself failed: an uncertain write must not be mistaken for proof
     // that nothing changed.
+    bool refused = refused_by_driver(set);
+    std::optional<std::string> replay_failed;
     if (!derived_clamp) {
         std::vector<std::uint32_t> restore = original;
         restore[mask_word] = std::uint32_t{1} << policy;
         Words replay = rm(kControlSet, &restore, std::nullopt, false);
-        if (!replay.words) return {false, failure + "; restoration could not be verified: " + replay.error.message};
+        refused = refused_by_driver(replay);
+        if (!replay.words) replay_failed = replay.error.message;
     } else {
         failure += "; direct restoration skipped: previous current exceeded its reported maximum";
     }
+    // before the read-back below, which then also covers this write
+    const std::string recovery = refused ? "; " + follow_refusal(static_cast<std::uint32_t>(policy)) : "";
+    if (replay_failed) return {false, failure + "; restoration could not be verified: " + *replay_failed + recovery};
     std::string note;
     StateResult restored = state(confirm, context);
     if (restored.error.kind != RmErrorKind::none)
@@ -655,7 +661,7 @@ SetResult CurrentLimits::set_unpinned(std::int64_t policy, std::int64_t ma, Conf
         note = "restoration could not be verified: restoration read-back disagrees";
     else
         note = derived_clamp ? "original current limit unchanged and verified" : "original current limit restored and verified";
-    return {false, failure + "; " + note};
+    return {false, failure + "; " + note + recovery};
 }
 
 // ---- increment B2: every policy in the table ----------------------------------------------------- //
@@ -846,6 +852,46 @@ const std::vector<std::uint32_t>& status_of(const PolicyTable& table) {
 
 }  // namespace
 
+bool CurrentLimits::refused_by_driver(const Words& set) const {
+    return !set.words && set.error.ntstatus && *set.error.ntstatus == 0 && set.error.rm_status != 0 &&
+           static_cast<bool>(rm_.power);
+}
+
+std::string CurrentLimits::follow_refusal(std::uint32_t refused) {
+    // A refused SET has been seen to hold the core clock down until the driver accepts a policy SET
+    // (experiments/titan-xp-refused-set-20261203). Re-send one other in-range mA policy's own
+    // request: never the refused policy, never a mW policy (the board limit cannot be told apart
+    // here). One attempt; it does not change the caller's result.
+    const std::string hold = "a refused request can hold the clock down until the driver accepts one";
+    PolicyTableResult read = policy_table();
+    if (!read.table) return "no policy re-sent (" + read.error.message + "); " + hold;
+    const PolicyTable& table = *read.table;
+    const std::uint32_t mask_word = mask_word_of(*table.layout);
+    PolicyRowsResult rows;
+    const PolicyRow* pick = nullptr;
+    if (table.control) {
+        rows = policy_rows(*table.layout, table.info, *table.control, status_of(table), 0, std::nullopt, {}, std::nullopt);
+        if (rows.in_bounds && mask_word < table.control->size())
+            for (const PolicyRow& row : rows.rows)
+                if (row.policy != refused && row.unit == kPolicyUnitMa && row.consistent && row.in_range &&
+                    row.minimum < row.maximum) {
+                    pick = &row;
+                    break;
+                }
+    }
+    if (!pick) return "no other in-range current policy to re-send; " + hold;
+    const std::string name = "policy " + std::to_string(pick->policy);
+    std::vector<std::uint32_t> request = *table.control;
+    request[mask_word] = std::uint32_t{1} << pick->policy;
+    Words set = rm(kControlSet, &request, std::nullopt, true);
+    if (!set.words) return "re-sending " + name + " unchanged failed (" + set.error.message + "); " + hold;
+    PolicyTableResult back = policy_table();
+    if (!back.table) return name + " re-sent unchanged; its read-back could not be verified: " + back.error.message;
+    if (back.table->info != table.info || back.table->control != table.control)
+        return name + " re-sent unchanged; its read-back disagrees";
+    return name + " re-sent unchanged and verified, since " + hold;
+}
+
 PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::int64_t value) {
     // set_current_limit_ma's method for ANY policy in the table. The driver may move OTHER
     // policies' limit words (it derives some from the board limit); those are reported, while any
@@ -954,7 +1000,7 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
         }
     }
     // A board-derived request above a current's own maximum is not a legal direct SET.
-    // Check the original control and effective limits without issuing a second request.
+    // Check the original control and effective limits without replaying it.
     if (unit == kPolicyUnitMa && prior.requested > prior.maximum) {
         PolicyTableResult again = policy_table();
         std::string note;
@@ -975,7 +1021,11 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
             note = matches ? "original limit unchanged and verified" :
                              "restoration could not be verified: restoration read-back disagrees";
         }
-        out.message = name + ": " + *failure + "; direct restoration skipped: previous current exceeded its reported maximum; " + note;
+        // after that check, which compares effective limits the driver keeps moving; the re-send
+        // verifies its own read-back
+        const std::string recovery = refused_by_driver(set) ? "; " + follow_refusal(p) : "";
+        out.message = name + ": " + *failure + "; direct restoration skipped: previous current exceeded its reported maximum; " +
+                      note + recovery;
         return out;
     }
     // For an ordinary request, replay the original record even when the SET itself failed.
@@ -985,6 +1035,7 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
     Words replay = rm(kControlSet, &restore, std::nullopt, true);
     if (!replay.words) {
         note = "restoration could not be verified: " + replay.error.message;
+        if (refused_by_driver(replay)) note += "; " + follow_refusal(p);
     } else {
         PolicyTableResult again = policy_table();
         if (!again.table)

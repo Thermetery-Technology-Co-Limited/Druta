@@ -587,11 +587,56 @@ class SetterTests(StateCase):
             kw=LEGACY)
         self.assertEqual(state["control"], original)
 
+    def resent(self, flags, policy, ma, refuse=None):
+        """RECORDED DIVERGENCE: once the driver refused the replay as well, the core re-sends one
+        other in-range current policy's request unchanged (a refused request can hold the clock down
+        until the driver accepts one); the Python reference stops at the refused replay. Both runs
+        agree up to that SET. Returns (python run, native run, original control, the core's SETs as
+        the driver received them)."""
+        def flagged(side):
+            for flag in flags:
+                setattr(side.state, flag, True)
+            if refuse is not None:
+                side.driver.refuse = refuse()  # a fresh one per side
+        original = self.original_control()
+        python, core = self.sides(lambda g: g.set_current_limit_ma(policy, ma), setup=flagged, **NEWER)
+        python_sets, core_sets = ([list(e[2]) for e in run[1] if e[1][14] == SET] for run in (python, core))
+        self.assertEqual((len(python_sets), len(core_sets)), (2, 3))
+        self.assertEqual(core_sets[:2], python_sets)
+        self.assertEqual(core[1][:len(python[1])], python[1])
+        self.assertEqual(core[4]["_power_policy_pins"], {})
+        return python, core, original, core_sets
+
     def test_refused_set(self):
-        state, log, original = self.restoring(
-            ("refused",), 13, 250000, f"{REFUSED_SET}; restoration could not be verified: {REFUSED_SET}", 2)
-        self.assertEqual(state["control"], original)
-        self.assertEqual([(e[4], e[5]) for e in log if e[1][14] == SET], [(0, 0x1F), (0, 0x1F)])
+        python, core, original, sent = self.resent(("refused",), 13, 250000)
+        failed = f"{REFUSED_SET}; restoration could not be verified: {REFUSED_SET}"
+        self.assertEqual(python[0], ("ok", (False, failed)))
+        # one attempt, refused as well: reported, not repeated
+        self.assertEqual(core[0], ("ok", (False, f"{failed}; re-sending policy 14 unchanged failed ({REFUSED_SET}); "
+                                                  "a refused request can hold the clock down until the driver accepts one")))
+        self.assertEqual(sent[2], set_buffer(original, self.record14, original[self.record14], 14))
+        self.assertEqual(core[2]["control"], original)
+        self.assertEqual([(e[4], e[5]) for e in core[1] if e[1][14] == SET], [(0, 0x1F)] * 3)
+
+    def test_refused_set_and_replay_then_an_accepted_resend(self):
+        def refuse_two():
+            sets = []
+
+            def refuse(packet):
+                if packet[14] == SET:
+                    sets.append(True)
+                    return 0x1F if len(sets) <= 2 else None
+                return None
+            return refuse
+        python, core, original, sent = self.resent((), 13, 250000, refuse=refuse_two)
+        failed = f"{REFUSED_SET}; restoration could not be verified: {REFUSED_SET}"
+        self.assertEqual(python[0], ("ok", (False, failed)))
+        self.assertEqual(core[0], ("ok", (False, f"{failed}; policy 14 re-sent unchanged and verified, since a "
+                                                  "refused request can hold the clock down until the driver accepts one")))
+        # the control block as read, with only the selector changed
+        self.assertEqual(sent[2], set_buffer(original, self.record14, original[self.record14], 14))
+        self.assertEqual(core[2]["control"], original)
+        self.assertEqual([(e[4], e[5]) for e in core[1] if e[1][14] == SET], [(0, 0x1F), (0, 0x1F), (0, 0)])
 
     def test_mutate_other(self):
         state, _, original = self.restoring(
@@ -605,11 +650,18 @@ class SetterTests(StateCase):
         self.assertEqual(state["writes"][1][10], original[10])
 
     def test_break_restore(self):
-        state, _, original = self.restoring(
-            ("store_only", "break_restore"), 14, 180000,
-            f"effective current-policy read-back disagrees; restoration could not be verified: {REFUSED_SET}", 2)
+        python, core, original, sent = self.resent(("store_only", "break_restore"), 14, 180000)
+        failed = f"effective current-policy read-back disagrees; restoration could not be verified: {REFUSED_SET}"
+        self.assertEqual(python[0], ("ok", (False, failed)))
+        self.assertEqual(core[0], ("ok", (False, f"{failed}; re-sending policy 13 unchanged failed ({REFUSED_SET}); "
+                                                  "a refused request can hold the clock down until the driver accepts one")))
         # the stored half of the first SET is left in place: restoration was refused
-        self.assertEqual(state["control"][self.record14], 180000)
+        for run in (python, core):
+            self.assertEqual(run[2]["control"][self.record14], 180000)
+        # the re-sent request is the control block as read now, the stored half included
+        resend = set_buffer(original, self.record, original[self.record], 13)
+        resend[self.record14] = 180000
+        self.assertEqual(sent[2], resend)
 
     def test_set_failing_after_dispatch(self):
         # The fixture's failed_after_set raises OSError INSIDE the escape after applying the SET;
@@ -1021,11 +1073,17 @@ class DerivedClampTests(StateCase):
                     if refused:
                         self.assertIn(REFUSED_SET, message)
                         self.assertIn("unchanged and verified", message)
+                        # this table has no other current policy whose request could be re-sent
+                        self.assertTrue(message.endswith("; no other in-range current policy to re-send; a refused "
+                                                         "request can hold the clock down until the driver accepts "
+                                                         "one"), message)
                         self.assertEqual(side.state.control, before)
                         self.assertEqual(side.state.dynamic[effective + 1], maximum)
                     else:
+                        # the SET was accepted: nothing is re-sent
                         self.assertIn("read-back", message)
                         self.assertIn("restoration could not be verified", message)
+                        self.assertNotIn("re-sen", message)
                         self.assertEqual(side.state.control[record + 1], target)
                         self.assertEqual(side.state.dynamic[effective + 1], target)
 

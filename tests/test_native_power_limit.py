@@ -561,14 +561,21 @@ class NormalRouteTests(LiveCase):
                 self.assertEqual(state["board"], 31)
 
     def test_a_moved_pin_is_reapplied_by_the_real_writer_on_both_sides(self):
-        # FakeGpu does not answer the policy writer's SET, so the note reports the failure
-        result, log, fake_calls, now, state = self.run_both(live_rig(), steps(set_mw(322000)),
-                                                            pins=lambda fake: {fake.native_peer: 87000})
-        (status, (ok, message)), = result
-        self.assertFalse(ok)
-        self.assertTrue(message.startswith("power limit configured to 322 W; the driver recalculated policies 2"),
-                        message)
-        self.assertEqual(nvml_writes(log), [322000])
+        # FakeGpu does not answer the policy writer's SET, so the note reports the failure. RECORDED
+        # DIVERGENCE: after the refused replay the core looks for another in-range current policy to
+        # re-send unchanged (test_native_power_policy_write.RefusalTests); this table has none.
+        messages = []
+        for side in ("python_only", "native_only"):
+            result, log, fake_calls, now, state = self.run_both(live_rig(), steps(set_mw(322000)),
+                                                                pins=lambda fake: {fake.native_peer: 87000},
+                                                                **{side: True})
+            (status, (ok, message)), = result
+            self.assertFalse(ok)
+            self.assertTrue(message.startswith("power limit configured to 322 W; the driver recalculated policies 2"),
+                            message)
+            self.assertEqual(nvml_writes(log), [322000])
+            messages.append(message)
+        self.assertEqual(messages[1], messages[0] + "; no other in-range current policy to re-send; " + HOLD)
 
     def test_failed_extension_probe_keeps_ordinary_nvml(self):
         for event in ({"rm": 0x56}, {"rm": 0x55}, {"guard": "after"}):
@@ -959,6 +966,7 @@ COUPLED = ("power request configured to 600 W; the driver may recalculate other 
            "downstream power/current limits can be lower")
 RETURNED = "returned current policies above their own maximum to it: "
 THROTTLE = "; the card may throttle under load"
+HOLD = "a refused request can hold the clock down until the driver accepts one"
 REPAIRED_ARCHES = (4, 8, 10)  # Pascal, Ada, Blackwell: not excluded from the repair
 SECOND_PEER = {3: (MA_UNIT, 9, 12, 1000, 30000, 35000)}  # a second unnamed mA peer, returned after 2
 
@@ -1176,8 +1184,11 @@ class DerivedCurrentTests(LiveCase):
         self.assertFalse(ok)  # the pin failure is still reported
         self.assertIn("; the driver recalculated policies 2; re-applying your values FAILED: policy 2: ", message)
         self.assertTrue(message.endswith("; " + RETURNED + "policy 2 to 23 A"), message)
+        # after the refusal, the in-range current 8 is re-sent unchanged before the repair
+        self.assertIn("; original limit unchanged and verified; policy 8 re-sent unchanged and verified, since "
+                      + HOLD + "; ", message)
         # The refused pin is retained. The repair can still write the row's legal maximum.
-        self.assertEqual(writes, [(2, 21000), (2, 23000)])
+        self.assertEqual(writes, [(2, 21000), (8, derive(10000, 600000)), (2, 23000)])
         self.assertEqual(after[2], 23000)
         self.assert_named_kept(8, after)
         # the pins map is unchanged, so the next board SET re-applies the user's value
@@ -1333,10 +1344,12 @@ class DerivedCurrentTests(LiveCase):
                 self.assertTrue(message.startswith(COUPLED + "; " + RETURNED + "policy 3 to 35 A; "), message)
                 self.assertIn("returning policy 2 to its maximum 23 A FAILED (policy 2: policy request failed "
                               "(NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its "
-                              "reported maximum; original limit unchanged and verified)", message)
+                              "reported maximum; original limit unchanged and verified; policy 8 re-sent unchanged "
+                              "and verified, since " + HOLD + ")", message)
                 self.assertTrue(message.endswith(THROTTLE), message)
-                # Continue with the other unnamed current after verifying the refused request.
-                self.assertEqual(writes, [(2, 23000), (3, 35000)])
+                # The in-range current 8 is re-sent unchanged after the refusal (3 is above its maximum
+                # then), and the repair continues with the other unnamed current.
+                self.assertEqual(writes, [(2, 23000), (8, derive(10000, 600000)), (3, 35000)])
                 self.assertEqual((after[2], after[3]), (derive(20000, 600000), 35000))
                 self.assert_named_kept(arch, after)
                 self.assertEqual(now, 600000)  # the board request is not rolled back

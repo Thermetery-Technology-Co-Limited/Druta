@@ -1527,6 +1527,15 @@ the driver's value back, remove the Core current pin with Undo or Stock, then
 apply a board request other than the one the card holds, with XOC on for an
 extended one.
 
+When the driver refuses a current-policy write and no restoring write is
+accepted after it, Druta re-sends one other in-range current policy unchanged
+and verifies the table. It never sends back a value above that policy's
+reported maximum. On one TITAN Xp, a refused write held the core at 1,404 MHz.
+With driver 566.36 that lasted until the driver accepted a policy write or a
+new board request; with 581.42 a new board request ended it, and nothing else
+was tried. Other cards were not tested. See the
+[measurements](experiments/titan-xp-refused-set-20261203/README.md).
+
 **Full tune** does not save a derived Core current, and the save message says
 so. Loading the profile sends its board request when that differs from the one
 the card holds, and the driver derives the current from it. A saved Core

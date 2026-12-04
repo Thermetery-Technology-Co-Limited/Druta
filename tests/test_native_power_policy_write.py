@@ -23,6 +23,9 @@ Recorded divergences (asserted below as the binding's behaviour, not hidden):
   larger int a ValueError before anything is read (Python compares a float and lets ctypes refuse
   it inside its try). set_power_policy and _reapply_power_policy_pins never pass such a value. An
   int subclass is a value Python writes as its int, and so does the binding.
+- When the driver refused the last SET the writer sent (the write with no replay, or the replay),
+  the core re-sends one other in-range mA policy's request unchanged and verifies it (RefusalTests).
+  The Python reference sends nothing more.
 
 Most cases run on the TITAN/Turing table (control_mask_word 4); Rm26Card is the short RM26 CONTROL
 layout (mask word 0, control records at 4 + 52 * policy) for the writer, its restoration replay and
@@ -44,6 +47,8 @@ INFO_GET, STATUS_GET, CONTROL_GET, SET = base.INFO, base.STATUS, base.CONTROL, b
 REFUSED = "policy request failed (NTSTATUS 0, RM 0x1)"
 RESTORED = "original limit restored and verified"
 UNVERIFIED = "restoration could not be verified: "
+HOLD = "a refused request can hold the clock down until the driver accepts one"
+SKIPPED = "direct restoration skipped: previous current exceeded its reported maximum"
 NONE_SUBSCRIPT = "'NoneType' object is not subscriptable"
 
 
@@ -318,8 +323,14 @@ class WritePolicyLimitTests(WriteCase):
         self.assertEqual(run[0], ("ok", (False, f"policy 4: {REFUSED}; {RESTORED}")))
 
     def test_failed_restoration_set(self):
-        run = self.both(act(fail(SET, 1, 2), call=write(4, 150000)))
-        self.assertEqual(run[0], ("ok", (False, f"policy 4: {REFUSED}; {UNVERIFIED}{REFUSED}")))
+        """RECORDED DIVERGENCE (see RefusalTests): the core then re-sends policy 7 unchanged."""
+        python, core = self.sides(act(fail(SET, 1, 2), call=write(4, 150000)))
+        failed = f"policy 4: {REFUSED}; {UNVERIFIED}{REFUSED}"
+        self.assertEqual(python[0], ("ok", (False, failed)))
+        self.assertEqual(core[0], ("ok", (False, f"{failed}; policy 7 re-sent unchanged and verified, since {HOLD}")))
+        self.assertEqual(self.sets(python), [(4, 150000), (4, 143000)])
+        self.assertEqual(self.sets(core), [(4, 150000), (4, 143000), (7, 11000)])
+        self.assertEqual(core[1][:len(python[1])], python[1])
 
     def test_disagreeing_restoration_read_back(self):
         # the SET lands, its read-back fails, the replay is ignored: the limit is still the new one
@@ -391,6 +402,114 @@ class WritePolicyLimitTests(WriteCase):
         run = self.both(write(4, P(150000)))
         self.assertEqual(run[0], ("ok", (True, "policy 4 set to 150 W; effective limit 150 W")))
         self.assertEqual(self.sets(run), [(4, 150000)])
+
+
+# ---- after the driver refused a SET: one accepted request ------------------------------------------
+
+def refuse_above_maximum(side):
+    """The driver refuses (RM 0x1F) a SET whose selected limit word lies above that policy's own
+    maximum and accepts every other, so a refused write can be followed by an accepted one."""
+    inner = side.driver.inner
+    mask_word, (control_base, control_stride), wire_set = geometry(side.card)
+
+    def escape(packet, fields):
+        if packet[14] == wire_set:
+            params = packet[17:]
+            policy = params[mask_word].bit_length() - 1
+            if params[(control_base + policy * control_stride) // 4 + 1] > side.card.spec[policy]["max"]:
+                packet[16] = 0x1F
+                return 0
+        return inner(packet, fields)
+    side.driver.inner = escape
+
+
+REFUSED_1F = "policy request failed (NTSTATUS 0, RM 0x1F)"
+CURRENT_7 = (7, 0x04, 3, 1, 1000, 11000, 16500)  # TITAN's policy 7, an in-range mA policy
+
+
+class RefusalTests(WriteCase):
+    """RECORDED DIVERGENCE (module docstring), native runs only. A refused SET has been seen to hold
+    the core clock down until the driver accepts a policy SET (experiments/
+    titan-xp-refused-set-20261203). After the driver refused the last SET the writer sent, the core
+    re-sends once, from a fresh read, another in-range mA policy's request unchanged and verifies
+    the control block. Policy 8's request above its maximum (33.75 A) stands for a board-derived
+    one, which is never replayed."""
+
+    def native(self, *arms, call, setup=None, **kw):
+        side = self.side("native", setup, **kw)
+        result, log, cache = self.run_side(side, act(*arms, call=call))
+        return (result, list(log), cache), side  # the log as the call left it
+
+    def resend_buffer(self, side, policy):
+        """The control block as the driver reports it now, selecting `policy`."""
+        layout, _, control, _ = side.gpu._power_policy_table()
+        params = list(control)
+        params[layout.get("control_mask_word", 4)] = 1 << policy
+        return tuple(params)
+
+    def set_params(self, run):
+        return [entry[2] for entry in run[1] if entry[1][14] == self.geometry[2]]
+
+    def test_a_refused_derived_write_is_followed_by_an_unchanged_request(self):
+        run, side = self.native(refuse_above_maximum, call=write(8, 35000), setup=requests(p8=40000))
+        self.assertEqual(run[0], ("ok", (False, f"policy 8: {REFUSED_1F}; {SKIPPED}; original limit unchanged "
+                                                f"and verified; policy 7 re-sent unchanged and verified, since {HOLD}")))
+        self.assertEqual(self.sets(run), [(8, 35000), (7, 11000)])
+        self.assertEqual(self.set_params(run)[1], self.resend_buffer(side, 7))
+        self.assertEqual([(entry[4], entry[5]) for entry in run[1] if entry[1][14] == SET], [(0, 0x1F), (0, 0)])
+        # the writer's own check of the original table, then the re-send from a fresh read and its read-back
+        self.assertEqual(self.commands(run), [INFO_GET, CONTROL_GET, STATUS_GET, SET,
+                                              INFO_GET, CONTROL_GET, STATUS_GET,
+                                              INFO_GET, CONTROL_GET, STATUS_GET, SET,
+                                              INFO_GET, CONTROL_GET, STATUS_GET])
+        self.assertEqual((side.card.request[7], side.card.request[8]), (11000, 40000))
+        self.assertEqual(run[2]["pins"], {})
+
+    def test_nothing_is_sent_after_an_accepted_set_or_one_the_driver_did_not_evaluate(self):
+        cases = {
+            "accepted, unchanged": (ignore_sets(1), (8, 35000), [(8, 35000)]),
+            "NTSTATUS failure": (fail(SET, 1, ntstatus=-1073741823), (8, 35000), [(8, 35000)]),
+            "client rejected": (fail(SET, 1, rm=0x23), (8, 35000), [(8, 35000)]),
+            "replay accepted": (fail(SET, 1), (4, 150000), [(4, 150000), (4, 143000)]),
+        }
+        for name, (arm, (policy, value), sets) in cases.items():
+            with self.subTest(name):
+                run, _ = self.native(arm, call=write(policy, value), setup=requests(p8=40000))
+                self.assertFalse(run[0][1][0])
+                self.assertNotIn("re-sen", run[0][1][1])
+                self.assertEqual(self.sets(run), sets)
+
+    def test_a_refused_resend_is_not_repeated(self):
+        run, side = self.native(fail(SET, 1, 2, rm=0x1F), call=write(8, 35000), setup=requests(p8=40000))
+        self.assertEqual(run[0], ("ok", (False, f"policy 8: {REFUSED_1F}; {SKIPPED}; original limit unchanged "
+                                                f"and verified; re-sending policy 7 unchanged failed ({REFUSED_1F}); "
+                                                f"{HOLD}")))
+        self.assertEqual(self.sets(run), [(8, 35000), (7, 11000)])
+        self.assertEqual(side.card.request[8], 40000)
+
+    def test_no_other_in_range_current_policy(self):
+        # Neither the refused policy, nor a current above its own maximum, nor a mW policy in range
+        # (the board limit is not told apart here) is re-sent.
+        cases = {
+            "every other current above its maximum": (dict(), requests(p7=20000, p8=40000, p9=40000, p13=400000),
+                                                      (8, 35000)),
+            "only mW policies besides it": (RM26_KW, requests(p13=400000), (13, 395000)),
+        }
+        for name, (kw, setup, (policy, value)) in cases.items():
+            with self.subTest(name):
+                run, _ = self.native(refuse_above_maximum, call=write(policy, value), setup=setup, **kw)
+                self.assertTrue(run[0][1][1].endswith(f"; no other in-range current policy to re-send; {HOLD}"),
+                                run[0])
+                self.assertEqual(self.sets(run), [(policy, value)])
+
+    def test_rm26_resend_selects_in_word_0(self):
+        run, side = self.native(refuse_above_maximum, call=write(13, 395000), setup=requests(p13=400000),
+                                **dict(RM26_KW, table=RM26 + [CURRENT_7]))
+        self.assertTrue(run[0][1][1].endswith(f"; policy 7 re-sent unchanged and verified, since {HOLD}"), run[0])
+        self.assertEqual(self.sets(run), [(13, 395000), (7, 11000)])
+        resend = self.set_params(run)[1]
+        self.assertEqual((resend[0], len(resend) * 4), (1 << 7, 2108))
+        self.assertEqual(resend, self.resend_buffer(side, 7))
 
 
 # ---- set_power_policy ----------------------------------------------------------------------------
@@ -718,10 +837,11 @@ class ReapplyTests(WriteCase):
         def small_buffer(side):
             if side.kind == "native":
                 side.gpu._POLICY_MESSAGE = 64
-        run = self.both(act(small_buffer, fail(SET, *range(1, 40)), call=reapply()), setup=b2.pins(pins))
+        # every write refused, every replay accepted: nothing more is sent
+        run = self.both(act(small_buffer, fail(SET, *range(1, 40, 2)), call=reapply()), setup=b2.pins(pins))
         self.assertEqual(run[0][0], "ok")
         self.assertGreater(len(run[0][1][1]), 64)
-        self.assertTrue(run[0][1][1].endswith(f"policy 9: {REFUSED}; {UNVERIFIED}{REFUSED}"), run[0])
+        self.assertTrue(run[0][1][1].endswith(f"policy 9: {REFUSED}; {RESTORED}"), run[0])
 
     def test_long_message_fetch_repeats_under_the_lock(self):
         # the kept text outgrows the fetch buffer once (as another call replacing it would make it):
@@ -754,11 +874,12 @@ class ReapplyTests(WriteCase):
                 patcher = mock.patch.object(library, "dc_cl_policy_message_get", growing)
                 patcher.start()
                 self.addCleanup(patcher.stop)
-        run = self.both(act(small_buffer, fail(SET, *range(1, 40)), call=reapply()), setup=b2.pins(pins))
+        # every write refused, every replay accepted: nothing more is sent
+        run = self.both(act(small_buffer, fail(SET, *range(1, 40, 2)), call=reapply()), setup=b2.pins(pins))
         full = run[0][1][1]
         self.assertEqual([capacity for capacity, _, _ in fetches], [len(full) + 1, len(full) + 101])
         self.assertEqual([held for _, _, held in fetches], [True, True])
-        self.assertTrue(full.endswith(f"policy 9: {REFUSED}; {UNVERIFIED}{REFUSED}"), run[0])
+        self.assertTrue(full.endswith(f"policy 9: {REFUSED}; {RESTORED}"), run[0])
 
     def test_board_identified_by_board_mw(self):
         run = self.both(reapply(260000), setup=b2.chain(b2.pins({2: 250000, 4: 150000}), requests(p4=155000)))
