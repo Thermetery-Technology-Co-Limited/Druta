@@ -111,7 +111,8 @@ Druta as administrator and enable **Unlock controls**. Choose **Review clock
 changes** to see the state and values for every edit. **Apply and refresh
 selected GPU** closes Druta, restarts the selected GPU and clears its ordinary
 tuning. Druta checks the running image before and after clearing its temporary
-registry records, then reopens the editor with the applied values. You can adjust
+registry records, then reopens the editor with the applied values. XOC, Rail
+limits and I2C rail are ticked again if they were ticked before. You can adjust
 a slider again, enable **Unlock controls**, and review and apply the next change.
 Each Apply carries forward the other values in the session. Once Druta has
 removed the staged records, an ordinary GPU restart clears the running edit.
@@ -751,7 +752,7 @@ In the native GUI, open **Advanced → Registry / BIOS overrides → Tuning supp
 
 The same report reads the driver's Speedo and IDDQ model inputs. Each available input shows its active value, hardware value, default, range, and any override. IDDQ values use raw driver units. The memory timing editor needs a stable P0 controller reading, which you can obtain separately through **Timings → BIOS memory timing → Read P0 BIOS timings**.
 
-Use **Power relationship weights → Read relationships** to compare firmware policy definitions with the driver's INFO records, including their units and bounds. The native clock, timing and relationship editors apply their own field, readback and recovery checks before an edit.
+Use **Power relationship weights → Read relationships** to compare firmware policy definitions with the driver's INFO records, including their units and bounds. The native clock, timing and relationship editors apply their own field, readback and recovery checks before an edit. When a native firmware override restarts the GPU and reopens Druta, XOC, Rail limits and I2C rail are ticked again if they were ticked before.
 
 In the legacy Python frontend, open **Advanced > Registry / BIOS overrides**, then **Read current fields**.
 The **Advanced** tab groups everything beyond daily tuning into **Power

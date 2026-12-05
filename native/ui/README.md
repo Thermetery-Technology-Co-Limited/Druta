@@ -787,6 +787,11 @@ enabled state is not ownership, and Allow does not restore idle thresholds.
 Power-saving profiles stage individual requests; each Apply has its own Undo.
 Clock profiles preflight the complete selection and retain typed partial Undo.
 A driver restart starts a fresh session and receives no tuning/profile requests.
+After a firmware override's restart, the relaunched window ticks XOC, Rail
+limits and I2C rail again if they were ticked, for the same slot and UUID, one
+command at a time; a gate still off after two attempts is logged and left off.
+Selecting another GPU cancels it. A further override started before then
+carries the gates still pending.
 
 Panic / restart GPU (Classic: "Panic Button (PnP Reset, Deeper than
 Shift+Ctrl+B)") verifies one selected NVIDIA PCI display device through

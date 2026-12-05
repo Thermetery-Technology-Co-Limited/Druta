@@ -3,6 +3,7 @@
 #pragma once
 #include "power_weight_transaction.h"
 #include "device_restart.h"
+#include "session_modes.h"
 namespace druta::ui {
 struct PowerWeightHostRequest {
     std::string receipt_id;
@@ -12,7 +13,13 @@ struct PowerWeightHostRequest {
     bool classic = false;
     bool daily = false;
     bool arm_safe_mode = false;
+    SessionModes modes; // carried to the relaunched window
 };
+// The helper's command line, and the relaunch after the override finishes.
+std::wstring power_weight_helper_command(const std::wstring& exe,const std::wstring& core,const PowerWeightHostRequest&);
+std::wstring power_weight_reopen_command(const std::wstring& exe,const std::wstring& core,const PowerWeightReceipt&,const PowerWeightHostRequest&);
+// Parses the helper's trailing flags (argv[first..argc)) into request.
+bool parse_power_weight_helper_flags(int argc,wchar_t** argv,int first,bool apply,PowerWeightHostRequest& request);
 // Testable admission and child-result checks used by the production host.
 struct ClockWorkerCompletion {bool stopped=false,success=false;};
 bool clock_worker_admitted();

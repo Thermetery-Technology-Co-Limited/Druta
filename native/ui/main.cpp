@@ -23,6 +23,7 @@
 #include "classic_layout.h"
 #include "window_placement.h"
 #include "session.h"
+#include "session_mode_restore.h"
 #include "curve_profile.h"
 #include "policy_annotation_profile.h"
 #include "profile_capture_request.h"
@@ -112,6 +113,7 @@ struct Options {
     druta::ui::Page page = druta::ui::Page::daily;
     std::optional<druta::ui::Presentation> presentation;
     bool preview = false, startup_profile = false;
+    druta::ui::SessionModes restore_modes; // gates to turn back on after a firmware override
 };
 bool parse_options(Options& o) {
     int count = 0;
@@ -126,6 +128,7 @@ bool parse_options(Options& o) {
         else if (key == L"--focused") o.presentation = druta::ui::Presentation::focused;
         else if (key == L"--preview") o.preview = true;
         else if (key == L"--startup-profile") o.startup_profile = true;
+        else if (key.rfind(L"--restore-", 0) == 0) valid = druta::ui::parse_session_mode_argument(key.c_str(), o.restore_modes);
         else if (i + 1 >= count) valid = false;
         else {
             const wchar_t* value = args[++i];
@@ -176,7 +179,8 @@ bool parse_options(Options& o) {
             else if (arg != L"--startup-profile") valid = false;
         }
     }
-    LocalFree(args); return valid && (o.expected_uuid.empty() || (!o.slot.empty() && !o.preview)) && (o.weight_result.empty()||(!o.slot.empty()&&!o.expected_uuid.empty()&&!o.preview));
+    LocalFree(args); return valid && (o.expected_uuid.empty() || (!o.slot.empty() && !o.preview)) && (o.weight_result.empty()||(!o.slot.empty()&&!o.expected_uuid.empty()&&!o.preview)) &&
+        (!o.restore_modes.any() || !o.weight_result.empty());
 }
 struct App {
     HWND window = nullptr;
@@ -311,6 +315,16 @@ struct App {
     std::optional<druta::ui::AppTarget> canceled_clock_refresh;
     std::string weight_initial_receipt,weight_expected_slot,weight_expected_uuid;
     druta::ui::Page weight_reopen_page = druta::ui::Page::advanced;
+    std::optional<druta::ui::ModeRestore> mode_restore;
+    // After the override's result is shown, turn the recorded gates back on.
+    void consume_mode_restore() {
+        if(!session||closing||!weight_initial_receipt.empty())return;
+        const auto current=session->snapshot();
+        if(const auto command=mode_restore->next(*current); command&&session->submit(*command,current->generation,true))
+            mode_restore->submitted(*current);
+        for(const auto& [ok,message]:mode_restore->take_notes())session->note(ok,message);
+        if(mode_restore->finished())mode_restore.reset();
+    }
     druta::ui::PolicyAnnotationCommits annotation_commits;
     uint64_t annotation_generation=0,annotation_action_log=0;
     std::string annotation_status;
@@ -1151,6 +1165,11 @@ struct App {
         request.classic=classic;
         request.daily=receipt.is_pascal_clocks()&&clock_front;
         request.arm_safe_mode=arm_safe_mode;
+        request.modes={current->data.xoc_known&&current->data.xoc_enabled,
+                       current->data.rail_mode_known&&current->data.rail_mode_enabled,current->data.i2c.gate};
+        // Gates this window has not yet turned back on stay wanted for the same adapter.
+        if(mode_restore&&mode_restore->targets(receipt.identity.slot,receipt.uuid))
+            request.modes=request.modes|mode_restore->pending();
         if(!launch_power_weight_host(request,why)) {
             if(clock_apply)canceled_clock_refresh=app_target(*current);
             throw std::runtime_error(why);
@@ -2124,6 +2143,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!app.startup_hidden) { ShowWindow(app.window, SW_SHOW); UpdateWindow(app.window); }
     app.weight_initial_receipt=options.weight_result;app.weight_expected_slot=options.slot;app.weight_expected_uuid=options.expected_uuid;
     app.weight_reopen_page=options.page;
+    if(options.restore_modes.any()&&app.session)app.mode_restore.emplace(options.restore_modes,options.slot,options.expected_uuid);
     Smoke smoke(app); MessageWait waiter; const bool testing = !options.smoke_dir.empty();
     if (testing) app.view.timings_view.classic_auto_capture = false;
     bool success = true, captured_output = false; unsigned settled_frames = 0;
@@ -2147,6 +2167,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             app.poll_profile_library();
             if (!app.startup_hidden && !app.startup_launch.pending()) app.timing_setup.consume(*app.session,app.view,app.window);
             if(app.weight_prepare_pending||app.canceled_clock_refresh||!app.weight_initial_receipt.empty())app.consume_power_weights();
+            if(app.mode_restore)app.consume_mode_restore();
             if (app.closing && app.session->finished()) break;
             if (app.closing && app.view.live->close_refused) {
                 app.closing=false;

@@ -401,13 +401,36 @@ int manual_clock_recovery(const std::string& selector) {
   return 1;
  }
 }
-bool reopen_result(const std::wstring& core,const PowerWeightReceipt& r,const PowerWeightHostRequest& request) {
- PROCESS_INFORMATION pi{};
- const auto exe=own();
+}
+std::wstring power_weight_reopen_command(const std::wstring& exe,const std::wstring& core,const PowerWeightReceipt& r,const PowerWeightHostRequest& request) {
  auto cmd=quote(exe)+L" --gpu "+quote(wide(r.identity.slot))+L" --expect-uuid "+quote(wide(r.uuid))+
           L" --core "+quote(core)+L" --weight-result "+wide(r.id);
  cmd += request.daily && r.is_pascal_clocks() ? L" --page daily" : L" --page advanced";
  cmd += request.classic ? L" --classic" : L" --focused";
+ return cmd+session_mode_arguments(request.modes);
+}
+std::wstring power_weight_helper_command(const std::wstring& exe,const std::wstring& core,const PowerWeightHostRequest& request) {
+ auto command = quote(exe) + L" --weight-helper " + wide(request.receipt_id) + L" " +
+     operation(request.operation) + L" " + std::to_wstring(request.parent_pid) + L" " + quote(core);
+ if (request.classic) command += L" --classic";
+ if (request.daily) command += L" --daily";
+ if (request.arm_safe_mode) command += L" --arm-safe-mode";
+ return command+session_mode_arguments(request.modes);
+}
+bool parse_power_weight_helper_flags(int argc,wchar_t** argv,int first,bool apply,PowerWeightHostRequest& request) {
+ for (int i = first; i < argc; ++i) {
+  if (!request.classic && !wcscmp(argv[i], L"--classic")) request.classic = true;
+  else if (!request.daily && !wcscmp(argv[i], L"--daily")) request.daily = true;
+  else if (!request.arm_safe_mode && apply && !wcscmp(argv[i], L"--arm-safe-mode")) request.arm_safe_mode = true;
+  else if (!parse_session_mode_argument(argv[i], request.modes)) return false;
+ }
+ return true;
+}
+namespace {
+bool reopen_result(const std::wstring& core,const PowerWeightReceipt& r,const PowerWeightHostRequest& request) {
+ PROCESS_INFORMATION pi{};
+ const auto exe=own();
+ const auto cmd=power_weight_reopen_command(exe,core,r,request);
  if(!spawn(exe,cmd,pi))return false;
  CloseHandle(pi.hThread);CloseHandle(pi.hProcess);return true;
 }
@@ -608,11 +631,7 @@ bool launch_power_weight_host(const PowerWeightHostRequest& request, std::string
                 throw std::runtime_error("A helper is already using this recovery record, or its lock cannot be opened");
         }
         PROCESS_INFORMATION pi{};
-        auto command = quote(exe) + L" --weight-helper " + wide(request.receipt_id) + L" " +
-            operation(request.operation) + L" " + std::to_wstring(request.parent_pid) + L" " + quote(core);
-        if (request.classic) command += L" --classic";
-        if (request.daily) command += L" --daily";
-        if (request.arm_safe_mode) command += L" --arm-safe-mode";
+        const auto command = power_weight_helper_command(exe, core, request);
         if (!spawn(exe, command, pi)) throw std::runtime_error("Cannot start weight helper");
         CloseHandle(pi.hThread);
         CloseHandle(pi.hProcess);
@@ -657,26 +676,21 @@ bool dispatch_power_weight_host(int argc, wchar_t** argv, int& exit_code) {
     if (!run_helper && wcscmp(argv[1], L"--weight-verify-child")) return false;
     exit_code = 1;
     try {
-        if (argc < 6 || argc > 9 || (!run_helper && argc != 6)) return true;
-        bool classic = false, daily = false, arm_safe_mode = false;
-        for (int i = 6; i < argc; ++i) {
-            if (!classic && !wcscmp(argv[i], L"--classic")) classic = true;
-            else if (!daily && !wcscmp(argv[i], L"--daily")) daily = true;
-            else if (!arm_safe_mode && !wcscmp(argv[3], L"apply") &&
-                     !wcscmp(argv[i], L"--arm-safe-mode")) arm_safe_mode = true;
-            else return true;
-        }
+        if (argc < 6 || argc > 12 || (!run_helper && argc != 6)) return true;
+        PowerWeightHostRequest flags;
+        if (!parse_power_weight_helper_flags(argc, argv, 6, !wcscmp(argv[3], L"apply"), flags)) return true;
         const auto id = narrow(argv[2]);
         if (!std::regex_match(id, std::regex("^[0-9a-f]{32}$"))) return true;
         if (run_helper) {
             wchar_t* end = nullptr;
             const auto pid = wcstoul(argv[4], &end, 10);
             if (!end || *end || !pid || pid > 0xfffffffful) return true;
-            PowerWeightHostRequest request{id, parse_op(argv[3]), static_cast<uint32_t>(pid), own(), argv[5], classic, daily, arm_safe_mode};
+            PowerWeightHostRequest request{id, parse_op(argv[3]), static_cast<uint32_t>(pid), own(), argv[5],
+                                           flags.classic, flags.daily, flags.arm_safe_mode, flags.modes};
             if (request.operation==PowerWeightOperation::apply && active(id).is_pascal_clocks()) {
                 if (!supervised_worker) exit_code=supervise_clock_apply(request);
                 else if(clock_worker_admitted())exit_code=helper(request,true);
-            } else if (!supervised_worker && !arm_safe_mode) exit_code=helper(request);
+            } else if (!supervised_worker && !request.arm_safe_mode) exit_code=helper(request);
         } else {
             const bool original = !wcscmp(argv[3], L"original");
             const bool staged = !wcscmp(argv[3], L"staged");

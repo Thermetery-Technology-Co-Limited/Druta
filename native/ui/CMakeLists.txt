@@ -194,7 +194,7 @@ add_test(NAME druta-ui-test-signing-view COMMAND druta-ui-test-signing-view-test
 add_executable(druta-ui-timing-setup-host-test tests/timing_setup_host_test.cpp timing_setup_host.cpp timings_view.cpp test_signing_view.cpp)
 target_link_libraries(druta-ui-timing-setup-host-test PRIVATE druta_ui_session druta_ui_vendor druta_ui_shunt comdlg32)
 add_test(NAME druta-ui-timing-setup-host COMMAND druta-ui-timing-setup-host-test)
-foreach(weight_test IN ITEMS pascal_clock_table pascal_clock_transaction pascal_clock_client power_relationships maxwell_power_table power_weight_registry power_weight_registry_host power_weight_capture power_weights_service power_weights_client power_weight_receipt power_weight_registry_write power_weight_transaction power_weight_host clock_recovery_boot_bcd clock_recovery_logon power_weights_activation_client)
+foreach(weight_test IN ITEMS pascal_clock_table pascal_clock_transaction pascal_clock_client power_relationships maxwell_power_table power_weight_registry power_weight_registry_host power_weight_capture power_weights_service power_weights_client power_weight_receipt power_weight_registry_write power_weight_transaction power_weight_host clock_recovery_boot_bcd clock_recovery_logon power_weights_activation_client session_mode_restore)
   add_executable(druta-ui-${weight_test}-test tests/${weight_test}_test.cpp)
   target_link_libraries(druta-ui-${weight_test}-test PRIVATE druta_ui_session)
   add_test(NAME druta-ui-${weight_test} COMMAND druta-ui-${weight_test}-test)
