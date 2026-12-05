@@ -7,6 +7,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
@@ -179,10 +180,23 @@ private:
   }
 
 protected:
+  std::string header_bytes(size_t at, size_t count) const {
+    span(at, count);
+    std::ostringstream out;
+    out << std::hex;
+    for (size_t i = 0; i < count; ++i) {
+      if (i) out << ' ';
+      out.width(2);
+      out.fill('0');
+      out << unsigned(byte(at + i));
+    }
+    return out.str();
+  }
   uint32_t pointer(uint8_t token, uint32_t offset) const {
     const auto it = tokens.find(token);
-    require(it != tokens.end() && it->second.version == 2 && offset + 4 <= it->second.size,
-            "Absent or unrecognized BIT table pointer");
+    require(it != tokens.end(), "BIT pointer token absent");
+    require(it->second.version == 2, "Unsupported BIT pointer token version");
+    require(size_t(offset) + 4 <= it->second.size, "BIT token does not contain this pointer slot");
     size_t ptr = u32(size_t(it->second.offset) + offset);
     require(ptr != 0, "Unpopulated BIT table pointer");
     if (ptr >= legacy.size && efi)

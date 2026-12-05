@@ -26,5 +26,15 @@ int main(){
  bad=power;bad["power_action"]["rows"].push_back(row);rejects([&]{parse_python_power_profile(bad);});bad=power;bad["power_action"]["pins"]["07"]=100;rejects([&]{parse_python_power_profile(bad);});
  auto board=envelope("power_action",{{"board_mw",110000},{"rows",nullptr},{"pins",ProfileJson::object()}});auto b=parse_python_power_profile(board);rejects([&]{validate_python_power_live(b,live.target,std::nullopt,false);});validate_python_power_live(b,live.target,std::nullopt,true);
  rejects([&]{validate_python_power_live(p,live.target,std::nullopt,true);});
+ // A named current above its maximum was derived by the driver from the board request. An
+ // implicit selection leaves it to the driver. Regression guards: a pin, an explicit selection,
+ // an inconsistent record or the unset request sentinel still refuses.
+ auto derived=p;derived.pins.clear();derived.rows->front().requested=230000;const auto derived_live=derived.rows;
+ CHECK(derived_named_current(derived.rows->front()));validate_python_power_live(derived,live.target,derived_live,false);
+ auto pinned=derived;pinned.pins[7]=130000;rejects([&]{validate_python_power_live(pinned,live.target,derived_live,false);});
+ auto chosen=derived;chosen.selected_policies=std::vector<uint32_t>{7};rejects([&]{validate_python_power_live(chosen,live.target,derived_live,false);});
+ auto inconsistent=derived;inconsistent.rows->front().consistent=false;CHECK(!derived_named_current(inconsistent.rows->front()));rejects([&]{validate_python_power_live(inconsistent,live.target,derived_live,false);});
+ auto sentinel=derived;sentinel.rows->front().requested=UINT32_MAX;CHECK(!derived_named_current(sentinel.rows->front()));rejects([&]{validate_python_power_live(sentinel,live.target,derived_live,false);});
+ auto unnamed=derived;unnamed.rows->front().named_current=false;CHECK(!derived_named_current(unnamed.rows->front()));
  std::printf("Python scoped profiles: %u checks\n",checks);return 0;
 }

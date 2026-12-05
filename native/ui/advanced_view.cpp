@@ -131,12 +131,15 @@ bool clock_check_row(const SessionSnapshot& s, const AdvancedControl& c, const c
     }
     if (!restore && c.state.stock_writable) {
         ImGui::SameLine();
-        ImGui::BeginDisabled(!ready(s) || !unlocked);
+        // A clock offset moves the held V/F point; the worker refuses it during a hold.
+        const char* hold = hold_write_blocker(s.data.tuning);
+        ImGui::BeginDisabled(!ready(s) || !unlocked || hold);
         if (ImGui::Button("Stock")) {
             Command command; command.operation = Command::Operation::stock; command.advanced = c.id;
             command.expected_binding = c.binding; commands.push_back(std::move(command));
         }
         ImGui::EndDisabled();
+        if (hold) hint(hold);
     }
     ImGui::PopID();
     return true;
@@ -232,21 +235,26 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     // A soft-gated row's writable flag includes the gate itself; with the gate
     // off its Apply only flashes the gate, so it stays clickable.
     const bool refused_by_gate = soft_gate && !gate;
-    ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!c.writable && !refused_by_gate) || (!gate && !soft_gate) || !d.initialized || !std::isfinite(d.value));
+    // Offsets and rail limits can move a held V/F point or its headroom; policy rows cannot.
+    // The hold refuses both buttons whatever the XOC / Rail gate, and flashes neither.
+    const char* hold = action.advanced || action.rail ? hold_write_blocker(snapshot.data.tuning) : nullptr;
+    const std::string held_detail = hold ? std::string(hold) + (c.detail.empty() ? "" : "\n") + c.detail : c.detail;
+    ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!c.writable && !refused_by_gate) || (!gate && !soft_gate) || !d.initialized || !std::isfinite(d.value) || hold);
     if (ImGui::Button("Apply", ImVec2(verbose ? -1 : u(64), 0))) {
         // Python apply_vlim: with the gate off nothing is written; the gate flashes.
         if (!gate) (xoc_gate ? state.xoc_gate_flash_until : state.rail_gate_flash_until) = ImGui::GetTime() + 0.8;
         else { action.operation = Command::Operation::apply; action.value = d.value; commands.push_back(action); }
     }
-    flash_gate(); ImGui::EndDisabled(); hint(c.detail);
+    if (!hold) flash_gate();
+    ImGui::EndDisabled(); hint(held_detail);
     if (verbose) ImGui::TableNextColumn(); else ImGui::SameLine();
     // Python keeps the rail-limit Initial and the XOC rows' Stock/Zero enabled
     // whatever the gate: restoring the first-read value is the recovery action.
-    ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!gate && !xoc_gate && !soft_gate) || !c.stock_writable);
+    ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!gate && !xoc_gate && !soft_gate) || !c.stock_writable || hold);
     if (ImGui::Button(stock_label, ImVec2(verbose ? -1 : u(80), 0))) { action.operation = Command::Operation::stock; commands.push_back(action); }
-    if (!xoc_gate) flash_gate();
+    if (!xoc_gate && !hold) flash_gate();
     ImGui::EndDisabled();
-    hint(c.detail);
+    hint(held_detail);
     if (verbose) ImGui::PopStyleVar();
     ImGui::PopID();
 }

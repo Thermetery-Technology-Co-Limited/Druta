@@ -21,6 +21,11 @@ ProfileDescription inspect_profile(const ProfileJson& document);
 std::vector<ProfileComponent> flatten_profile_collection(const ProfileJson& document);
 ProfileJson compose_profiles(const std::vector<ProfileComponent>& components);
 bool profile_targets_overlap(const std::string& a,const std::string& b);
+// True for targets that may be written while this window owns a V/F hold:
+// board power, power policies, fan and the memory clock offset (plus power
+// labels). Every other target can move the held point or its headroom.
+bool hold_compatible_target(const std::string& target);
+bool hold_compatible_targets(const std::vector<std::string>& targets);
 // Explicit subset only. Atomic curve/iCX/power snapshots cannot be partly
 // selected; choose their single semantic target. Does not add absent scopes.
 ProfileJson select_profile_targets(const ProfileJson& document,const std::vector<std::string>& selection);

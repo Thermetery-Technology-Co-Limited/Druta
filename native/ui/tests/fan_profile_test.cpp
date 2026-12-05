@@ -23,6 +23,19 @@ int main(){auto id=identity();auto live=current();const auto doc=capture_fan_pro
  changed=live;changed.fans[1].default_policy=4;changed.fans[1].policy=4;check(rejects([&]{stage_fan_profile(saved,id,changed);}),"saved automatic policy cannot override changed default");
  changed=converted;changed.fans[1].manual=1;changed.fans[1].policy=1;changed.fans[1].default_policy=1;check(rejects([&]{stage_fan_profile(saved,id,changed);}),"invalid current automatic default cannot become auto request");
  changed=live;changed.fans[1].level=80;check(fan_profile_matches(stage_fan_profile(saved,id,live),changed),"automatic duty fluctuation ignored");changed.fans[0].level=46;check(!fan_profile_matches(stage_fan_profile(saved,id,live),changed),"manual request difference detected");
+ // Two Auto channels can report zero below the minimum manual request.
+ auto stopped = current();
+ std::strcpy(stopped.source, "nvapi_client");
+ for (auto& row : stopped.fans) {
+     row.level = row.manual = row.policy = row.default_policy = 0;
+     row.min = 30; row.max = 100;
+ }
+ const auto original = stage_fan_profile(parse_fan_profile(capture_fan_profile(id, stopped)), id, stopped);
+ auto resumed = stopped;
+ resumed.fans[0].level = 32;
+ check(fan_profile_matches(original, resumed), "restored Auto allows a changed operating level");
+ resumed.fans[1].manual = resumed.fans[1].policy = 1;
+ check(!fan_profile_matches(original, resumed), "one fan left in Manual fails restoration");
  auto other=id;std::strcpy(other.uuid,"GPU-other");check(rejects([&]{stage_fan_profile(saved,other,live);}),"changed UUID refused");other=id;std::strcpy(other.slot,"0000:08:00.0");check(rejects([&]{stage_fan_profile(saved,other,live);}),"changed slot refused");
  other=id;other.uuid[0]=0;check(rejects([&]{capture_fan_profile(other,live);}),"native save requires UUID");
  ProfileJson python={{"schema",2},{"scope","fan"},{"saved_at","2026-11-13"},{"saved_ts",1.0},{"device",{{"name","GPU"},{"vbios",nullptr},{"driver",nullptr},{"uuid",nullptr},{"slot","0000:09:00.0"}}},{"incomplete",ProfileJson::array()},{"fan_control_state",doc["fan_control_state"]}};

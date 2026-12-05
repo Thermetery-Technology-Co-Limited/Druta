@@ -23,7 +23,9 @@ void sync_scoped_profile_view(ScopedProfileViewState& state,uint64_t generation)
 // calls this helper in the host. View-generated intents mark themselves.
 void mark_scoped_profile_pending(ScopedProfileViewState& state,const SessionSnapshot& baseline,Command::Operation operation,bool accepted=false);
 void observe_scoped_profile_action(ScopedProfileViewState& state,const SessionSnapshot& snapshot);
-std::string scoped_profile_apply_blocker(const SessionSnapshot& snapshot);
+// Empty, or why Apply is refused. A V/F hold refuses only a plan that writes a rail
+// step; board and policy steps keep the hold. A null plan skips the hold clause.
+std::string scoped_profile_apply_blocker(const SessionSnapshot& snapshot,const ScopedPlan* plan);
 bool stage_scoped_profile(const ProfileJson& document,const ScopedSnapshot& snapshot,ScopedProfileViewState& state);
 bool can_save_scoped_profile(const ScopedProfileViewState& state,const SessionSnapshot& snapshot);
 bool can_apply_scoped_profile(const ScopedProfileViewState& state,const SessionSnapshot& snapshot,bool unlocked);

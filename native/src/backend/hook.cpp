@@ -119,7 +119,7 @@ private:
 
 // ---- the session -----------------------------------------------------------------------------------
 
-enum class HookPolicy : int { power_capture = 0, legacy_clk_capture = 1, rail_splice = 2 };
+enum class HookPolicy : int { power_capture = 0, legacy_clk_capture = 1, rail_splice = 2, feedback_capture = 3 };
 
 // _volt_rail_write_error, as a code: any thread may set it (last writer wins, as the Python
 // attribute), and only the owner turns it into text after the getter returns.
@@ -127,7 +127,58 @@ enum RailError : int { rail_ok = 0, rail_foreign = 1, rail_validation = 2, rail_
 
 // Namespace-scope statics with constant initialization: no guarded local statics on the MinGW
 // win32 thread model, and the patch is process-wide anyway.
+struct FeedbackCapture {
+    dc_legacy_feedback receipt{};
+    std::array<std::uint32_t, 207> ordinary{};
+    unsigned phase = 0, roles = 0, infos = 0, controls = 0;
+    std::uint32_t object = 0, mask = 0;
+    bool malformed = false, transport_error = false;
+};
+
+long observe_feedback(FeedbackCapture& f, KmtFn original, D3DKMT_ESCAPE& e) {
+    const auto* data = static_cast<const std::uint8_t*>(e.pPrivateDriverData);
+    if (!data || e.PrivateDriverDataSize != 0x3518) return original(&e);
+    const ByteView packet(data, 0x3518);
+    const auto valid_header = [&] {
+        return packet.u32(0) == 0x4e564441u && packet.u32(1) == 0x10002u &&
+            packet.u32(2) == 0x3518u && packet.u32(3) == 0x4e562a2au && packet.u32(4) == 0x07000047u;
+    };
+    if (!valid_header()) return original(&e);
+    const auto command = *packet.u32(13), object = *packet.u32(12);
+    const auto adapter = e.hAdapter;
+    const bool role = command == 0x20802612, info = command == 0x20802618, control = command == 0x2080261a;
+    const unsigned extent = role ? 2456 : info ? 3460 : 828;
+    const auto mask = control ? f.mask : 0;
+    if (!adapter || e.Type || e.Flags != 8 || e.hContext || e.hDevice || !object ||
+        (f.object && object != f.object) || packet.u32(11) != 0u || packet.u32(14) != mask ||
+        std::any_of(data + 60, data + 56 + extent, [](auto b){ return b != 0; }) ||
+        !(role || info || control)) f.malformed = true;
+    f.object = object;
+    const long status = original(&e);
+    if (status) { f.transport_error = true; return status; }
+    if (e.hAdapter != adapter || e.pPrivateDriverData != data || e.PrivateDriverDataSize != 0x3518 ||
+        !valid_header() || packet.u32(11) != 1u || packet.u32(12) != object || packet.u32(13) != command) {
+        f.malformed = true;
+        return status;
+    }
+    if (role) {
+        if (f.phase > 1 || f.roles != f.infos || f.controls || packet.u32(14) != 1u) f.malformed = true;
+        ++f.roles;
+    } else if (info) {
+        if (f.phase > 1 || f.roles != f.infos + 1 || packet.u32(14) != 0x130u) f.malformed = true;
+        if (!f.phase) std::memcpy(f.receipt.info, data + 56, sizeof(f.receipt.info));
+        else if (std::memcmp(f.receipt.info, data + 56, sizeof(f.receipt.info))) f.malformed = true;
+        ++f.infos;
+    } else if (control) {
+        if (!f.phase || f.roles != f.infos || f.controls || packet.u32(14) != mask) f.malformed = true;
+        ++f.controls;
+        std::memcpy(f.phase == 1 ? f.ordinary.data() : f.receipt.control, data + 56, sizeof(f.receipt.control));
+    }
+    return status;
+}
+
 struct HookSession {
+    FeedbackCapture* feedback = nullptr;
     std::atomic<bool> active{false};
     std::atomic<KmtFn> original{nullptr};
     std::atomic<std::uintptr_t> owner{0};
@@ -140,6 +191,8 @@ struct HookSession {
     Observed observed;
     std::uint32_t legacy_power_object = 0;
     unsigned legacy_power_stage = 0;
+    bool legacy_role_returned = false, legacy_get_failed = false;
+    std::optional<LegacyBoardInfo> legacy_board;
 
     // The rail splice (2.5). A foreign thread touches only the two atomics.
     std::atomic<bool> aborted{false};
@@ -212,6 +265,29 @@ void inspect_power(HookSession& s, const D3DKMT_ESCAPE& e) {
 
 // Borrow the selected GPU's RM client envelope from a known rail GET. Older
 // clients use V1; later clients can expose the same getter through V2.
+// This fixed mailbox carries an inline response immediately after the command.
+void inspect_legacy_power_reply(HookSession& s, unsigned stage, const std::uint8_t* bytes) {
+    const ByteView reply(bytes, 0x3518);
+    const auto cmd = stage == 1 ? 0x20802612u : 0x20802618u;
+    if (reply.u32(0) != 0x4e564441u || reply.u32(1) != 0x10002u || reply.u32(2) != 0x3518u ||
+        reply.u32(3) != 0x4e562a2au || reply.u32(4) != 0x07000047u || reply.u32(11) != 1u ||
+        reply.u32(12) != s.legacy_power_object || reply.u32(13) != cmd) return;
+    if (stage == 1) {
+        s.legacy_role_returned = reply.u32(14) == 1u;
+        return;
+    }
+    if (!s.legacy_role_returned || reply.u32(14) != 0x130u) return;
+    // The first policy selector indexes the occupied V30 board definition.
+    const unsigned policy = bytes[0x54];
+    if (policy >= 32 || !(*reply.u32(15) & (1u << policy))) return;
+    const auto a = (0x70 + policy * 68) / 4;
+    if (reply.u32(a) != 0x30u || reply.u32(a + 1) != 0u) return;
+    const auto feedback = *reply.u32(a + 6);
+    s.legacy_board = LegacyBoardInfo{policy, *reply.u32(a + 2), *reply.u32(a + 3), *reply.u32(a + 4),
+        static_cast<std::uint8_t>(feedback), static_cast<std::uint8_t>(feedback >> 8),
+        static_cast<std::uint16_t>(feedback >> 16), static_cast<std::uint16_t>(*reply.u32(a + 7))};
+}
+
 void inspect_legacy(HookSession& s, const D3DKMT_ESCAPE& e) {
     if (!e.pPrivateDriverData || e.PrivateDriverDataSize < 716 || e.PrivateDriverDataSize > 1104) return;
     std::uint32_t w[19];
@@ -297,7 +373,7 @@ long rail_splice_entry(HookSession& s, void* escape) {
         s.error_code.store(rail_foreign);
     }
     std::optional<Matched> matched;
-    bool v1_972_candidate = false;
+    std::optional<std::uint32_t> v1_972_command;
     if (escape && owned && !s.done && !s.aborted.load()) {
         const D3DKMT_ESCAPE& e = *static_cast<const D3DKMT_ESCAPE*>(escape);
         if (e.pPrivateDriverData && 68 <= e.PrivateDriverDataSize && e.PrivateDriverDataSize <= 8192) {
@@ -308,10 +384,13 @@ long rail_splice_entry(HookSession& s, void* escape) {
                 if (s.observed_count < 8) s.observed_packets[s.observed_count++] = rail::packet_summary(view);
                 if (auto layout = rail::recognize_packet(view, s.rail_mask))
                     matched = Matched{e.pPrivateDriverData, e.PrivateDriverDataSize, *layout};
-                v1_972_candidate = !matched && s.control_version == 0x00010AC8 && s.rail_mask == 1 &&
+                const auto command = view.u32(14);
+                if (!matched && s.control_version == 0x00010AC8 && s.rail_mask == 1 &&
                     e.PrivateDriverDataSize == 972 && view.u32(0) == 0x4E564441u &&
                     view.u32(2) == 972u && view.u32(3) == 0x4E562A2Au &&
-                    view.u32(14) == 0x20803213u && view.u32(15) == 904u && view.u32(17) == 1u;
+                    (command == 0x20803213u || command == 0x2080B213u) &&
+                    view.u32(15) == 904u && view.u32(17) == 1u)
+                    v1_972_command = command;
             } catch (...) {
                 s.aborted.store(true);
                 s.error_code.store(rail_validation);
@@ -319,7 +398,7 @@ long rail_splice_entry(HookSession& s, void* escape) {
             }
         }
     }
-    const auto* input = v1_972_candidate ? static_cast<const D3DKMT_ESCAPE*>(escape)->pPrivateDriverData : nullptr;
+    const auto* input = v1_972_command ? static_cast<const D3DKMT_ESCAPE*>(escape)->pPrivateDriverData : nullptr;
     patcher->write_original();  // real bytes back before calling
     long rc = s.original.load()(escape);
     if (input && rc == 0) {
@@ -327,7 +406,7 @@ long rail_splice_entry(HookSession& s, void* escape) {
         if (e.pPrivateDriverData == input && e.PrivateDriverDataSize == 972) {
             const ByteView reply(static_cast<const std::uint8_t*>(input), 972);
             if (reply.u32(0) == 0x4E564441u && reply.u32(2) == 972u &&
-                reply.u32(3) == 0x4E562A2Au && reply.u32(14) == 0x20803213u &&
+                reply.u32(3) == 0x4E562A2Au && reply.u32(14) == v1_972_command &&
                 reply.u32(15) == 904u && reply.u32(11) == 1u && reply.u32(16) == 0u && reply.u32(17) == 1u) {
                 ++s.v1_972_count;
                 for (std::size_t i = 0; i < 5; ++i) s.v1_972_record[i] = *reply.u32(19 + i);
@@ -350,7 +429,7 @@ long rail_splice_entry(HookSession& s, void* escape) {
 // Install, run the getter, uninstall (2.3). The caller holds Gpu::lock(); this takes the hook
 // mutex. Nothing here throws: the thunk is C-callable and the getter is a C function.
 template <typename Getter>
-CaptureResult run_capture(HookPolicy policy, Getter&& getter) {
+CaptureResult run_capture(HookPolicy policy, Getter&& getter, FeedbackCapture* feedback = nullptr) {
     CaptureResult r;
     LockGuard guard(hook_mutex());
     void* address = escape_export();
@@ -371,7 +450,11 @@ CaptureResult run_capture(HookPolicy policy, Getter&& getter) {
     s.calls.store(0);
     s.found_count.store(0);
     s.observed = Observed{};
+    s.feedback = feedback;
     s.legacy_power_stage = 0;
+    s.legacy_role_returned = false;
+    s.legacy_get_failed = false;
+    s.legacy_board.reset();
     s.active.store(true, std::memory_order_release);
     patcher.write_patch();
     const int status = getter();
@@ -379,9 +462,12 @@ CaptureResult run_capture(HookPolicy policy, Getter&& getter) {
     // this point only forwards (hook_entry's !active branch).
     s.active.store(false, std::memory_order_release);
     patcher.end();
+    s.feedback = nullptr;
     r.hooked = true;
     r.observed = s.observed;
     r.legacy_power_pair = status == 0 && s.legacy_power_stage == 2 && !r.observed.seen;
+    r.legacy_get_failed = s.legacy_get_failed || (s.legacy_power_stage == 2 && status != 0);
+    if (r.legacy_power_pair && s.legacy_role_returned) r.legacy_board = s.legacy_board;
     if (status == 0 && s.found_count.load() == 1) r.transport = s.found[0];
     return r;
 }
@@ -420,12 +506,38 @@ long DRUTA_STDCALL hook_entry(void* escape) {
     CodePatcher* patcher = s.patcher.load();
     const bool owned = current_thread_id() == s.owner.load();
     patcher->write_original();  // restore first, on every thread
+    if (policy == HookPolicy::feedback_capture) {
+        const long status = owned && escape
+            ? observe_feedback(*s.feedback, s.original.load(), *static_cast<D3DKMT_ESCAPE*>(escape))
+            : s.original.load()(escape);
+        patcher->write_patch();
+        return status;
+    }
+    void* legacy_data = nullptr;
+    unsigned legacy_stage = 0;
+    std::uint32_t legacy_adapter = 0;
     if (escape && owned) {
         const D3DKMT_ESCAPE& e = *static_cast<const D3DKMT_ESCAPE*>(escape);
-        if (policy == HookPolicy::power_capture) inspect_power(s, e);
+        if (policy == HookPolicy::power_capture) {
+            const auto stage_before = s.legacy_power_stage;
+            inspect_power(s, e);
+            if (s.legacy_power_stage == stage_before + 1 && s.legacy_power_stage <= 2) {
+                const auto request = ByteView(static_cast<const std::uint8_t*>(e.pPrivateDriverData), e.PrivateDriverDataSize);
+                if (request.u32(11) == 0u && request.u32(14) == 0u && request.u32(15) == 0u && request.u32(16) == 0u)
+                    legacy_data = e.pPrivateDriverData;
+                legacy_adapter = e.hAdapter;
+                legacy_stage = s.legacy_power_stage;
+            }
+        }
         else inspect_legacy(s, e);
     }
     const long status = s.original.load()(escape);
+    if (legacy_data && status != 0) s.legacy_get_failed = true;
+    if (legacy_data && status == 0) {
+        const auto& e = *static_cast<const D3DKMT_ESCAPE*>(escape);
+        if (e.hAdapter == legacy_adapter && e.pPrivateDriverData == legacy_data && e.PrivateDriverDataSize == 0x3518)
+            inspect_legacy_power_reply(s, legacy_stage, static_cast<const std::uint8_t*>(legacy_data));
+    }
     // PowerPolInfo can query the architecture before its power getter: stay armed, on any
     // thread, until the header is found. The legacy capture never re-arms.
     if (policy == HookPolicy::power_capture && s.found_count.load() == 0) patcher->write_patch();
@@ -446,7 +558,98 @@ CaptureResult capture_power_transport(Gpu& gpu, Telemetry& telemetry) {
     result.legacy_power_pair = result.legacy_power_pair && block.version == nvapi_ver<PwrPolInfo>(1) &&
         block.valid == 1 && block.count == 1 && row.pstate == 0 && row.min_pcm && row.min_pcm <= row.def_pcm &&
         row.def_pcm == 100000 && row.def_pcm <= row.max_pcm;
+    if (result.legacy_board) {
+        const auto& b = *result.legacy_board;
+        // Use exact integer proportions. A rounded or ambiguous pairing cannot qualify a row.
+        if (!result.legacy_power_pair || !b.minimum_mw || b.minimum_mw > b.rated_mw || b.rated_mw > b.maximum_mw ||
+            std::uint64_t(b.minimum_mw) * row.def_pcm != std::uint64_t(b.rated_mw) * row.min_pcm ||
+            std::uint64_t(b.maximum_mw) * row.def_pcm != std::uint64_t(b.rated_mw) * row.max_pcm)
+            result.legacy_board.reset();
+    }
     return result;
+}
+
+RmError capture_legacy_feedback(Gpu& gpu, dc_legacy_feedback& result) {
+    const auto info_get = gpu.nvapi.get<HandlePtrFn>(nvapi_id::PowerPolInfo);
+    const auto status_get = gpu.nvapi.get<HandlePtrFn>(0x70916171);
+    const auto peers_get = gpu.nvapi.get<HandlePtrFn>(0x8b3e7343);
+    const auto error = [](RmErrorKind kind, const char* message) {
+        RmError e;
+        e.kind = kind;
+        e.message = message;
+        return e;
+    };
+    if (!info_get || !status_get || !peers_get)
+        return error(RmErrorKind::unsupported, "Legacy policy getter is unavailable");
+
+    FeedbackCapture f;
+    const auto physical = static_cast<std::uint32_t>(reinterpret_cast<std::uintptr_t>(gpu.nvapi.gpu));
+    PwrPolInfo info{};
+    PwrPolStatus status{};
+    std::array<std::uint32_t, 0x298 / 4> peers{};
+    info.version = nvapi_ver<PwrPolInfo>(1);
+    status.version = nvapi_ver<PwrPolStatus>(1);
+    peers[0] = 0x10298;
+    bool failed = false;
+    const auto capture = run_capture(HookPolicy::feedback_capture, [&] {
+        failed = info_get(gpu.nvapi.gpu, &info) != 0;
+        if (failed || f.transport_error || f.roles != 1 || f.infos != 1 || f.object != physical || f.malformed)
+            return -1;
+        const auto* raw = f.receipt.info;
+        const auto board = raw[7] & 0xff;
+        const auto mask = raw[1];
+        const auto& limits = info.entries[0];
+        if (!mask || mask > 0xffff || board >= 16 || !(mask & (1u << board)) ||
+            (raw[7] & 0xff00) != 0xff00 || info.version != nvapi_ver<PwrPolInfo>(1) ||
+            info.valid != 1 || info.count != 1 || limits.pstate || limits.def_pcm != 100000)
+            return -1;
+        const auto* definition = raw + 14 + board * 17;
+        if (definition[0] != 0x30 || definition[1] || !definition[2] || definition[2] > definition[3] ||
+            definition[3] > definition[4] ||
+            std::uint64_t(definition[2])*100000 != std::uint64_t(definition[3])*limits.min_pcm ||
+            std::uint64_t(definition[4])*100000 != std::uint64_t(definition[3])*limits.max_pcm) return -1;
+        for (unsigned i = 0; i < 16; ++i) {
+            if (!(mask & (1u << i))) continue;
+            const auto* row = raw + 14 + i * 17;
+            const auto kind = row[1] & 0xff;
+            if (row[0] != 0x30 || !(kind == 0 || kind == 1 || kind == 3 || kind == 4 || kind == 9 || kind == 11))
+                return -1;
+        }
+        f.receipt.board_policy = board;
+        f.phase = 1;
+        f.roles = f.infos = 0;
+        f.mask = 1u << board;
+        failed = status_get(gpu.nvapi.gpu, &status) != 0;
+        const auto* ordinary = f.ordinary.data() + 1 + board * 3;
+        if (failed || f.transport_error || f.malformed || f.controls != 1 || status.version != nvapi_ver<PwrPolStatus>(1) ||
+            status.count != 1 || status.entries[0].pstate || ordinary[0] ||
+            std::uint64_t(ordinary[1])*100000 != std::uint64_t(status.entries[0].target_pcm)*definition[3]) return -1;
+        f.phase = 2;
+        f.controls = 0;
+        peers[1] = f.mask = mask;
+        failed = peers_get(gpu.nvapi.gpu, peers.data()) != 0;
+        return failed ? -1 : 0;
+    }, &f);
+    if (failed || f.transport_error || !capture.hooked)
+        return error(RmErrorKind::transient, "Legacy policy getter or observer failed");
+    if (!f.object) return error(RmErrorKind::unsupported, "Legacy policy envelope was unavailable");
+    if (f.phase != 2 || f.controls != 1 || f.malformed || peers[0] != 0x10298 || peers[1] != f.mask)
+        return error(RmErrorKind::malformed, "Legacy policy envelope or public projection disagreed");
+    for (unsigned i = 0; i < 16; ++i) {
+        if (!(f.mask & (1u << i))) continue;
+        const auto kind = f.receipt.info[15 + i*17] & 0xff;
+        const auto* wire = f.receipt.control + 1 + i*3;
+        const auto* projected = peers.data() + 6 + i*10;
+        const auto public_kind = kind == 9 ? 11u : kind == 11 ? 6u : kind;
+        if (wire[0] != kind || projected[0] != public_kind || projected[1] != wire[1] ||
+            ((kind == 1 || kind == 11) && projected[6] != wire[2]) ||
+            (i == f.receipt.board_policy && std::memcmp(wire, f.ordinary.data() + 1 + i*3, 12)))
+            return error(RmErrorKind::malformed, "Legacy policy peer projection disagreed");
+    }
+    f.receipt.size = sizeof(result);
+    f.receipt.version = 1;
+    result = f.receipt;
+    return {};
 }
 
 CaptureResult capture_legacy_clk_transport(Gpu& gpu) {

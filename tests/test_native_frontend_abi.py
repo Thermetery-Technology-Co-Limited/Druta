@@ -125,3 +125,36 @@ def test_enforced_limit_is_one_fresh_call_and_keeps_successful_zero():
         assert get(gpu._handle, ctypes.byref(has), ctypes.byref(mw)) == native.DC_OK
         assert (has.value, mw.value) == (0, 0)
         assert reads == [0x1001] * 3
+
+
+def test_nvml_constraints_are_fresh_and_bound_to_selected_device_without_a_writer():
+    get = entry("dc_pl_nvml_constraints_read", ctypes.c_void_p, ctypes.POINTER(ctypes.c_int32),
+                ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(ctypes.c_uint32))
+    reads = []
+    sample = [0, 100000, 280000]
+
+    @ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_void_p)
+    def constraints(device, low, high):
+        reads.append(device)
+        write_u32(low, sample[1])
+        write_u32(high, sample[2])
+        return sample[0]
+
+    export = "nvmlDeviceGetPowerManagementLimitConstraints"
+    nvml = FakeNvml([XP, TITAN], extra={export: constraints})
+    install(nvml, None)
+    with native.Gpu("0000:01:00.0") as gpu:
+        reads.clear()
+        has, low, high = ctypes.c_int32(), ctypes.c_uint32(), ctypes.c_uint32()
+        def read():
+            assert get(gpu._handle, ctypes.byref(has), ctypes.byref(low), ctypes.byref(high)) == native.DC_OK
+            return has.value, low.value, high.value
+
+        assert read() == (1, 100000, 280000)
+        sample[2] = 320000
+        assert read() == (1, 100000, 320000)
+        sample[0] = 7
+        assert read() == (0, 0, 0)
+        del nvml.exports[export]
+        assert read() == (0, 0, 0)
+        assert reads == [0x1001] * 3

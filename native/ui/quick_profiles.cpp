@@ -157,7 +157,7 @@ bool fill_empty_slots(QuickProfileSlots& result, const std::vector<ProfileLibrar
 
 ToolbarProfileSaveResult save_toolbar_profile(const ProfileLibraryDirectory& native, const std::wstring& settings,
     const ToolbarProfileSaveRequest& request, const ProfileJson& captured, const std::string& uuid,
-    const std::string& pci_slot) {
+    const std::string& pci_slot, const std::vector<std::pair<uint32_t, std::string>>& omitted_derived) {
     if (request.scope != ProfileScope::daily && request.scope != ProfileScope::curve && request.scope != ProfileScope::full_tune)
         throw std::runtime_error("Choose Daily / Advanced, V/F curve, or Full tune");
     if (request.slot && (*request.slot >= QuickProfileSlots{}.ids.size() || !request.expected_slot_id))
@@ -180,11 +180,14 @@ ToolbarProfileSaveResult save_toolbar_profile(const ProfileLibraryDirectory& nat
     if (request.replace_document) {
         const auto old = saved_controls(*request.replace_document, inspect(*request.replace_document));
         const auto current = saved_controls(captured, entry.description);
+        std::set<std::string> derived;
+        for (const auto& omitted : omitted_derived) derived.insert("current_limits_ma[" + std::to_string(omitted.first) + "]");
         for (const auto& control : old) {
-            if (!current.count(control))
+            if (!current.count(control) && !derived.count(control))
                 throw std::runtime_error("The new capture omitted " + control + ". Retry or save it under a new name.");
         }
     }
+    result.notice = derived_current_note(omitted_derived);
     entry.name = profile_library_named_stem(request.name);
     entry.path = profile_library_named_path(native, request.name);
     entry.id = profile_library_id(entry.path);

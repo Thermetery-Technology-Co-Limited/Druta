@@ -1,0 +1,41 @@
+== baseline (PR 104 without the fix)
+core: <repo>/native/build/legacy-x64/drutacore.dll (PR 104 core without the re-send, sha256 cc9c65e8...)
+load on 0000:02:00.0 NVIDIA TITAN Xp
+
+== raw:13=218001: write=[False, 'policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; original limit unchanged and verified'] steady=True summary={'pre_core': [1911], 'post_core_min': 1404, 'post_core_last': 1404, 'low_samples': 119, 'samples': 119, 'first_low_after_s': 0.02}
+   before {0: [5001000, 221427, 97663], 2: [1999000, 300000, 176236], 7: [17000, 17000, 3472], 8: [32700, 32700, 8088], 13: [669934, 669934, 76453]}
+   after  {0: [5001000, 223117, 43037], 2: [1999000, 300000, 119920], 7: [17000, 17000, 1528], 8: [32700, 32700, 6712], 13: [669934, 669934, 55496]}
+
+>>> restore: {'notes': [['board', "(True, 'power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower')"]], 'requests_equal_baseline': True, 'board_mw': 250000, 'watch': {0: [5001000, 165590, 100587], 2: [250000, 257813, 179981], 7: [14000, 14000, 3576], 8: [27000, 27000, 8184], 13: [204700, 204700, 78304]}, 'tel': {'pstate': 2, 'power_w': 179.581, 'core': 1911, 'mem': 5508, 'event_mask': 0, 'perf_decrease': 10, 'vcore_mv': 1062.5, 'temp_edge': 59}, 'xoc': False}
+wrote <local path>
+probe rc=0
+== read-only drift at the stock request
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+pstate=2 core=1885 mem=5508 board_mw=250000 error=None
+policy  0 unit=mW: requested [5001000]; effective limits seen 8: [160706, 161784, 162160, 162368] ...
+policy  1 unit=mW: requested [1001000]; effective limits seen 1: [1001000]
+policy  2 unit=mW: requested [250000]; effective limits seen 1: [257813]
+policy  3 unit=mW: requested [66000]; effective limits seen 1: [66000]
+policy  4 unit=mW: requested [87000]; effective limits seen 1: [87000]
+policy  5 unit=mW: requested [162000]; effective limits seen 1: [162000]
+policy  7 unit=mA: requested [14000]; effective limits seen 1: [14000]
+policy  8 unit=mA: requested [27000]; effective limits seen 1: [27000]
+policy 10 unit=mA: requested [10000]; effective limits seen 1: [10000]
+policy 11 unit=mW: requested [0]; effective limits seen 1: [0]
+policy 13 unit=mA: requested [204700]; effective limits seen 1: [204700]
+policy 14 unit=mW: requested [5001000]; effective limits seen 1: [5001000]
+policy 15 unit=mW: requested [5001000]; effective limits seen 1: [5001000]
+drift rc=0
+index, name, pstate, clocks.current.sm [MHz], power.limit [W]
+0, NVIDIA GeForce RTX 3090 Ti, P0, 225 MHz, 900.00 W
+1, NVIDIA TITAN Xp, P0, 1885 MHz, 250.00 W

@@ -25,6 +25,8 @@
 #include <string>
 #include <vector>
 
+#include "drutacore/drutacore.h"
+#include "backend/rm_error.h"
 #include "backend/gdi.h"
 #include "backend/gpu.h"
 #include "backend/telemetry.h"
@@ -72,7 +74,15 @@ struct Observed {
     std::uint32_t command_id = 0, packet_bytes = 0, parameter_bytes = 0;
 };
 
+struct LegacyBoardInfo {
+    std::uint32_t policy, minimum_mw, rated_mw, maximum_mw;
+    std::uint8_t past_samples, next_samples;
+    std::uint16_t lower_ratio, upper_ratio;
+};
+
 struct CaptureResult {
+    std::optional<LegacyBoardInfo> legacy_board;
+    bool legacy_get_failed = false;
     std::optional<CapturedTransport> transport;  // Python's return value (None = nullopt)
     Observed observed;                           // what this attempt saw (power capture only)
     bool hooked = false;                         // a hook was installed and the getter ran
@@ -84,6 +94,7 @@ struct CaptureResult {
 // Preconditions (checked before any hook): nvapi.ok, the getter interface, and for the
 // power capture a non-empty generation-policy table for telemetry.arch().
 CaptureResult capture_power_transport(Gpu& gpu, Telemetry& telemetry);
+RmError capture_legacy_feedback(Gpu& gpu, dc_legacy_feedback& result);
 CaptureResult capture_legacy_clk_transport(Gpu& gpu);
 
 // The rail splice: nvbackend.GPU._write_rail_records_locked after its Python preconditions

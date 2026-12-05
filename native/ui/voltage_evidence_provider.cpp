@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "voltage_evidence_provider.h"
 #include "vbios_voltage_graph.h"
+#include "vbios_override_inventory.h"
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -166,6 +167,12 @@ struct Provider {
   require(packets.info.size()==0xe0408&&packets.control.size()==0x100408,"Loaded equation packet geometry invalid");
   require(packets.info[0]==packets.control[0]&&std::equal(packets.info.begin()+4,packets.info.begin()+0x404,packets.control.begin()+4),"Loaded equation inventories differ");
   VoltageEquationEvidence result;result.target=binding(gpu,packets.target);auto bytes=image(gpu,result.target);const auto graph=parse_vbios_voltage_graph(bytes);
+  if(!graph.ok && result.target.architecture==7){
+   std::string stored;
+   try{stored=inspect_ampere_rom_voltage(bytes,result.target.device_id,result.target.architecture);}
+   catch(const std::runtime_error& issue){fail(std::string("Current ROM voltage inspection failed: ")+issue.what());}
+   if(!stored.empty())fail(stored+". Runtime equation sharing and writes are unqualified",Availability::unsupported);
+  }
   if(!graph.ok)fail("Current ROM voltage inspection failed: "+graph.message,graph.message.find("Unrecognized")!=std::string::npos?Availability::unsupported:Availability::invalid);
   immutable_graph(graph,packets);
   char hash[65]{};if(api.sha256(bytes.data(),bytes.size(),hash)!=DC_OK)fail("Current ROM SHA256 unavailable",Availability::unsupported);

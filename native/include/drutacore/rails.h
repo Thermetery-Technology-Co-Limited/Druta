@@ -441,6 +441,13 @@ typedef struct dc_rails_setter_writes {
     dc_rail_write_result result; /* its size is set by the core */
 } dc_rails_setter_writes;
 
+/* Optional single-operation SET evidence for raw SET and reset. */
+typedef struct dc_rails_setter_trace {
+    dc_rails_setter_writes base;
+    uint32_t confirmed_no_set;
+} dc_rails_setter_trace;
+DC_API uint32_t DC_CALL dc_rails_setter_trace_size(void);
+
 /* set_volt_rail_limits(rail, **limits). rail -1 is any key that names no rail. Refusals, in order:
  * write disabled, volt_rail_limits_supported(rail), unknown keywords, read_volt_rail_limits None,
  * the rail absent from it, fields not validated (volt_rail_limit_fields), the boost read None; then

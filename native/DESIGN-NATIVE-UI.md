@@ -261,7 +261,8 @@ an explicit fresh rebase. Hardware Undo remains distinct from edit Undo.
 The same command services now implement Hold selected point, optional maintained
 headroom, explicit Release/recovery, Max it and Reset controls. Required owned
 maintenance continues independently of ordinary refresh/Pause. Max it captures
-Undo, applies the normal board maximum and fan/boost targets, stages/applies the
+Undo, applies its board target (the XOC range high with XOC on, otherwise the
+normal maximum, never below the configured request) and fan/boost targets, stages/applies the
 requested ramp and holds its selected voltage point. Reset reports per-control
 outcomes and uncaptured Undo scope. Implementation does not establish that every
 restoration path is hardware-qualified; the Reset curve retest below is open.

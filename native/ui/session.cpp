@@ -178,6 +178,7 @@ struct Session::Impl {
     ~Impl() { if (thread) CloseHandle(thread); if (wake) CloseHandle(wake); DeleteCriticalSection(&lock); }
     void publish_locked() {
         state.verifying_clock_offsets = state.busy && command.operation == Command::Operation::verify_all_clock_offsets;
+        state.identity_mismatch=identity_mismatch;
         ++state.revision; published = std::make_shared<SessionSnapshot>(state);
     }
     void signal() { if (wake) SetEvent(wake); }
@@ -208,8 +209,10 @@ struct Session::Impl {
         }
         catch (...) { failed = true; }
         std::optional<TuningState> tuning;
-        std::optional<bool> needs_maintenance;
+        std::optional<bool> needs_maintenance, timing_pending;
         std::optional<FrequencyLockData> frequency;
+        // Before maintenance_needed(), which includes it: an exit can only clear it in between.
+        try { if(!admitted_backend_call([&]{timing_pending=backend->timing_exit_pending();}))return false; } catch (...) {}
         try { if(!admitted_backend_call([&]{tuning=backend->tuning_state();}))return false;
               if(!admitted_backend_call([&]{needs_maintenance=backend->maintenance_needed();}))return false; } catch (...) {}
         try { if(!admitted_backend_call([&]{frequency=backend->frequency_state();}))return false; } catch (...) {}
@@ -249,6 +252,7 @@ struct Session::Impl {
             for (auto& row : fresh.rail_controls) row.state.availability = Availability::transient;
         }
         if (!fresh.connected) {
+            fresh.original_board_power_range.reset();
             fresh.telemetry_valid = false;
             for (auto& c : fresh.controls)
                 if (c.availability == Availability::available) c.availability = Availability::transient;
@@ -260,9 +264,10 @@ struct Session::Impl {
                 if (row.state.availability == Availability::available) row.state.availability = Availability::transient;
             if (details && fresh.curve_error.empty()) fresh.curve_error = "Read unavailable";
         }
+        if (timing_pending) state.timing_exit_pending = *timing_pending;
         if (tuning) {
             fresh.tuning = *tuning;
-            if (needs_maintenance) state.tuning_ownership_uncertain = *needs_maintenance && !tuning->maintenance_needed();
+            if (needs_maintenance) state.tuning_ownership_uncertain = *needs_maintenance && !tuning->maintenance_needed() && !timing_pending.value_or(false);
         }
         else fresh.tuning=state.data.tuning;
         if (frequency) { fresh.frequency=*frequency; state.frequency_ownership_uncertain=false; }
@@ -270,7 +275,7 @@ struct Session::Impl {
             fresh.frequency=state.data.frequency;
             if (state.data.frequency.ownership.needs_cleanup()) state.frequency_ownership_uncertain=true;
         }
-        if ((needs_maintenance && *needs_maintenance) || fresh.tuning.maintenance_needed() || state.tuning_ownership_uncertain) {
+        if ((needs_maintenance && *needs_maintenance) || fresh.tuning.maintenance_needed() || state.tuning_ownership_uncertain || state.timing_exit_pending) {
             maintenance_active = true;
             if (!maintenance_due) maintenance_due = GetTickCount64() + 1000;
         }
@@ -383,7 +388,8 @@ struct Session::Impl {
             } else if (work == Work::maintain) {
                 ActionResult result;
                 try { if(!admitted_backend_call([&]{result=backend->maintain();})){Guard guard(lock);maintenance_inflight=false;continue;} } catch (...) { result.message = "Owned control maintenance failed"; }
-                std::optional<TuningState> tuning; bool needed = true;
+                std::optional<TuningState> tuning; bool needed = true; std::optional<bool> timing_pending;
+                try { if(!admitted_backend_call([&]{timing_pending=backend->timing_exit_pending();})){Guard guard(lock);maintenance_inflight=false;continue;} } catch (...) {}
                 try { if(!admitted_backend_call([&]{tuning=backend->tuning_state();})){Guard guard(lock);maintenance_inflight=false;continue;}
                       if(!admitted_backend_call([&]{needed=backend->maintenance_needed();})){Guard guard(lock);maintenance_inflight=false;continue;} } catch (...) {}
                 bool changed = false;
@@ -391,15 +397,16 @@ struct Session::Impl {
                     Guard guard(lock); maintenance_inflight = false;
                     if (generation == state.generation) {
                         const auto old = state.data.tuning;
-                        const bool old_uncertain = state.tuning_ownership_uncertain;
-                        if (tuning) { state.data.tuning = *tuning; state.tuning_ownership_uncertain = needed && !tuning->maintenance_needed(); }
+                        const bool old_uncertain = state.tuning_ownership_uncertain, old_timing = state.timing_exit_pending;
+                        if (timing_pending) state.timing_exit_pending = *timing_pending;
+                        if (tuning) { state.data.tuning = *tuning; state.tuning_ownership_uncertain = needed && !tuning->maintenance_needed() && !timing_pending.value_or(false); }
                         else state.tuning_ownership_uncertain = true;
-                        maintenance_active = needed || state.data.tuning.maintenance_needed() || state.tuning_ownership_uncertain;
+                        maintenance_active = needed || state.data.tuning.maintenance_needed() || state.tuning_ownership_uncertain || state.timing_exit_pending;
                         if (!maintenance_active) maintenance_due = 0;
                         const auto& now = state.data.tuning;
                         const std::string next_error = result.ok ? "" : (result.message.empty() ? "Owned control maintenance failed" : result.message);
                         if (next_error != maintenance_error) { maintenance_error = next_error; if (!next_error.empty()) log_locked(false, next_error); changed = true; }
-                        if (old_uncertain != state.tuning_ownership_uncertain || old.owned != now.owned || old.confirmed != now.confirmed || old.headroom != now.headroom || old.recovery != now.recovery || old.tripped != now.tripped || old.domain != now.domain || old.voltage_uv != now.voltage_uv) changed = true;
+                        if (old_uncertain != state.tuning_ownership_uncertain || old_timing != state.timing_exit_pending || old.owned != now.owned || old.confirmed != now.confirmed || old.headroom != now.headroom || old.recovery != now.recovery || old.tripped != now.tripped || old.domain != now.domain || old.voltage_uv != now.voltage_uv) changed = true;
                         if (changed) publish_locked();
                     }
                 }
@@ -407,7 +414,8 @@ struct Session::Impl {
             } else {
                 ActionResult result;
                 try { if(!admitted_backend_call([&]{result=backend->execute(task);}))continue; } catch (...) { result.message = "Action failed; state is uncertain, checking readback and Undo availability"; result.may_have_changed = true; }
-                std::optional<TuningState> owned_tuning; bool needed=false, needed_known=false;
+                std::optional<TuningState> owned_tuning; bool needed=false, needed_known=false; std::optional<bool> timing_pending;
+                try { if(!admitted_backend_call([&]{timing_pending=backend->timing_exit_pending();}))continue; } catch (...) {}
                 try { if(!admitted_backend_call([&]{owned_tuning=backend->tuning_state();}))continue;
                       if(!admitted_backend_call([&]{needed=backend->maintenance_needed();}))continue; needed_known=true; } catch (...) {}
                 const bool tuning_action=task.operation==Command::Operation::max_it || task.operation==Command::Operation::reset_controls || task.operation==Command::Operation::hold_curve_point || task.operation==Command::Operation::release_hold;
@@ -427,13 +435,14 @@ struct Session::Impl {
                     if (stopping && generation == state.generation) state.busy = false;
                     ++state.completed_actions;
                     if (generation == state.generation) {
+                        if (timing_pending) state.timing_exit_pending = *timing_pending;
                         if (owned_tuning) {
                             state.data.tuning = *owned_tuning;
-                            state.tuning_ownership_uncertain = needed_known && needed && !owned_tuning->maintenance_needed();
+                            state.tuning_ownership_uncertain = needed_known && needed && !owned_tuning->maintenance_needed() && !timing_pending.value_or(false);
                         } else if (tuning_action || state.data.tuning.maintenance_needed() || (needed_known && needed)) {
                             state.tuning_ownership_uncertain = true;
                         }
-                        maintenance_active = (needed_known && needed) || state.data.tuning.maintenance_needed() || state.tuning_ownership_uncertain;
+                        maintenance_active = (needed_known && needed) || state.data.tuning.maintenance_needed() || state.tuning_ownership_uncertain || state.timing_exit_pending;
                         if (maintenance_active && !maintenance_due) maintenance_due = GetTickCount64() + 1000;
                         if (!maintenance_active) { maintenance_due = 0; maintenance_error.clear(); }
                         if(auxiliary)state.auxiliary_cleanup_pending=*auxiliary;
@@ -448,7 +457,8 @@ struct Session::Impl {
                         state.last_action_operation = task.operation; state.last_action_ok = result.ok;
                         if (task.return_captured_profile) {
                             state.profile_capture = SessionSnapshot::ProfileCaptureCompletion{state.completed_actions,
-                                task.operation, result.ok ? std::move(result.captured_profile) : nullptr, result.message};
+                                task.operation, result.ok ? std::move(result.captured_profile) : nullptr, result.message,
+                                result.ok ? std::move(result.omitted_derived_currents) : decltype(result.omitted_derived_currents){}};
                         }
                         state.last_action_requested = result.requested; state.last_action_readback = result.readback;
                         state.last_action_may_have_changed = result.may_have_changed;
@@ -516,7 +526,7 @@ bool Session::change_device(const std::string& slot, bool preserve_constraint) {
       const bool auxiliary_busy=impl_->state.busy&&(is_auxiliary_operation(impl_->command.operation) ||
           impl_->command.operation == Command::Operation::verify_clock_offset || impl_->command.operation == Command::Operation::restore_clock_test ||
           impl_->command.operation == Command::Operation::verify_all_clock_offsets);
-      if (auxiliary_busy || impl_->state.auxiliary_cleanup_pending || timing_busy || frequency_busy || impl_->state.frequency_ownership_uncertain || impl_->state.data.frequency.ownership.needs_cleanup() || i2c.clock_owned || i2c.status.owned || i2c.status.recovery_pending || i2c_busy || impl_->state.i2c_ownership_uncertain || tuning_busy || impl_->maintenance_inflight || impl_->state.data.tuning.maintenance_needed() || impl_->state.tuning_ownership_uncertain) {
+      if (auxiliary_busy || impl_->state.auxiliary_cleanup_pending || timing_busy || frequency_busy || impl_->state.frequency_ownership_uncertain || impl_->state.data.frequency.ownership.needs_cleanup() || i2c.clock_owned || i2c.status.owned || i2c.status.recovery_pending || i2c_busy || impl_->state.i2c_ownership_uncertain || tuning_busy || impl_->maintenance_inflight || impl_->state.data.tuning.maintenance_needed() || impl_->state.tuning_ownership_uncertain || impl_->state.timing_exit_pending) {
           impl_->log_locked(false,"Release owned controls before switching GPUs"); impl_->publish_locked(); return false;
       }
       impl_->backend_opened = false; impl_->read_retries = 0;

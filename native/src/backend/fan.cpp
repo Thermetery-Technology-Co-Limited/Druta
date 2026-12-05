@@ -40,7 +40,7 @@ struct Plan {
 
 }  // namespace
 
-std::optional<NativeFanState> FanControl::read_fan_control_state() {
+std::optional<NativeFanState> FanControl::read_nvml_fan_state() {
     // A fan ramps after a request: snapshot its requested level and policy,
     // not the intermediate speed, so Undo restores what was requested.
     Nvml& nv = gpu_.nvml;
@@ -70,6 +70,11 @@ std::optional<NativeFanState> FanControl::read_fan_control_state() {
             if (state.fans.size() == count) return state;
         }
     }
+    return std::nullopt;
+}
+
+std::optional<NativeFanState> FanControl::read_fan_control_state() {
+    if (auto state = read_nvml_fan_state()) return state;
     return telemetry_.native_fan_data();
 }
 
@@ -121,7 +126,8 @@ FanCapabilities FanControl::fan_capabilities() {
         }
         result.min = lo;
         result.max = hi;
-        if (!(nvml_manual && nvml_auto)) result.source = native->source;
+        if (!(nvml_manual && nvml_auto) || (fallback_manual && fallback_auto && !read_nvml_fan_state()))
+            result.source = native->source;
     }
     return result;
 }
@@ -130,7 +136,6 @@ Outcome FanControl::restore_fan_control_state(const FanSnapshot& state) {
     auto current = read_fan_control_state();
     if (!current) return {false, "fan control state unavailable"};
     Nvml& nv = gpu_.nvml;
-    Nvapi& a = gpu_.nvapi;
     // A partially exposed modern API must not hide a complete native fallback.
     if (current->source == "nvml") {
         bool missing = false;
@@ -141,12 +146,18 @@ Outcome FanControl::restore_fan_control_state(const FanSnapshot& state) {
             if (auto native = telemetry_.native_fan_data()) current = native;
         }
     }
-    const std::vector<NativeFan>& rows = current->fans;
+    return write_fan_snapshot(state, *current);
+}
+
+Outcome FanControl::write_fan_snapshot(const FanSnapshot& state, const NativeFanState& current) {
+    Nvml& nv = gpu_.nvml;
+    Nvapi& a = gpu_.nvapi;
+    const std::vector<NativeFan>& rows = current.fans;
     if (state.fans.size() != rows.size() || rows.empty())
         return {false, "fan count changed; refusing to restore another layout"};
     if (state.source != "nvml" && state.source != "nvapi_cooler" && state.source != "nvapi_client")
         return {false, "fan snapshot has an unknown control source"};
-    const bool same_source = state.source == current->source;
+    const bool same_source = state.source == current.source;
     std::vector<Plan> plan;
     for (std::size_t i = 0; i < rows.size(); ++i) {
         const FanSnapshotRow& old = state.fans[i];
@@ -169,7 +180,7 @@ Outcome FanControl::restore_fan_control_state(const FanSnapshot& state) {
         plan.push_back({now.id, old.level, old.manual, policy});
     }
     std::vector<std::string> errors;
-    if (current->source == "nvml") {
+    if (current.source == "nvml") {
         for (const Plan& p : plan) {
             const char* name = p.manual ? "nvmlDeviceSetFanSpeed_v2" : "nvmlDeviceSetDefaultFanSpeed_v2";
             if (!nv.has(name)) return {false, std::string(name) + " not available"};
@@ -179,7 +190,7 @@ Outcome FanControl::restore_fan_control_state(const FanSnapshot& state) {
                               : nv.get<DefaultFanFn>("nvmlDeviceSetDefaultFanSpeed_v2")(nv.dev, p.id);
             if (st != 0) errors.push_back("fan" + std::to_string(p.id) + ":" + nv.errstr(st));
         }
-    } else if (current->source == "nvapi_cooler") {
+    } else if (current.source == "nvapi_cooler") {
         for (const Plan& p : plan)
             if (!a.interface(p.manual ? CoolerLevelsSet : CoolerRestore)) return {false, "NVAPI cooler controls unavailable"};
         for (const Plan& p : plan) {
@@ -220,8 +231,8 @@ Outcome FanControl::restore_fan_control_state(const FanSnapshot& state) {
     // (GTX 690 / R472: about one second). Allow two seconds.
     for (int attempt = 0; attempt < 21; ++attempt) {
         std::optional<NativeFanState> after =
-            current->source == "nvml" ? read_fan_control_state() : telemetry_.native_fan_data();
-        bool agrees = after && after->source == current->source && after->fans.size() == plan.size();
+            current.source == "nvml" ? read_fan_control_state() : telemetry_.native_fan_data();
+        bool agrees = after && after->source == current.source && after->fans.size() == plan.size();
         for (std::size_t i = 0; agrees && i < plan.size(); ++i) {
             const NativeFan& row = after->fans[i];
             const Plan& p = plan[i];
@@ -237,9 +248,13 @@ Outcome FanControl::restore_fan_control_state(const FanSnapshot& state) {
 Outcome FanControl::set_nvapi_fans(std::optional<std::int32_t> percent) {
     auto native = telemetry_.native_fan_data();
     if (!native) return {false, "NVAPI fan controls not available"};
+    return set_native_fans(*native, percent);
+}
+
+Outcome FanControl::set_native_fans(const NativeFanState& native, std::optional<std::int32_t> percent) {
     FanSnapshot snapshot;
-    snapshot.source = native->source;
-    for (const NativeFan& fan : native->fans) {
+    snapshot.source = native.source;
+    for (const NativeFan& fan : native.fans) {
         FanSnapshotRow row;
         row.has_manual = true;
         row.manual = percent.has_value();
@@ -248,17 +263,30 @@ Outcome FanControl::set_nvapi_fans(std::optional<std::int32_t> percent) {
         row.has_policy = true;
         row.policy = percent ? 1u : fan.default_policy;
         row.level_valid = true;
-        row.level = percent ? *percent : (native->source == "nvapi_client" ? 0 : static_cast<std::int32_t>(fan.level));
+        row.level = percent ? *percent : (native.source == "nvapi_client" ? 0 : static_cast<std::int32_t>(fan.level));
         snapshot.fans.push_back(row);
     }
-    Outcome outcome = restore_fan_control_state(snapshot);
+    Outcome outcome = write_fan_snapshot(snapshot, native);
     if (!outcome.ok) return outcome;
     return {true, percent ? "fans set to manual " + std::to_string(*percent) + "%" : "fans returned to automatic"};
+}
+
+// On some branches NVML exposes fan setters but cannot read back their policy
+// and target. Use the readable native controller when it has the requested writer.
+std::optional<Outcome> FanControl::try_readable_native_writer(std::optional<std::int32_t> percent) {
+    if (read_nvml_fan_state()) return std::nullopt;
+    auto native = telemetry_.native_fan_data();
+    if (!native) return std::nullopt;
+    const auto writer = native->source == "nvapi_cooler" ? (percent ? CoolerLevelsSet : CoolerRestore)
+                                                         : FanCoolersSetControl;
+    if (!gpu_.nvapi.interface(writer)) return std::nullopt;
+    return set_native_fans(*native, percent);
 }
 
 Outcome FanControl::set_fan(std::int32_t pct) {
     Nvml& nv = gpu_.nvml;
     if (!nv.ok || !nv.has("nvmlDeviceSetFanSpeed_v2") || !nv.has("nvmlDeviceGetNumFans")) return set_nvapi_fans(pct);
+    if (auto outcome = try_readable_native_writer(pct)) return *outcome;
     const std::int32_t floor = static_cast<std::int32_t>(fan_min());
     if (pct < floor)
         return {false, "fan " + std::to_string(pct) + "% below hardware minimum " + std::to_string(floor) +
@@ -283,6 +311,7 @@ Outcome FanControl::reset_fan() {
     Nvml& nv = gpu_.nvml;
     if (!nv.ok || !nv.has("nvmlDeviceSetDefaultFanSpeed_v2") || !nv.has("nvmlDeviceGetNumFans"))
         return set_nvapi_fans(std::nullopt);
+    if (auto outcome = try_readable_native_writer(std::nullopt)) return *outcome;
     std::uint32_t nf = 0;
     if (nv.get<HandleU32Fn>("nvmlDeviceGetNumFans")(nv.dev, &nf) != 0) {
         if (telemetry_.native_fan_data()) return set_nvapi_fans(std::nullopt);

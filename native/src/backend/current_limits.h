@@ -18,7 +18,7 @@
 // read_live_power_request dependency is a callback the caller supplies: since
 // increment A6 the binding's callback reads the live request through the
 // native ClientPowerController (dc_cpc_live_read), and without a callback a
-// derived clamp on Turing/Ampere stays an invalid record.
+// named current's derived clamp stays an invalid record.
 #pragma once
 
 #include <cstdint>
@@ -146,7 +146,8 @@ using ReadPolicyInputs = PolicyInputs (*)(void* context);
 
 struct ReadPoliciesResult {  // read_power_policies: (rows, error)
     bool legacy_power_pair = false;
-    RmErrorKind table_error_kind = RmErrorKind::none;
+    bool legacy_nominal_only = false;  // no validated current-policy profile; NVML board control is independent
+    RmError table_error;
     bool in_bounds = true;  // as PolicyRowsResult::in_bounds (Python raises instead of returning)
     bool caller_failed = false;  // PolicyInputs::failed: Python raised; no rows, nothing to store
     std::vector<PolicyRow> rows;
@@ -178,7 +179,7 @@ public:
     // `unavailable` first, as Python does, even when the read then fails.
     StateResult state(ConfirmDerivedClamp confirm, void* context);
     // get_current_limits: the rows, with the error bookkeeping the UI and the profiles read.
-    std::vector<CurrentRow> get_current_limits(ConfirmDerivedClamp confirm, void* context);
+    std::vector<CurrentRow> get_current_limits(ConfirmDerivedClamp confirm, void* context, RmError* failure = nullptr);
     // set_current_limit_ma: change one policy, verify stored and effective limits, else restore.
     // `policy` and `ma` are Python ints the binding has already type-checked.
     SetResult set_current_limit_ma(std::int64_t policy, std::int64_t ma, bool pin, ConfirmDerivedClamp confirm,
@@ -218,6 +219,28 @@ public:
     PolicyWriteResult reapply_power_policy_pins(std::optional<std::int64_t> board_mw, StoreBoardPolicy store,
                                                 void* store_context);
 
+    // Turing and Ampere are excluded from repair_derived_currents as whole generations: an extended
+    // request's derived current above its maximum is documented operative headroom there
+    // (MANUAL.md, "Turing adapters can expose several understood packet layouts"), and nothing was
+    // measured there for issue 103.
+    bool repair_excluded_generation();
+    // Run after every verified coupled (v30) live board SET, after the pin re-application, and on
+    // a fresh match on that route, where the generation has a current-policy profile and is not
+    // repair_excluded_generation: reads the policy table and returns every self-consistent mA policy
+    // whose request lies above its own maximum to that maximum (write_policy_limit), pinned or not,
+    // except the generation's named currents. A row is named by role, as state() identifies it (the
+    // descriptor's index and type, in mA; any channel): the driver raising it with the board request
+    // is intended, and state() reads it as a confirmed derived clamp. The write adds no pin and
+    // leaves the pins map as it was, so the next board SET re-applies the user's value. mW policies
+    // stay as derived. Candidates come from the first read; before each later write a fresh read
+    // judges the row again by the same rule and skips one no longer eligible. A first read that
+    // fails for a non-transient reason finds no candidate and is not a failure. A first read still
+    // transient after the bounded retry, any failed re-read (which stops the pass), or a failed
+    // write makes ok false and is named; the board request is kept and nothing is rolled back.
+    // message is "" when nothing was returned, no write failed, and the table was either checked
+    // or could not be read for a non-transient reason on the first read.
+    PolicyWriteResult repair_derived_currents();
+
     // _current_limit_capacity: indices bounded by the three blocks and the 32-bit mask.
     static std::uint32_t capacity(const PowerLayout& layout);
 
@@ -246,6 +269,13 @@ public:
 
 private:
     SetResult set_unpinned(std::int64_t policy, std::int64_t ma, ConfirmDerivedClamp confirm, void* context);
+    // The driver evaluated this SET and refused it (issued, NTSTATUS 0, an RM status), and the
+    // client is still held: not a transport failure, a rejected client or a request refused here.
+    bool refused_by_driver(const Words& set) const;
+    // After such a refusal with no SET accepted since: re-send, once, the request of one other
+    // in-range mA policy unchanged, from a fresh table read, and verify the control block did not
+    // change. Returns the note for the caller's message. Pins are not touched.
+    std::string follow_refusal(std::uint32_t refused);
 
     Gpu& gpu_;
     Telemetry& telemetry_;

@@ -1,6 +1,9 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_weights_service.h"
+#include "power_weight_transaction.h"
+#include "../../src/core/sha256.h"
+#include "maxwell_power_receipt_fixture.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
@@ -69,5 +72,333 @@ void policy_only_reads() {
  capture.info_availability=VoltagePolicyAvailability::transient;
  weight_check(service.read().info_stale && service.state().report.policies[9],"A later read failure marks retained policy-only data stale");
 }
+PowerWeightCapture feedback_fixture(bool legacy=false,std::optional<PowerRelationshipLayout> layout=std::nullopt){
+ WeightFake fake(true);auto c=fake.current;
+ c.target.architecture=c.identity.architecture=legacy?4u:7u;
+ std::strcpy(c.adapter.driver,"fixture-driver");std::strcpy(c.adapter.vbios,"fixture-vbios");
+ c.registry->clear();c.image=test::maxwell_power_receipt_image();
+ weight_u16(c.image,0x84,0x10de);weight_u16(c.image,0x86,static_cast<uint16_t>(c.identity.device_id));
+ constexpr uint32_t table=0x300,policy=3;
+ const uint8_t header=legacy?38:44,stride=legacy?54:71;
+ std::fill(c.image.begin()+table,c.image.end(),0);
+ c.image[table]=48;c.image[table+1]=header;c.image[table+2]=stride;c.image[table+3]=5;c.image[table+10]=policy;
+ c.layout={legacy?0x20802618u:0x2080a618u,legacy?5520u:5392u,60,legacy?132u:128u};
+ if(layout)c.layout=*layout;
+ const auto geometry=firmware_feedback_geometry(c.layout).value();
+ c.info.assign(c.layout.info_size,0);weight_u32(c.info,0,0x130);weight_u32(c.info,4,(1u<<policy)|2);
+ c.feedback_control.assign(geometry.control_bytes,0);if(geometry.control_mask_offset) c.feedback_control[12]=255;
+ else {c.info[28]=policy;c.info[29]=255;}
+ weight_u32(c.feedback_control,geometry.control_mask_offset,(1u<<policy)|2);
+ for(uint32_t i:{1u,policy}){
+  const auto row=table+header+i*stride,at=c.layout.policy_base+i*c.layout.policy_stride;
+  c.image[row]=i==policy?1:4;c.image[row+1]=i==policy?0:7;c.image[row+34]=2;
+  c.info[at]=0x30;c.info[at+4]=i==policy?0:3;c.info[at+5]=c.image[row+1];
+  weight_u32(c.image,row+2,90000);weight_u32(c.image,row+6,140000);weight_u32(c.image,row+10,180000);
+  std::copy_n(c.image.begin()+row+2,12,c.info.begin()+at+8);
+  c.image[row+35]=15;c.image[row+36]=9;weight_u16(c.image,row+37,3000);weight_u16(c.image,row+39,4608);
+  std::copy_n(c.image.begin()+row+35,6,c.info.begin()+at+geometry.integral_offset);
+  c.feedback_control[geometry.control_base+i*geometry.control_stride]=c.info[at+4];weight_u32(c.feedback_control,geometry.control_base+4+i*geometry.control_stride,140000);
+ }
+ return c;
 }
-int main(){weight_tests();policy_only_reads();std::printf("Power weights service: %u checks\n",weight_checks);return 0;}
+void firmware_feedback_checks(){
+ {
+  const PowerRelationshipLayout layout{0x20802618,3460,56,68};
+  auto current=feedback_fixture(true,layout);
+  // Class 11 has two additional words following its scalar request.
+  const size_t peer_info=layout.policy_base+layout.policy_stride;
+  current.image[0x300+38+54+34]=0;
+  std::fill_n(current.info.begin()+peer_info+24,6,0);
+  current.info[peer_info+4]=11;current.feedback_control[16]=11;
+  current.feedback_control[24]=0xd1;current.feedback_control[26]=0xe3;
+  const auto receipt=decode_weight_receipt(encode_weight_receipt(make_feedback_receipt(current,{3,4608,4500,false})));
+  const auto derived=derive_weight_receipt(receipt);
+  weight_check(matches_feedback_capture(receipt,derived,current,true),"Fresh legacy baseline matches full receipt");
+  auto loaded=current;loaded.image=*derived.plan.expected_image;loaded.info=*derived.plan.expected_info;
+  weight_check(matches_feedback_capture(receipt,derived,loaded,false),"Legacy firmware word projected at packed offset");
+  loaded.feedback_control[26]^=1;
+  weight_check(!matches_feedback_capture(receipt,derived,loaded,false),"Legacy peer extension drift invalidates verify");
+  current.feedback_control[0]^=2;
+  weight_check(!plan_firmware_feedback(current.image,current.identity,layout,current.info,current.feedback_control,{3,4608,4500,false}).ok,
+               "Missing legacy peer invalidates baseline");
+ }
+ struct Shape{uint32_t info,stride,status,control,row;};
+ for(const Shape shape: {Shape{7724,200,149928,4172,116},Shape{8236,216,171048,4432,124},
+                        Shape{8620,228,171048,4432,124},Shape{8620,228,172080,4432,124},
+                        Shape{8632,228,190272,6356,184}}){
+  PowerRelationshipLayout layout{0x2080a618,shape.info,88,shape.stride};
+  const auto geometry=firmware_feedback_geometry(layout,shape.status);
+  weight_check(geometry && geometry->control_bytes==shape.control && geometry->control_stride==shape.row &&
+               !firmware_feedback_geometry(layout,shape.status+4),"Only complete compact layout families bind");
+  auto current=feedback_fixture(false,layout);
+  const auto peer=geometry->control_base+geometry->control_stride+8;
+  current.feedback_control[peer]=0x42;
+  const auto receipt=decode_weight_receipt(encode_weight_receipt(make_feedback_receipt(current,{3,4608,4500,false})));
+  const auto derived=derive_weight_receipt(receipt);
+  current.image=*derived.plan.expected_image;current.info=*derived.plan.expected_info;
+  weight_check(matches_feedback_capture(receipt,derived,current,false),"Bound compact receipt projects only the selected INFO/image word");
+  current.feedback_control[peer]^=1;
+  weight_check(!matches_feedback_capture(receipt,derived,current,false),"Unrelated peer CONTROL mutation prevents proof");
+  const auto baseline=feedback_fixture(false,layout);
+  auto wrong=baseline.feedback_control;wrong.resize(shape.control-4);
+  weight_check(!plan_firmware_feedback(baseline.image,baseline.identity,layout,baseline.info,wrong,{3,4608,4500,false}).ok,
+               "Short CONTROL does not qualify despite a matching prefix");
+  layout.policy_base=0;
+  weight_check(!firmware_feedback_geometry(layout),"Zero INFO base is invalid");
+ }
+ for(bool legacy:{false,true}){
+  auto c=feedback_fixture(legacy);WeightFake fake;auto api=fake.api();
+  api.feedback_capture=[&](dc_gpu*,bool){return c;};
+  std::optional<PowerWeightReceipt> saved;
+  api.create_receipt=[&](const auto& r){saved=decode_weight_receipt(encode_weight_receipt(r));};
+  api.discover_receipt=[&](const auto&,const auto&){return saved;};
+  PowerWeightsService service(api,nullptr,c.adapter);
+  const FirmwareFeedbackEdit upper{3,4608,4500,false},lower{3,3000,3100,true};
+  weight_u32(c.feedback_control,24+52*3,139000);
+  weight_check(!service.preview_firmware_feedback(upper).ok && !saved,"Nondefault board request rejected before journal creation");
+  weight_u32(c.feedback_control,24+52*3,140000);
+  auto preview=service.preview_firmware_feedback(upper);
+  if(!preview.ok)std::fprintf(stderr,"Feedback fixture: %s\n",preview.message.c_str());
+  weight_check(preview.ok && preview.feedback_edit && !preview.expected_image_sha256.empty(),
+               "Alternate board and policy role produce a firmware upper preview");
+  weight_check(!service.prepare_activation().ok && !service.prepare_activation(&lower,preview.expected_image_sha256).ok,
+               "Generic and cross-bound prepare cannot authorize a feedback receipt");
+  weight_check(!service.prepare_activation(&upper,"stale").ok,"Require the reviewed projected image hash");
+  const auto peer=20+52+4;c.feedback_control[peer]^=1;
+  weight_check(!service.prepare_activation(&upper,preview.expected_image_sha256).ok,"Ordinary peer request drift invalidates prepare");
+  c.feedback_control[peer]^=1;preview=service.preview_firmware_feedback(lower);
+  weight_check(preview.ok && service.prepare_activation(&lower,preview.expected_image_sha256).ok && saved&&saved->feedback_edit->lower,
+               "A lower-bound preview produces a typed, decodable journal");
+  const auto plan=derive_weight_receipt(*saved);
+  weight_check(matches_feedback_capture(*saved,plan,c,true),"Original baseline including every INFO and CONTROL byte verifies");
+  c.image=*plan.plan.expected_image;c.info=*plan.plan.expected_info;
+  weight_check(matches_feedback_capture(*saved,plan,c,false),"Fresh complete image and loaded lower default verify");
+  c.info[c.layout.policy_base+c.layout.policy_stride+34]^=1;
+  weight_check(!matches_feedback_capture(*saved,plan,c,false),"Peer feedback drift fails post-refresh proof");
+  weight_check(!service.preview_firmware_feedback(upper).ok,"Peer binding mismatch rejects fresh firmware draft");
+  c=feedback_fixture(legacy);
+  const auto row=0x300+c.image[0x301]+3*c.image[0x302];
+  weight_u16(c.image,row+37,0);weight_u16(c.info,c.layout.policy_base+3*c.layout.policy_stride+34,0);
+  weight_check(!service.preview_firmware_feedback({3,4608,0,false}).ok,"A zero lower default cannot authorize a zero upper");
+  c=feedback_fixture(legacy);
+  weight_check(!service.preview_firmware_feedback({3,4608,4700,false}).ok &&
+                !service.preview_firmware_feedback({3,3000,2900,true}).ok &&
+                !service.preview_firmware_feedback({1,4608,4550,false}).ok,
+               "Reject loosening beyond loaded interval or selecting a nonboard policy");
+ }
+}
+void board_ceiling_draft_checks() {
+ for(const bool gp102:{true,false}) {
+  WeightFake fake;
+  auto firmware=fake.current;
+  firmware.image=test::maxwell_power_receipt_image();
+  firmware.target.architecture=firmware.identity.architecture=gp102?4:7;
+  auto& bytes=firmware.image;
+  weight_u16(bytes,0x84,0x10de);
+  weight_u16(bytes,0x86,static_cast<uint16_t>(firmware.identity.device_id));
+  constexpr uint32_t table=0x300, index=2;
+  const uint8_t header=gp102?0x26:0x2c, stride=gp102?0x36:0x47;
+  std::fill(bytes.begin()+table,bytes.end(),0);
+  bytes[table]=0x30;bytes[table+1]=header;bytes[table+2]=stride;bytes[table+3]=4;
+  bytes[table+0xa]=index;
+  const auto row=table+header+stride*index;
+  bytes[row]=1;bytes[row+1]=3;
+  const uint32_t low=gp102?125000:100000,rated=gp102?250000:900000,high=gp102?300000:900000;
+  weight_u32(bytes,row+2,low);weight_u32(bytes,row+6,rated);weight_u32(bytes,row+10,high);
+  BoardCeilingEvidence live;
+  std::strcpy(firmware.adapter.driver,"566.36");
+  std::strcpy(firmware.adapter.vbios,"fixture-vbios");
+  live.nvml_limit_mw=rated;
+  live.adapter=firmware.adapter;live.nvml_min_mw=low;live.nvml_max_mw=high;
+  auto& role=live.role;
+  role.size=sizeof(role);role.schema=1;role.stable_reads=2;role.semantic_role=1;role.client=0xfe;
+  role.architecture=firmware.identity.architecture;role.device_id=firmware.identity.device_id;
+  role.subsystem_id=firmware.identity.subsystem_id;role.native_index=index;
+  std::strcpy(role.slot,firmware.adapter.slot);std::strcpy(role.units,"mW");
+  role.minimum_mw=low;role.rated_mw=rated;role.maximum_mw=high;
+  dc_policy_row policy{};
+  policy.size=sizeof(policy);policy.policy=index;policy.channel=3;policy.board=policy.consistent=1;
+  policy.minimum=low;policy.default_value=rated;policy.maximum=high;policy.requested=rated;
+  live.policies.push_back(policy);
+  bool constraints_available=true;
+  auto api=fake.api();
+  firmware.registry->clear();
+  std::optional<PowerWeightReceipt> journal;
+  api.create_receipt=[&](const PowerWeightReceipt& r){journal=decode_weight_receipt(encode_weight_receipt(r));};
+  api.discover_receipt=[&](const std::string&,const std::string&){return journal;};
+  api.firmware_capture=[&](dc_gpu*,bool){
+   return firmware;
+  };
+  api.board_ceiling_evidence=[&](dc_gpu*){
+   if(!constraints_available)throw std::runtime_error("NVML constraint read failed");
+   return live;
+  };
+  PowerWeightsService service(api,reinterpret_cast<dc_gpu*>(1),firmware.adapter);
+  const auto& initial=service.read_maxwell_power();
+  if(!initial.board_ceiling_available)std::fprintf(stderr,"Board ceiling: %s\n",initial.message.c_str());
+  weight_check(initial.board_ceiling_available&&!initial.maxwell_power&&initial.maxwell_current&&
+               initial.maxwell_min_mw==low&&initial.maxwell_rated_mw==rated&&
+               initial.maxwell_current->expected_max_mw==high,"Versioned board geometry and all three power limits bind");
+  const MaxwellPowerEdit edit{index,high,high+1000};
+  weight_check(initial.board_ceiling_readback.has_value(),"Independent requested power and ceiling are available");
+  const auto before=*initial.board_ceiling_readback;
+  auto reviewed_image=bytes;
+  weight_u32(reviewed_image,row+10,edit.requested_max_mw);
+  const auto reviewed_digest=druta::sha256_hex(reviewed_image.data(),reviewed_image.size());
+  weight_u32(bytes,row+10,high+1000);role.maximum_mw=live.nvml_max_mw=high+1000;
+  live.policies[0].maximum=high+1000;
+  const auto active=service.read_maxwell_power().board_ceiling_readback;
+  weight_u32(bytes,row+10,high);role.maximum_mw=live.nvml_max_mw=high;live.policies[0].maximum=high;
+  const auto restored=service.read_maxwell_power().board_ceiling_readback;
+  weight_check(active&&restored&&verify_board_ceiling_cycle(before,*active,*restored,edit,reviewed_digest).ok,
+               "Fresh typed reads bind three phases across a maximum change");
+  auto changed=*active;
+  auto unknown_before=before,unknown_active=*active,unknown_restored=*restored;
+  unknown_before.vbios.clear();unknown_active.vbios.clear();unknown_restored.vbios.clear();
+  weight_check(!verify_board_ceiling_cycle(unknown_before,unknown_active,unknown_restored,edit,reviewed_digest).ok,
+               "Three empty VBIOS identities cannot establish a verified cycle");
+  reviewed_image.back()^=1;
+  changed.image_sha256=druta::sha256_hex(reviewed_image.data(),reviewed_image.size());
+  weight_check(!verify_board_ceiling_cycle(before,changed,*restored,edit,reviewed_digest).ok,
+               "Unreviewed active image rejects cycle even when board readings match");
+  changed=*active;--changed.requested_mw;
+  weight_check(!verify_board_ceiling_cycle(before,changed,*restored,edit,reviewed_digest).ok,"Requested power drift rejects cycle");
+  changed=*restored;changed.image_sha256=active->image_sha256;
+  weight_check(!verify_board_ceiling_cycle(before,*active,changed,edit,reviewed_digest).ok,"Partial image restoration rejects cycle");
+  changed=*active;changed.uuid+="x";
+  weight_check(!verify_board_ceiling_cycle(before,changed,*restored,edit,reviewed_digest).ok,"Different adapter rejects cycle");
+  live.nvml_limit_mw=rated-1;
+  weight_check(!service.read_maxwell_power().board_ceiling_readback,"Policy and NVML limit disagreement clears readback");
+  live.nvml_limit_mw=rated;
+  weight_check(service.preview({{0,1.25,4096}}).ok,"Relationship preview can precede numeric board draft");
+  const auto result=service.preview_maxwell_power(edit);
+  weight_check(result.ok&&result.state&&service.state().preview&&result.expected_image_sha256==reviewed_digest&&
+               service.prepare_activation().ok&&journal&&journal->board_ceiling,
+               "Exact singleton maximum plan survives durable receipt encoding");
+  auto damaged=*journal;
+  damaged.board_ceiling->channel++;
+  bool rejected=false;
+  try{derive_weight_receipt(damaged);}catch(const std::exception&){rejected=true;}
+  weight_check(rejected,"A durable board receipt with a different channel cannot derive a registry change");
+  PowerWeightTransactionApi boundaries;
+  boundaries.capture=[&](dc_gpu*,bool){return firmware;};
+  PowerWeightTransaction transaction(boundaries,nullptr,firmware.adapter);
+  const auto absent=transaction.run(PowerWeightOperation::apply,*journal);
+  weight_check(!absent.ok&&!absent.may_have_changed&&absent.message.find("before activation")!=std::string::npos,
+               "Apply requires a fresh semantic observation before registry staging");
+  firmware.board_ceiling=before;
+  ++firmware.board_ceiling->requested_mw;
+  const auto drifted=transaction.run(PowerWeightOperation::apply,*journal);
+  weight_check(!drifted.ok&&!drifted.may_have_changed&&drifted.message.find("before activation")!=std::string::npos,
+               "A changed requested limit blocks Apply before registry staging");
+  firmware.board_ceiling=before;
+  auto pending=*journal;pending.phase="remove_verifying";pending.restoring=true;pending.uncertain=true;
+  unsigned proofs=0,clears=0;
+  boundaries.persist=[](const auto&,bool){};
+  boundaries.clear_active=[&](const auto&){++clears;return true;};
+  boundaries.fresh_verify=[&](const auto&,bool original){
+   PowerWeightBoundaryResult proof;
+   ++proofs;proof.retryable=proofs==1;proof.ok=original && proofs==2;
+   return proof;
+  };
+  PowerWeightTransaction recovering(boundaries,nullptr,firmware.adapter);
+  const auto restored_proof=recovering.run(PowerWeightOperation::verify,pending);
+  weight_check(restored_proof.ok && restored_proof.receipt->phase=="removed" && proofs==2 && clears==1,
+               "Verify restores a pending ceiling receipt after a transient fresh proof without a registry write or refresh");
+  firmware.board_ceiling.reset();
+  const auto second_preview=service.preview_maxwell_power(edit);
+  ++live.policies[0].requested;++*live.nvml_limit_mw;
+  weight_check(!service.validate_preview(second_preview).ok,"A simultaneous policy and NVML request change retires a preview");
+  --live.policies[0].requested;--*live.nvml_limit_mw;
+  weight_check(!service.preview_maxwell_power({index,high,rated-1}).ok&&!service.state().board_ceiling_draft,
+               "A maximum below rated rejects and retires previous draft");
+  weight_check(service.preview_maxwell_power({index,high,high*11/10+1}).ok,
+               "Draft accepts representable values above 110 percent of the current ceiling");
+  constexpr uint32_t field_max=INT32_MAX;
+  weight_check(service.state().maxwell_max_request_mw==field_max&&
+               service.preview_maxwell_power({index,high,field_max}).ok&&
+               service.state().board_ceiling_draft->requested_max_mw==field_max,
+               "Draft preserves the signed field's exact maximum");
+  weight_check(!service.preview_maxwell_power({index,high,field_max+1}).ok&&!service.state().board_ceiling_draft,
+               "First unrepresentable maximum rejects and clears the draft");
+  ++role.native_index;
+  weight_check(!service.preview_maxwell_power(edit).ok,"Role identity drift during draft rejects");
+  --role.native_index;service.read_maxwell_power();
+  weight_u32(bytes,row+10,high+1);++role.maximum_mw;++live.nvml_max_mw;++live.policies[0].maximum;
+  weight_check(!service.preview_maxwell_power(edit).ok,"Changed current maximum rejects obsolete draft");
+  weight_u32(bytes,row+10,high);--role.maximum_mw;--live.nvml_max_mw;--live.policies[0].maximum;
+  ++live.policies[0].channel;
+  weight_check(!service.read_maxwell_power().board_ceiling_available,"Live channel disagreement rejects matching bounds");
+  --live.policies[0].channel;++live.nvml_max_mw;
+  weight_check(!service.read_maxwell_power().board_ceiling_available,"Independent NVML constraint disagreement rejects");
+  --live.nvml_max_mw;constraints_available=false;
+  weight_check(!service.read_maxwell_power().board_ceiling_available,"Missing public constraints reject");
+  constraints_available=true;++live.adapter.nvml_subsys;
+  weight_check(!service.read_maxwell_power().board_ceiling_available,"Different NVML adapter rejects");
+  --live.adapter.nvml_subsys;
+  weight_u32(bytes,row+10,field_max+1);
+  role.maximum_mw=live.nvml_max_mw=field_max+1;live.policies[0].maximum=field_max+1;
+  weight_check(!service.read_maxwell_power().board_ceiling_available,
+               "An independently corroborated ceiling outside the signed field is ineligible");
+  if(gp102){
+   weight_u32(bytes,row+10,high);bytes[row+1]=0;
+   live.nvml_max_mw=high;
+   live.role={};live.policies.clear();
+   live.legacy_info=dc_legacy_board_info{sizeof(dc_legacy_board_info),index,low,rated,high};
+   const auto sample=service.read_maxwell_power().board_ceiling_readback;
+   weight_check(sample&&sample->legacy_info_nvml_request&&sample->requested_mw==rated,
+                "Legacy board INFO and ROM bind the maximum while NVML supplies the request");
+   journal.reset();
+   weight_check(service.preview_maxwell_power(edit).ok&&service.prepare_activation().ok&&journal&&
+                journal->board_ceiling&&journal->board_ceiling->legacy_info_nvml_request,
+                "Prepared legacy INFO receipt preserves the request observation source");
+   ++live.legacy_info->maximum_mw;
+   weight_check(!service.read_maxwell_power().board_ceiling_available,"Legacy INFO maximum must match NVML and firmware");
+   --live.legacy_info->maximum_mw;
+   live.nvml_limit_mw.reset();
+   weight_check(!service.read_maxwell_power().board_ceiling_readback,"Missing NVML request cannot prove legacy request");
+   live.nvml_limit_mw=rated;
+   bytes[table+0xa]=0xff;
+   weight_check(!service.read_maxwell_power().board_ceiling_available,"Legacy INFO requires an explicit matching firmware board selector");
+  }
+ }
+}
+void maxwell_power_service_checks() {
+ auto current=druta::ui::test::maxwell_power_receipt_capture();
+ std::optional<PowerWeightReceipt> saved;
+ unsigned captures=0;
+ PowerWeightsApi api;
+ api.firmware_capture=[&](dc_gpu*,bool with_registry) {
+  ++captures;
+  auto answer=current;
+  if(!with_registry){answer.registry.reset();answer.windows.reset();answer.registry_availability=VoltagePolicyAvailability::unknown;}
+  return answer;
+ };
+ api.create_receipt=[&](const PowerWeightReceipt& receipt){saved=receipt;};
+ api.discover_receipt=[](const std::string&,const std::string&)->std::optional<PowerWeightReceipt>{return std::nullopt;};
+ PowerWeightsService service(api,reinterpret_cast<dc_gpu*>(1),current.adapter);
+ const auto& read=service.read_maxwell_power();
+ weight_check(captures==1&&read.maxwell_power&&read.maxwell_current&&
+              read.maxwell_current->expected_max_mw==330000&&read.maxwell_rated_mw==263200&&
+              read.maxwell_max_request_mw==363000,"Maxwell read exposes only the selected board maximum");
+ auto excessive=service.preview_maxwell_power({5,330000,364000});
+ weight_check(!excessive.ok,"Preview refuses a value above the bounded experiment range");
+ auto wrong_policy=service.preview_maxwell_power({4,330000,350000});
+ weight_check(!wrong_policy.ok,"Preview refuses a different policy index");
+ auto preview=service.preview_maxwell_power({5,330000,350000});
+ weight_check(preview.ok&&!preview.no_change&&preview.maxwell_edit&&
+              preview.registry_added.size()==1&&preview.image_sha256!=preview.expected_image_sha256,
+              "Maxwell Preview projects one exact ROM record without writing it");
+ current.registry->front().bytes[0]^=1;
+ weight_check(!service.validate_preview(preview).ok,"Registry drift invalidates Maxwell Preview");
+ current.registry->front().bytes[0]^=1;
+ preview=service.preview_maxwell_power({5,330000,350000});
+ current.image[0x280]^=1;
+ weight_check(!service.validate_preview(preview).ok,"Unrelated ROM-byte drift invalidates Maxwell Preview");
+ current.image[0x280]^=1;
+ preview=service.preview_maxwell_power({5,330000,350000});
+ weight_check(preview.ok&&service.prepare_activation().ok&&saved&&saved->is_maxwell_power(),
+              "Only a fresh Maxwell Preview creates a durable recovery receipt");
+}
+}
+int main(){firmware_feedback_checks();weight_tests();policy_only_reads();board_ceiling_draft_checks();maxwell_power_service_checks();std::printf("Power weights service: %u checks\n",weight_checks);return 0;}

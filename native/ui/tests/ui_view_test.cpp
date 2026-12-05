@@ -1908,7 +1908,12 @@ void explicit_hold_and_global_actions(Presentation presentation) {
         && !state.commands[0].hold_headroom && near(state.commands[0].headroom_margin_mv,37.5),
         "Max it carries the visible planner settings and complete captured curve guard");
     state.commands.clear(); state.curve_window_open=true; state.selected_curve_point=1;
-    frame(state,1920,1280);
+    // The worker refuses every request until a timing helper exit is confirmed.
+    live->timing_exit_pending=true; const auto waiting=frame(state,1920,1280);
+    ImGui::ActivateItemByID(workspace_button("Hold selected point")); frame(state,1920,1280);
+    check(state.commands.empty(),"a pending timing helper exit disables Hold");
+    check(contains(waiting,"Timing helper exit unconfirmed; a hold waits for it"),"the hold line says why Hold waits");
+    live->timing_exit_pending=false; frame(state,1920,1280);
     ImGui::ActivateItemByID(workspace_button("Hold selected point")); frame(state,1920,1280);
     check(state.commands.size()==1 && state.commands[0].operation==Command::Operation::hold_curve_point
         && state.commands[0].hold_point_index==1 && !state.commands[0].hold_headroom
@@ -2056,6 +2061,71 @@ void editor_hold_headroom_untick(Presentation presentation) {
     if (presentation==Presentation::classic)
         check(restores==1 && state.commands.size()==1,"Classic: turning Hold headroom off in the editor restores the raised limits");
     else check(state.commands.empty(),"Focused: turning Hold headroom off in the editor queues nothing, as before");
+}
+
+// While this window owns a V/F hold, writes that can move the held point (core offset,
+// boost, the V/F curve) wait for its release; board power, fan and memory offset do not.
+// Focused disables the curve buttons; Classic keeps them undimmed, and a click logs why
+// and sends nothing. Fixture values are arbitrary, not one board's.
+void hold_gates_point_moving_writes(Presentation presentation) {
+    const bool classic = presentation == Presentation::classic;
+    const float width = classic ? 1528.0f : 1920.0f, height = classic ? 1261.0f : 1400.0f;
+    ViewState state; state.preview = false; state.presentation = presentation; state.controls_unlocked = true;
+    auto live = snapshot(); state.live = live; live->data.telemetry_valid = true;
+    live->data.curve_writable = live->data.curve_reset_writable = true;
+    const struct { ControlId id; double low, high, current; const char* unit; } rows[] = {
+        {ControlId::core, -200, 200, 0, "MHz"}, {ControlId::memory, -100, 250, 0, "MHz true"},
+        {ControlId::power, 100, 400, 300, "W"}, {ControlId::boost, 0, 100, 0, "%"}, {ControlId::fan, 30, 100, 50, "%"}};
+    for (const auto& row : rows) {
+        auto& control = live->data.controls[static_cast<size_t>(row.id)];
+        control.availability = Availability::available; control.writable = control.stock_writable = true;
+        control.low = row.low; control.high = row.high; control.current = control.stock = row.current; control.unit = row.unit;
+    }
+    for (int n = 0; n < 3; ++n) frame(state, width, height, false);
+    const auto sends = [&](ControlId id, const char* name) {
+        const char* table = id == ControlId::core || id == ControlId::memory ? "classic-clock-offsets" : "classic-limits";
+        ImGui::ActivateItemByID(classic ? classic_control_button(table, id, name) : control_button(id, name));
+        frame(state, width, height, false);
+        const bool sent = state.commands.size() == 1 && state.commands[0].control == id;
+        state.commands.clear(); return sent;
+    };
+    live->data.tuning.owned = live->data.tuning.confirmed = true; live->data.tuning.voltage_uv = 900000;
+    frame(state, width, height, false);
+    check(!sends(ControlId::core, "Apply") && !sends(ControlId::core, "Stock"), "a V/F hold refuses core offset Apply and Stock");
+    check(!sends(ControlId::boost, "Apply") && !sends(ControlId::boost, "Stock"), "a V/F hold refuses boost Apply and Stock");
+    check(sends(ControlId::power, "Apply") && sends(ControlId::fan, "Apply") && sends(ControlId::fan, "Auto")
+        && sends(ControlId::memory, "Apply"), "board power, fan and memory offset stay writable during a hold");
+    live->data.tuning = {}; live->data.tuning.headroom = true;
+    check(!sends(ControlId::core, "Apply"), "a headroom raise still in force refuses core offset Apply");
+    live->data.tuning = {};
+    check(sends(ControlId::core, "Apply") && sends(ControlId::boost, "Stock"), "with no hold, core offset and boost write again");
+
+    check(state.curve_draft.stage_mhz(0, 15), "hold fixture stages a curve edit");
+    const auto curve_click = [&](const char* name) {
+        ImGuiID id = 0;
+        if (classic) {
+            // The inline editor sits below the knobs: scroll it into view first.
+            frame(state, width, height, false);
+            if (auto* root = ImGui::FindWindowByName("Druta workspace")) for (auto* body : ImGui::GetCurrentContext()->Windows)
+                if (body->ParentWindow == root && body->ChildId == root->GetID("workspace")) ImGui::SetScrollY(body, body->ScrollMax.y);
+            frame(state, width, height, false);
+            auto* editor = inline_curve_window(); id = editor ? editor->GetID(name) : 0;
+        } else {
+            state.curve_window_open = true; frame(state, width, height, false); id = workspace_button(name);
+        }
+        ImGui::ActivateItemByID(id); frame(state, width, height, false);
+        const auto queued = state.commands.size(); state.commands.clear(); return queued;
+    };
+    live->data.tuning.owned = live->data.tuning.confirmed = true;
+    const std::string blocker = hold_write_blocker(live->data.tuning);
+    const auto logged = [&] { return std::count_if(state.classic_log_lines.begin(), state.classic_log_lines.end(),
+        [&](const auto& line) { return line.text == blocker && line.ok == false; }); };
+    check(curve_click(curve_label(state, "Apply curve")) == 0 && curve_click("Reset curve to stock") == 0 && state.curve_draft.dirty(),
+        "a V/F hold refuses curve Apply and Reset and keeps the staged edit");
+    if (classic) check(logged() == 2, "Classic logs the hold's reason for each refused curve click, as [!!]");
+    else check(logged() == 0, "Focused disables the curve buttons, so nothing is clicked or logged");
+    live->data.tuning = {};
+    check(curve_click(curve_label(state, "Apply curve")) == 1, "with no hold, curve Apply sends the staged edit");
 }
 
 static dc_status DC_CALL hard_ui_plan(const dc_vf_point* p, size_t count, const dc_vfp_num*, const dc_vfp_num*, const dc_vfp_num*, dc_vfp_hard* out) {
@@ -2741,6 +2811,8 @@ int main() {
     editor_headroom_margin_entry(Presentation::classic);
     editor_hold_headroom_untick(Presentation::focused);
     editor_hold_headroom_untick(Presentation::classic);
+    hold_gates_point_moving_writes(Presentation::focused);
+    hold_gates_point_moving_writes(Presentation::classic);
     explicit_hold_and_global_actions(Presentation::focused);
     explicit_hold_and_global_actions(Presentation::classic);
     timings_navigation_and_commands(Presentation::focused);

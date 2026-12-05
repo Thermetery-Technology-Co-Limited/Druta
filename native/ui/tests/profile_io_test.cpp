@@ -1,6 +1,6 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Console test: compile with profile_io.cpp and Win32 headers/libs, C++17.
+// Console test: compile with profile_io.cpp, core/sha256.cpp and Win32 headers/libs, C++17.
 // Run with one argument: an existing native/build directory. CTest should pass
 // its native build directory explicitly. All files live in a newly owned child.
 // Checks execute in Release too; no GPU, Session or private profile paths.
@@ -193,14 +193,34 @@ void preserve_on_failure(const TestDirectory& directory) {
     check(read_profile(path) == original, "failure after temporary write preserves the original");
     check(temporary_count(directory) == 0, "failed replacement cleans its owned temporary file");
 
-    // A valid 245-character component leaves no room for the temporary suffix.
-    // Extended paths avoid conflating the component limit with MAX_PATH.
-    const auto long_path = L"\\\\?\\" + directory.file(std::wstring(240, L'x') + L".json");
-    raw_write(long_path, original.dump());
-    expect_failure([&] { write_profile(long_path, ProfileJson{{"replacement", 3}}); },
-        "Create profile temporary file", "temporary creation failure is surfaced before original replacement");
-    check(read_profile(long_path) == original, "temporary creation failure preserves the original");
-    check(temporary_count(directory) == 0, "temporary creation failure leaves no owned temporary file");
+    // A sidecar already owned by another caller must survive a failed save.
+    const auto foreign_lock = path + L".druta-write-lock";
+    raw_write(foreign_lock, original.dump());
+    expect_failure([&] { write_profile(path, ProfileJson{{"replacement", 3}}); },
+        "Lock profile", "existing publication lock rejects the competing writer");
+    check(read_profile(foreign_lock) == original, "competing writer preserves the foreign lock file");
+    check(read_profile(path) == original && temporary_count(directory) == 0,
+        "competing writer preserves destination and cleans its own temp");
+    must(DeleteFileW(foreign_lock.c_str()) != FALSE, "cannot remove owned test lock");
+
+    // The ordinary destination fits MAX_PATH even though both writer sidecars exceed it.
+    const auto parent_chars = directory.path.size() + 1;
+    must(parent_chars + 5 < 255, "build directory too long for legacy path regression fixture");
+    const auto near_limit = directory.file(std::wstring(255 - parent_chars - 5, L'n') + L".json");
+    const auto long_leaf = L"\\\\?\\" + directory.file(std::wstring(245, L'x') + L".json");
+    for (const auto& valid : {near_limit, long_leaf}) {
+        raw_write(valid, original.dump());
+        const ProfileJson replacement = {{"replacement", 3}};
+        write_profile(valid, replacement, ProfileWriteMode::update_only, &original);
+        check(read_profile(valid) == replacement, "eligible long destination permits atomic update");
+        expect_failure([&] { write_profile(valid, original, ProfileWriteMode::create_only); },
+            "Create new profile", "create-only collision retains long destination");
+        check(read_profile(valid) == replacement, "failed publication preserves long destination");
+        check(temporary_count(directory) == 0, "long destination failure cleans staging file");
+        must(DeleteFileW(valid.c_str()) != FALSE, "cannot remove owned path fixture");
+        write_profile(valid, original, ProfileWriteMode::create_only);
+        check(read_profile(valid) == original, "eligible long destination permits atomic creation");
+    }
 }
 } // namespace
 

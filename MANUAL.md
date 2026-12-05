@@ -111,7 +111,8 @@ Druta as administrator and enable **Unlock controls**. Choose **Review clock
 changes** to see the state and values for every edit. **Apply and refresh
 selected GPU** closes Druta, restarts the selected GPU and clears its ordinary
 tuning. Druta checks the running image before and after clearing its temporary
-registry records, then reopens the editor with the applied values. You can adjust
+registry records, then reopens the editor with the applied values. XOC, Rail
+limits and I2C rail are ticked again if they were ticked before. You can adjust
 a slider again, enable **Unlock controls**, and review and apply the next change.
 Each Apply carries forward the other values in the session. Once Druta has
 removed the staged records, an ordinary GPU restart clears the running edit.
@@ -342,10 +343,13 @@ Board power, current limits, individual power-policy Apply/Stock and Max-all
 save the coupled power requests and this instance's pin choices. Undo restores
 the board request first, then supported changed policies, and verifies the full
 result. If policy coupling prevents an exact return, the log reports partial
-restoration rather than success. Explicit Stock remains available when its
-snapshot cannot be saved, with a log message. Power actions can change pin
-intent even when their displayed number is unchanged, so they still save a
-snapshot. These Undo profiles are manually loaded and never replay after reset.
+restoration rather than success. Undo does not write back a Core current that
+the driver had derived above its maximum; see
+[Power slider extensions](#power-slider-extensions). Explicit Stock remains
+available when its snapshot cannot be saved, with a log message. Power actions
+can change pin intent even when their displayed number is unchanged, so they
+still save a snapshot. These Undo profiles are manually loaded and never replay
+after reset.
 
 On the GTX 1050 Ti with driver 375.63, Druta recognized the older power-policy
 transport and read a 66–113 W board range through NVML. When NVML owns the
@@ -364,6 +368,8 @@ For a hold owned by this Druta window, explicitly applying or restoring a value
 equal to its temporary raise makes that value your chosen request. Profile
 capture retains the choice, and releasing the hold restores only the other
 temporary values. Failed readback does not change the recorded user choice.
+The native GUI does not yet write rail limits during its own hold; release the
+hold first.
 
 An unchanged Apply creates no Undo point. If saving fails, Apply stops; an
 explicit Stock/reset remains available and logs that Undo could not be saved.
@@ -555,7 +561,7 @@ This mode is actually the opposite of deflatten. It flattens everything after 80
 
 ## 3. (my favorite function) `Max it`: 
 
-Hover over **Max it** to see the fan duty and board power it would request for the selected card. Druta chooses the highest common manual duty across its fans and the maximum of its normal board-power range. The tooltip identifies the source of the fan limits. XOC leaves the Max it power target at the normal maximum.
+Hover over **Max it** to see the fan duty and board power it would request for the selected card. Druta chooses the highest common manual duty across its fans. The board power target is the top of the XOC range when XOC is on, and the maximum of the normal board-power range otherwise. Max it never lowers a configured board request that is already higher; it keeps that request and writes no board power. The tooltip names the board target's source and the source of the fan limits.
 
 Click **Max it** to apply those targets, request 100% voltage boost, shape the V/F curve, and hold its cap point. Druta checks the target and the settings needed for Undo again at Apply. When hold headroom is enabled and the card reports a lower NVVDD ceiling after boost, Max it uses the highest curve point at or below that ceiling. The operation log shows the chosen point when it changes.
 
@@ -568,6 +574,19 @@ back correctly, the native Max it log reports the skipped headroom separately.
 The 1200 mV normal limit (1500 mV with XOC) applies before adding headroom,
 so a 1200 mV hold can temporarily raise the rail ceiling to 1225 mV without
 XOC. The held voltage must already be at or below the current rail ceiling.
+
+While the native GUI owns a V/F hold, its headroom or a V/F recovery, board
+power, power policies (including Core current), fan and the memory offset can
+still be applied, stocked and undone. **Load profile...** and **Saved
+requests** check only the controls they would change. The numbered **Profile**
+buttons and the **Profile catalog** need a profile that contains nothing else,
+apart from power labels. Voltage boost, core and clock-domain offsets, voltage
+offsets, rail limits, V/F curve writes and voltage tables or limits wait until
+the hold is released, because they can move the held point or its headroom;
+their controls say so. Undo of such a write releases the hold first; the
+voltage table and limit panels' own Undo and Recover wait for the release. A
+hold taken with **Hold selected point** or Ctrl+H has its own Undo entry, which
+releases only the hold; releasing the hold removes that entry.
 
 Kepler and Maxwell cards with the legacy P0 API instead have a yellow
 **Lock P0 and max fan** button here. Availability is based on generation and API support, without device, subsystem,
@@ -748,7 +767,7 @@ In the native GUI, open **Advanced → Registry / BIOS overrides → Tuning supp
 
 The same report reads the driver's Speedo and IDDQ model inputs. Each available input shows its active value, hardware value, default, range, and any override. IDDQ values use raw driver units. The memory timing editor needs a stable P0 controller reading, which you can obtain separately through **Timings → BIOS memory timing → Read P0 BIOS timings**.
 
-Use **Power relationship weights → Read relationships** to compare firmware policy definitions with the driver's INFO records, including their units and bounds. The native clock, timing and relationship editors apply their own field, readback and recovery checks before an edit.
+Use **Power relationship weights → Read relationships** to compare firmware policy definitions with the driver's INFO records, including their units and bounds. The native clock, timing and relationship editors apply their own field, readback and recovery checks before an edit. When a native firmware override restarts the GPU and reopens Druta, XOC, Rail limits and I2C rail are ticked again if they were ticked before.
 
 In the legacy Python frontend, open **Advanced > Registry / BIOS overrides**, then **Read current fields**.
 The **Advanced** tab groups everything beyond daily tuning into **Power
@@ -1494,6 +1513,54 @@ exactly and restored to its captured 180 W setting. Its Core current slider
 reads 1/86.8/95 A on the same driver, and its native effective power limit
 reports 185.625 W against a configured 180 W. Nothing here measures actual
 power draw, and a card can still enforce a lower limit.
+
+An extended request can make the driver derive current requests above their
+own reported maximum. After each board request on a v30 table, Druta writes
+each unnamed current policy that is above its reported maximum back to that
+maximum. The generation's named currents (**Core current**, and on Blackwell
+also its other rail) keep the value the driver derives from the board request.
+The hint of the **Core current limit** row on the Control tab, and the Advanced
+page's policy table, then read "Derived by the driver from the board request;
+above its reported maximum". A new request for a named current is still limited
+to its reported maximum. Whether a card honours a derived limit under a load
+that reaches it has not been measured. Turing and Ampere are excluded from
+this repair as whole generations, so every current there keeps the driver's
+value. Power policies stay as derived. On one TITAN Xp with driver 581.42,
+under a compute load of about 160 to 178 W at P2, two unnamed current policies
+left derived collapsed the reported power limit and throttled the card; Core
+current left derived did not. Why only some values collapse is not known, and
+other cards were not tested for it. See the
+[measurements](experiments/titan-xp-extended-power-20261201.md).
+
+Applying the extended request a card already holds still returns an unnamed
+current above its maximum, with XOC on or off, without sending the board
+request again; this repairs a card left in that state by an earlier build. When
+Core current is the only current above its maximum, nothing is sent and the
+result reports that the board request already matches. Core current Apply and
+Stock accept values up to the maximum. Undo of that change leaves the current
+as it is and reports that the earlier value was derived by the driver. To get
+the driver's value back, remove the Core current pin with Undo or Stock, then
+apply a board request other than the one the card holds, with XOC on for an
+extended one.
+
+When the driver refuses a current-policy write and no restoring write is
+accepted after it, Druta re-sends one other in-range current policy unchanged
+and verifies the table. It never sends back a value above that policy's
+reported maximum. On one TITAN Xp, a refused write held the core at 1,404 MHz.
+With driver 566.36 that lasted until the driver accepted a policy write or a
+new board request; with 581.42 a new board request ended it, and nothing else
+was tried. Other cards were not tested. See the
+[measurements](experiments/titan-xp-refused-set-20261203/README.md).
+
+**Full tune** does not save a derived Core current, and the save message says
+so. Loading the profile sends its board request when that differs from the one
+the card holds, and the driver derives the current from it. A saved Core
+current at or below the maximum is applied as before, including a maximum saved
+by 1.10.2c. When a profile pins Core current while it is derived, Undo removes
+that pin; the value stays until a board request derives it again. Full tune, **Python coupled power action** profiles and saved Undo
+snapshots load while Core current is above its maximum; on Turing and Ampere
+earlier builds refused them. A coupled power/current requests profile that
+includes Core current can be neither saved nor loaded in that state.
 
 Turing adapters can expose several understood packet layouts. On one Gigabyte
 RTX 2080 SUPER AORUS Xtreme, driver 581.42 used 124-byte native controls,

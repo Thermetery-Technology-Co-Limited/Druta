@@ -10,9 +10,10 @@ using namespace druta::ui;
 namespace {
 int failures=0;
 void check(bool value,const char* why){if(!value){++failures;std::printf("FAIL: %s\n",why);}}
+const char* table_hold=nullptr; // the host's owned V/F hold reason, or null
 std::vector<VoltageTablesIntent> frame(VoltageTablesViewState& state,VoltageTablesData& data,bool busy=false,bool unlocked=true,bool classic=false){
     ImGui::GetIO().DisplaySize={1500,1200};ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1100});ImGui::Begin("Tables view test");
-    auto out=draw_voltage_tables_controls(state,&data,9,busy,unlocked,classic);ImGui::End();ImGui::Render();return out;
+    auto out=draw_voltage_tables_controls(state,&data,9,busy,unlocked,classic,VoltageTablesPart::all,table_hold);ImGui::End();ImGui::Render();return out;
 }
 std::vector<VoltageTablesIntent> press(VoltageTablesViewState& state,VoltageTablesData& data,const char* label,bool busy=false,bool unlocked=true,int rail=-1,int field=-1){
     auto* window=ImGui::FindWindowByName("Tables view test");ImGuiID id=ImHashStr("voltage-tables",0,window->ID);
@@ -272,7 +273,50 @@ void run(){
         part.last={};
     }
 }
+// An owned V/F hold refuses every table write (Apply, Restore initial, the staged Apply, Undo,
+// Recover) in the Focused table, a Classic part and the shared subsection; Read, Save and Load stay.
+void hold_refuses_table_writes(){
+    VoltageTablesData data;data.identity.size=sizeof(data.identity);std::strcpy(data.identity.uuid,"GPU-view-hold");std::strcpy(data.identity.slot,"0000:af:02.0");
+    data.requests_complete=true;data.gate_enabled=true;data.undo_available=true;
+    VoltageTableRow row;row.key={VoltageTableFamily::requests,0,0};row.label="Rail 0 REL";row.binding="hold-binding";row.value=row.initial=1000;
+    row.policy_type=1;row.control_type=0;row.writable=true;row.availability=VoltagePolicyAvailability::available;data.rows={row};
+    VoltageTablesViewState state;frame(state,data);
+    std::strcpy(state.drafts[0].text.data(),"2");state.drafts[0].dirty=true;state.drafts[0].include=true;
+    VoltageTableRequest staged;staged.key=row.key;staged.value=1500;staged.binding=row.binding;state.staged={staged};
+    table_hold="Fixture hold reason";
+    const auto refused=[&](const char* label,int rail=-1,int field=-1){return press(state,data,label,false,true,rail,field).empty();};
+    check(refused("Apply",0,0)&&refused("Restore initial",0,0),"a V/F hold refuses a table row's Apply and Restore initial");
+    check(refused("Apply staged profile")&&refused("Undo voltage requests"),"a V/F hold refuses the staged Apply and Undo");
+    data.recovery_pending=true;check(refused("Recover selected voltage requests"),"a V/F hold refuses Recover");data.recovery_pending=false;
+    auto out=press(state,data,"Read voltage requests");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::read,"Read stays available during a hold");
+    out=press(state,data,"Save selected requests profile");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::save_profile,"Save stays available during a hold");
+    out=press(state,data,"Load requests profile");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::load_profile,"Load stays available during a hold");
+    const auto draw=[&](bool shared,const char* activate,int field=-1){
+        ImGui::GetIO().DisplaySize={1500,1200};ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1100});ImGui::Begin("Tables hold");
+        auto& c=*ImGui::GetCurrentContext();const int scope=shared?200:static_cast<int>(VoltageTablesPart::requests);
+        auto id=ImHashData(&scope,sizeof(scope),ImHashStr("voltage-tables",0,ImGui::GetCurrentWindow()->ID));if(field>=0)id=ImHashData(&field,sizeof(field),id);
+        c.NavActivateId=c.NavActivateDownId=c.NavActivatePressedId=ImHashStr(activate,0,id);
+        auto result=shared?draw_voltage_tables_shared_controls(state,&data,9,false,true,table_hold)
+            :draw_voltage_tables_controls(state,&data,9,false,true,true,VoltageTablesPart::requests,table_hold);
+        ImGui::End();ImGui::Render();return result;};
+    draw(false,"warm-up");
+    check(draw(false,"Apply REL",0).empty(),"a V/F hold refuses a Classic request field's Apply");
+    out=draw(false,"Read requests");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::read,"the Classic Read stays available during a hold");
+    check(draw(true,"Undo voltage requests").empty()&&draw(true,"Apply staged profile").empty(),"a V/F hold refuses the shared Undo and staged Apply");
+    out=draw(true,"Load requests profile");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::load_profile,"the shared Load stays available during a hold");
+    // Released, each refused write sends: the refusals above were the hold's.
+    table_hold=nullptr;
+    out=draw(true,"Undo voltage requests");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::undo,"with no hold, the shared Undo sends");
+    out=press(state,data,"Undo voltage requests");check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::undo,"with no hold, Undo sends");
+    out=press(state,data,"Restore initial",false,true,0,0);check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::restore_initial,"with no hold, Restore initial sends");
+    out=press(state,data,"Apply staged profile");check(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].value==1500,"with no hold, the staged Apply sends");
+    data.recovery_pending=true;out=press(state,data,"Recover selected voltage requests");data.recovery_pending=false;
+    check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::recover,"with no hold, Recover sends");
+    out=press(state,data,"Apply",false,true,0,0);check(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].value==2000,"with no hold, the table row's Apply sends");
+    std::strcpy(state.drafts[0].text.data(),"2");state.drafts[0].dirty=true;
+    out=draw(false,"Apply REL",0);check(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].value==2000,"with no hold, the Classic field's Apply sends");
+}
 }
 int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.f/60;
-    unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);run();ImGui::DestroyContext();
+    unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);run();hold_refuses_table_writes();ImGui::DestroyContext();
     std::printf("Voltage tables view: %d failures\n",failures);return failures?1:0;}

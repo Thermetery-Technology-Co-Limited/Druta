@@ -20,9 +20,9 @@ bool same(const dc_gpu_identity& a, const dc_gpu_identity& b) {
 }
 }
 MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const dc_fan_capabilities& fan_caps,
-                          const dc_capabilities* static_caps, uint32_t nominal_power_mw, bool curve_planner_available) {
+                          const dc_capabilities* static_caps, uint32_t board_target_mw, bool curve_planner_available) {
     MaxItPlan plan;
-    if (nominal_power_mw != UINT32_MAX) plan.board_mw = nominal_power_mw;
+    if (board_target_mw != UINT32_MAX) plan.board_mw = board_target_mw;
     const auto& fan = live.controls[static_cast<size_t>(ControlId::fan)];
     const auto& power = live.controls[static_cast<size_t>(ControlId::power)];
     const auto& boost = live.controls[static_cast<size_t>(ControlId::boost)];
@@ -59,10 +59,12 @@ MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const 
         plan.fan_range_note = "The adapter reports the manual duty range.";
     else
         plan.fan_range_note = "The hardware duty range is unconfirmed. The fan request may use the backend default.";
-    if (!plan.board_mw) plan.reason = "The normal board power maximum could not be read.";
-    else if (power.availability != Availability::available || !power.writable || !power.low || !power.high ||
-             !power.current || !(*power.low <= plan.board_mw / 1000.0 && plan.board_mw / 1000.0 <= *power.high &&
-                                 *power.low <= *power.current && *power.current <= *power.high))
+    // A target equal to the current request writes nothing, so only a write is range-checked.
+    if (!plan.board_mw) plan.reason = "The board power maximum could not be read.";
+    else if (power.availability != Availability::available || !power.writable || !power.current ||
+             (std::llround(*power.current * 1000) != static_cast<long long>(plan.board_mw) &&
+              (!power.low || !power.high || !(*power.low <= plan.board_mw / 1000.0 && plan.board_mw / 1000.0 <= *power.high &&
+                                              *power.low <= *power.current && *power.current <= *power.high))))
         plan.reason = "The board power target or its starting request cannot be written and restored.";
     else if (boost.availability != Availability::available || !boost.writable || !boost.current ||
              !(*boost.current >= 0 && *boost.current <= 100))

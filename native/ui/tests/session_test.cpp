@@ -26,7 +26,7 @@ struct Fake : IBackend {
     std::atomic<bool> throw_reads{false}, throw_after_action{false}, fail_gate{false};
     std::atomic<bool> i2c_owned{false}, fail_cleanup{false}, missing_i2c_state{false};
     std::atomic<bool> frequency_owned{false}, missing_frequency{false}, throw_frequency_getter{false};
-    std::atomic<bool> tuning_owned{false}, missing_tuning{false}, maintenance_fail{false}, hold_maintenance{false};
+    std::atomic<bool> tuning_owned{false}, missing_tuning{false}, maintenance_fail{false}, hold_maintenance{false}, timing_pending{false};
     std::atomic<bool> missing_identity{false}, mismatched_identity{false}, identity_no_api{false};
     std::atomic<bool> empty_enumeration{false}, replacement_uuid{false};
     std::string opened_slot;
@@ -51,7 +51,9 @@ struct Fake : IBackend {
         r.message=r.ok ? "released" : "recovery required";
         if (r.ok) { i2c_owned=false; frequency_owned=false; } return r;
     }
-    bool maintenance_needed() const override { return tuning_owned.load(); }
+    // Like the core client, a pending timing helper or CUDA worker exit needs maintenance.
+    bool maintenance_needed() const override { return tuning_owned.load() || timing_pending.load(); }
+    bool timing_exit_pending() const override { return timing_pending.load(); }
     std::optional<TuningState> tuning_state() const override {
         if (missing_tuning.load()) return {}; TuningState state; state.owned=tuning_owned.load(); return state;
     }
@@ -131,8 +133,8 @@ struct Fake : IBackend {
         if (cmd.operation == Command::Operation::set_rail_mode) rails = cmd.enabled;
         if (throw_after_action.load()) throw_reads = true;
         ActionResult r; r.ok = !fail_gate.load(); r.message = "done";
-        if (cmd.return_captured_profile) r.captured_profile = std::make_shared<const ProfileJson>(
-            ProfileJson{{"test_gpu", opened_slot}});
+        if (cmd.return_captured_profile) { r.captured_profile = std::make_shared<const ProfileJson>(
+            ProfileJson{{"test_gpu", opened_slot}}); r.omitted_derived_currents = {{1, "Core current"}}; }
         r.requested = result_requested; r.readback = result_readback; r.may_have_changed = result_changed; return r;
     }
     // Set before a submit; the session's lock orders it before the worker reads it.
@@ -253,6 +255,8 @@ static void profile_capture_completion() {
     CHECK(until([&]{const auto s=session.snapshot(); return !s->busy && s->profile_capture;}));
     const auto first = session.snapshot()->profile_capture;
     CHECK(first && first->document && first->document->at("test_gpu") == "a");
+    const std::vector<std::pair<uint32_t, std::string>> omitted{{1, "Core current"}};
+    CHECK(first && first->omitted_derived_currents == omitted);
     CHECK(session.submit({},generation,true));
     CHECK(until([&]{return !session.snapshot()->busy;}));
     const auto after = session.snapshot()->profile_capture;
@@ -261,13 +265,45 @@ static void profile_capture_completion() {
     CHECK(session.submit(capture,generation));
     CHECK(until([&]{return !session.snapshot()->busy;}));
     const auto failure = session.snapshot()->profile_capture;
-    CHECK(failure && first && failure->action > first->action && !failure->document && !failure->message.empty());
+    CHECK(failure && first && failure->action > first->action && !failure->document && !failure->message.empty() && failure->omitted_derived_currents.empty());
     CHECK(session.select_device("b") && !session.snapshot()->profile_capture);
     session.begin_shutdown();
     CHECK(until([&]{return session.finished();}));
 }
+// A pending timing helper or CUDA worker exit keeps maintenance running and
+// blocks a GPU switch, but it is not V/F hold ownership uncertainty. Each of
+// the read, action and maintenance paths would have reported it as uncertain.
+static void timing_exit_is_not_hold_uncertainty() {
+    auto owner=std::make_unique<Fake>();auto* fake=owner.get();Session session(std::move(owner),[]{});
+    session.start("a");CHECK(until([&]{auto s=session.snapshot();return !s->opening&&s->data.connected;}));
+    fake->timing_pending=true;const auto reads=session.snapshot()->completed_reads;session.request_poll();
+    CHECK(until([&]{return session.snapshot()->completed_reads>reads;}));
+    auto s=session.snapshot();
+    CHECK(s->timing_exit_pending&&!s->tuning_ownership_uncertain&&!s->data.tuning.maintenance_needed());
+    CHECK(!session.select_device("b")&&session.snapshot()->selected_slot=="a");
+    const auto actions=s->completed_actions;fake->stall_read();
+    Command timing_read;timing_read.operation=Command::Operation::timings_read;
+    CHECK(session.submit(timing_read,s->generation));
+    // The action's own result is published and its follow-up read is held, so
+    // no maintenance pass is in flight: only the timing exit refuses the switch.
+    CHECK(WaitForSingleObject(fake->entered,2000)==WAIT_OBJECT_0);
+    s=session.snapshot();CHECK(s->completed_actions>actions&&s->timing_exit_pending&&!s->tuning_ownership_uncertain);
+    CHECK(!session.select_device("b"));
+    SetEvent(fake->release);CHECK(until([&]{return !session.snapshot()->busy;}));
+    // The worker is serial: entry into the second pass proves the first one finished.
+    const int passes=fake->maintenance_count.load();
+    CHECK(until([&]{return fake->maintenance_count.load()>=passes+2;}));
+    s=session.snapshot();CHECK(s->timing_exit_pending&&!s->tuning_ownership_uncertain&&!session.select_device("b"));
+    // Maintenance observes the exit; nothing remains, so the timer stops and the switch is accepted.
+    fake->timing_pending=false;
+    CHECK(until([&]{return !session.snapshot()->timing_exit_pending;}));
+    CHECK(!session.snapshot()->tuning_ownership_uncertain&&session.select_device("b"));
+    CHECK(until([&]{auto now=session.snapshot();return now->selected_slot=="b"&&!now->opening&&now->data.connected;}));
+    session.begin_shutdown();CHECK(until([&]{return session.finished();}));
+}
 int main() {
     profile_capture_completion();
+    timing_exit_is_not_hold_uncertainty();
     disconnected_integral_policy_recovery();
     notes_and_readout_hint();
     action_entries_name_their_result();

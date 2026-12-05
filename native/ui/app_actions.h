@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 namespace druta::ui {
 struct SessionSnapshot;
@@ -13,11 +14,12 @@ struct AppTarget {
     std::string slot, uuid;
 };
 struct DeviceReport { AppTarget target; std::string text; };
+struct BugReport { AppTarget target; std::vector<std::pair<std::string,std::string>> files; };
 struct BundledNotice { std::string title, source, text; bool available = false; };
 struct AppActionsState {
     bool administrator=false,recovery_preparing=false;
     bool report_open = false, about_open = false, licences_open = false, shortcuts_open = false;
-    bool save_report_requested = false, exit_requested = false;
+    bool save_report_requested = false, save_bug_report_requested = false, exit_requested = false;
     std::optional<AppTarget> second_window,restart_device;
     std::optional<DeviceReport> report;
     std::vector<BundledNotice> notices;

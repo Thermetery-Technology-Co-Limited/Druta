@@ -3,6 +3,7 @@
 #pragma once
 #include "power_weight_capture.h"
 #include "pascal_clock_table.h"
+#include "maxwell_power_table.h"
 #include <optional>
 namespace druta::ui {
 inline constexpr size_t power_weight_receipt_max_bytes=8u*1024u*1024u;
@@ -11,12 +12,17 @@ struct PowerWeightReceipt {
  PowerRelationshipIdentity identity;
  VoltageScaffoldWindowsTarget windows;
  PowerRelationshipLayout layout;
- std::vector<uint8_t> image,info;
+ std::vector<uint8_t> image,info,feedback_control;
+ std::optional<FirmwareFeedbackEdit> feedback_edit;
+ std::string feedback_driver,feedback_vbios;
  std::vector<PowerWeightRequest> requests;
  std::vector<PascalClockEdit> clocks;
+ std::optional<MaxwellPowerEdit> maxwell_power;
+ std::optional<BoardCeilingReadback> board_ceiling;
  // A revision retains the original image and derives its pre-restart image from the previous edits.
  std::vector<PascalClockEdit> previous_clocks;
  bool is_pascal_clocks() const { return !clocks.empty(); }
+ bool is_maxwell_power() const { return maxwell_power.has_value(); }
  PowerWeightRegistrySnapshot before;
  std::vector<std::wstring> issued_names;
  bool refresh_requested=false,uncertain=false,restoring=false;
@@ -28,10 +34,17 @@ std::optional<PascalTimingSample> receipt_timing_sample(const PowerWeightReceipt
 struct PowerWeightReceiptDerived {
  PowerWeightPlan plan;
  PascalClockPlan clock_plan;
+ MaxwellPowerPlan maxwell_plan;
  std::vector<uint8_t> clock_source_image;
  PowerWeightRegistrySnapshot after;
 };
+PowerWeightReceipt make_feedback_receipt(const PowerWeightCapture&,const FirmwareFeedbackEdit&);
+bool matches_feedback_capture(const PowerWeightReceipt&,const PowerWeightReceiptDerived&,const PowerWeightCapture&,bool original);
 PowerWeightReceipt make_weight_receipt(const PowerWeightCapture&,const std::vector<PowerWeightRequest>&);
+PowerWeightReceipt make_maxwell_power_receipt(const PowerWeightCapture&,const MaxwellPowerEdit&);
+MaxwellPowerPlan plan_bound_board_ceiling(const std::vector<uint8_t>&,const BoardCeilingReadback&,const MaxwellPowerEdit&);
+bool matches_board_ceiling(const BoardCeilingReadback& sample,const BoardCeilingReadback& baseline,
+                          uint32_t maximum,const std::string& expected_sha256);
 PowerWeightReceipt make_pascal_clock_receipt(const PowerWeightCapture&,const std::vector<PascalClockEdit>&);
 PowerWeightReceipt revise_pascal_clock_receipt(const PowerWeightCapture&,const PowerWeightReceipt& active,
                                                const std::vector<PascalClockEdit>&);
@@ -42,6 +55,8 @@ PowerWeightReceipt decode_weight_receipt(const std::string&);
 // create writes/flushed receipt first, then atomically publishes one active pointer per slot+UUID.
 // replace compares the full predecessor journal, then publishes a fresh Pascal revision.
 // save requires the same active receipt; clear only removes a matching pointer, never the journal.
+// Throws if the running or saved original cannot be verified.
+std::vector<uint8_t> original_power_range_image(const PowerWeightCapture&);
 std::wstring power_weight_receipt_directory();
 std::wstring power_weight_receipt_path(const std::wstring& directory,const std::string& id);
 std::wstring power_weight_operation_lock_path(const std::wstring& directory,const std::string& id);

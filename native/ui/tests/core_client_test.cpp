@@ -20,7 +20,10 @@ int current = 40, writes = 0, mode = 0, range_fail = 0;
 int core_low = -1000, core_high = 2000, mem_low = -1000, mem_high = 2000, telemetry_fail = 0; uint32_t memory_p0 = 8000, memory_clock = 0; bool changed_id = false, no_device = false;
 int curve_div = 1, voltage_shift = 0, base_shift = 0, layout_shift = 0, curve_read_fail = 0;
 int clock_step_fail = 0; uint32_t test_clock_step = 1000; int32_t test_clock_measured = 1; bool nonlinear_curve = false;
-int core_value = 30, boost_value = 10, delta = 123, delta2 = 456, curve_failure = 0, curve_writes = 0, fan_mode = 0, fan_level = 40; bool fan_auto = false, fan_refuse = false, fan_post_fail = false, curve_corrupt = false, curve_geometry_corrupt = false; int fan_read_fail = 0;
+int core_value = 30, boost_value = 10, delta = 123, delta2 = 456, curve_failure = 0, curve_writes = 0, fan_mode = 0, fan_level = 40, last_core_preserve = -1; bool fan_auto = false, fan_refuse = false, fan_post_fail = false, curve_corrupt = false, curve_geometry_corrupt = false; int fan_read_fail = 0;
+bool delay_fan_readback = false;
+int stale_fan_level = -1;
+int delayed_fan_writes = 0;
 dc_gpu* handle = reinterpret_cast<dc_gpu*>(1);
 uint32_t DC_CALL version() { return DC_ABI_VERSION; }
 dc_status DC_CALL enumerate(dc_gpu_entry*, size_t, size_t* n) { *n = 0; return DC_OK; }
@@ -51,8 +54,8 @@ int32_t DC_CALL clock_blackwell(dc_gpu*) { ++blackwell_calls; return requests_on
 dc_status DC_CALL scale(dc_gpu*, dc_mem_offset_scale* out) { out->scale = 2; std::memcpy(out->unit, "MHz eff", sizeof("MHz eff")); return DC_OK; }
 uint32_t DC_CALL step(dc_gpu*) { return 2; }
 dc_status DC_CALL setter(dc_gpu*, uint32_t type, double value, int32_t preserve, dc_outcome* out) {
-    CHECK(preserve == 1); ++writes;
-    if (type == 0) { core_value = static_cast<int>(value); delta = 999; out->ok = 1; return DC_OK; }
+    CHECK(preserve == 0 || preserve == 1); ++writes;
+    if (type == 0) { last_core_preserve = preserve; core_value = static_cast<int>(value); delta = 999; out->ok = 1; return DC_OK; }
     if (mode == 1) { current = static_cast<int>(value * 2) - 2; out->ok = 1; }
     else if (mode == 2) { out->ok = 0; }
     else { current = static_cast<int>(value * 2); out->ok = 1; }
@@ -66,15 +69,22 @@ dc_status DC_CALL curve_layout(dc_gpu*, int32_t, dc_vf_layout* l) { l->n_entries
 dc_status DC_CALL curve_read(dc_gpu*, dc_vf_curve* c) { if (curve_read_fail > 0) { --curve_read_fail; return DC_E_UNAVAILABLE; } c->count = 2; c->points[0] = {3, 900.0 + voltage_shift, (nonlinear_curve ? 2010.0 : 1500.0) + base_shift + delta / (1000.0 * curve_div), delta}; c->points[1] = {4, 950, (nonlinear_curve ? 2010.0 : 1600.0) + delta2 / (1000.0 * curve_div) + (nonlinear_curve ? delta / (1000.0 * curve_div) : 0), delta2}; return DC_OK; }
 dc_status DC_CALL envelopes(dc_request_envelopes* e) { e->max_abs_delta_khz = 1000000; e->rail_offset_max_mv = 100; e->rail_offset_xoc_max_mv = 500; e->power_limit_xoc_max_mw = 1999000; return DC_OK; }
 dc_status DC_CALL curve_reset(dc_gpu*, dc_outcome* o) { ++curve_writes; delta = delta2 = 0; o->ok = 1; return DC_OK; }
-dc_status DC_CALL fan_get(dc_gpu*, dc_fan_state* s) { if (fan_mode == 2 || fan_read_fail > 0) { if (fan_read_fail > 0) --fan_read_fail; return DC_E_UNAVAILABLE; } std::memcpy(s->source, "nvml", 5); s->count = 2; for (int i = 0; i < 2; ++i) { s->fans[i].id = i; s->fans[i].level = fan_level + (fan_mode == 1 ? i : 0); s->fans[i].policy = fan_auto ? 0u : 1u; s->fans[i].default_policy = 0; s->fans[i].manual = !fan_auto; s->fans[i].min = 0; s->fans[i].max = 100; } return DC_OK; }
+dc_status DC_CALL fan_get(dc_gpu*, dc_fan_state* s) { if (fan_mode == 2 || fan_read_fail > 0) { if (fan_read_fail > 0) --fan_read_fail; return DC_E_UNAVAILABLE; } std::memcpy(s->source, "nvml", 5); s->count = 2; for (int i = 0; i < 2; ++i) { s->fans[i].id = i; s->fans[i].level = (stale_fan_level >= 0 ? stale_fan_level : fan_level) + (fan_mode == 1 ? i : 0); s->fans[i].policy = fan_auto ? 0u : 1u; s->fans[i].default_policy = 0; s->fans[i].manual = !fan_auto; s->fans[i].min = 0; s->fans[i].max = 100; } stale_fan_level = -1; return DC_OK; }
 dc_status DC_CALL fan_caps(dc_gpu*, dc_fan_capabilities* c) { c->manual = 1; c->automatic = 1; c->max = 100; return DC_OK; }
-dc_status DC_CALL fan_set(dc_gpu*, int32_t x, dc_outcome* o) { if (!fan_refuse) { fan_level = x; fan_mode = 0; fan_auto = false; } if (fan_post_fail) fan_read_fail = 2; o->ok = 1; return DC_OK; }
+dc_status DC_CALL fan_set(dc_gpu*, int32_t x, dc_outcome* o) { if (delay_fan_readback) { stale_fan_level = fan_level; ++delayed_fan_writes; } if (!fan_refuse) { fan_level = x; fan_mode = 0; fan_auto = false; } if (fan_post_fail) fan_read_fail = 2; o->ok = 1; return DC_OK; }
 dc_status DC_CALL fan_reset(dc_gpu*, dc_outcome* o) { fan_level = 20; fan_auto = true; if (fan_mode == 2) fan_mode = 0; o->ok = 1; return DC_OK; }
 dc_status DC_CALL fan_restore(dc_gpu*, const dc_fan_snapshot* s, dc_outcome* o) { CHECK(s->count == 2); fan_level = s->fans[0].level; fan_mode = s->fans[1].level != s->fans[0].level ? 1 : 0; fan_auto = !s->fans[0].manual; o->ok = 1; return DC_OK; }
 dc_status DC_CALL boost_get(dc_gpu*, int32_t* v) { *v = boost_value; return DC_OK; }
 dc_status DC_CALL boost_set(dc_gpu*, int64_t v, dc_outcome* o) { ++boost_writes; boost_value = static_cast<int>(v); o->ok = 1; return DC_OK; }
 uint32_t board = 200000; int64_t peer = 100, pinned_value = 100; bool table_fail = false, board_mismatch = false, peer_fail = false, geometry_change = false, xoc_live = false; bool pin_present = true; int power_writes = 0, policy_writes = 0, policy_reads = 0, pin_writes = 0; bool policy_external_test = false, policy_change_board = false, policy_drop_pin = false;
 bool derived_test = false, callback_matches = true, callback_answer = false, mutable_bounds = false, power_throw = false;
+// core_semantics: the derived row and board SET behave as the core's do. A row named once stays
+// named for the handle, a named row is never writable, and a board SET re-applies pins (failing,
+// with the pin still registered, under pin_reapply_fails). derived_index is that row's policy.
+bool core_semantics = false, derived_established = false, pin_reapply_fails = false; uint32_t derived_index = 1;
+// alternate_peer: an unnamed mA policy beside the alternate named current; the core returns it to
+// its maximum on a board request.
+bool alternate_peer = false; int64_t alternate_peer_ma = 120000;
 bool power_bounds_failed = false, power_bounds_unsupported = false, power_set_unverified = false;
 int power_post_read_failures = 0, power_reads_remaining_to_fail = 0;
 int mutate_power_at_policy_read = 0;
@@ -105,10 +115,14 @@ dc_status DC_CALL bounds(dc_gpu*, dc_cl_statics*, int32_t xoc, int64_t* low, int
     *high = xoc && xoc_live ? 1999000 : 500000;
     return DC_OK;
 }
-dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t, int32_t* ok, char*, size_t, size_t* needed) { ++power_writes; board = static_cast<uint32_t>(value) + (board_mismatch ? 1000 : 0); peer = derived_test ? 700 : 200; if (power_throw) throw std::runtime_error("post-dispatch power failure"); power_reads_remaining_to_fail = power_post_read_failures; *ok = !power_set_unverified; *needed = 1; return DC_OK; }
+int last_power_xoc = -1;
+dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t xoc, int32_t* ok, char*, size_t, size_t* needed) { ++power_writes; last_power_xoc = xoc; board = static_cast<uint32_t>(value) + (board_mismatch ? 1000 : 0); peer = derived_test ? 700 : 200;
+    const bool reapply_failed = core_semantics && pin_present && pin_reapply_fails; if (core_semantics && pin_present && !reapply_failed) peer = pinned_value;
+    if (power_throw) throw std::runtime_error("post-dispatch power failure"); power_reads_remaining_to_fail = power_post_read_failures; *ok = !power_set_unverified && !reapply_failed;
+    if (alternate_peer && *ok && alternate_peer_ma > 500000) alternate_peer_ma = 500000; *needed = 1; return DC_OK; }
 dc_status DC_CALL message(dc_gpu*, char* out, size_t, size_t* n) { out[0] = 0; *n = 1; return DC_OK; }
-dc_status DC_CALL pins_get(dc_gpu*, uint32_t* ids, int64_t* vals, uint32_t, uint32_t* n) { *n = pin_present ? 1 : 0; if (*n) { ids[0] = 1; vals[0] = pinned_value; } return DC_OK; }
-dc_status DC_CALL pins_set(dc_gpu*, const uint32_t* ids, const int64_t* values, uint32_t n) { ++pin_writes; if (n) { CHECK(n == 1 && ids[0] == 1); pinned_value = values[0]; } pin_present = n != 0; return DC_OK; }
+dc_status DC_CALL pins_get(dc_gpu*, uint32_t* ids, int64_t* vals, uint32_t, uint32_t* n) { *n = pin_present ? 1 : 0; if (*n) { ids[0] = derived_index; vals[0] = pinned_value; } return DC_OK; }
+dc_status DC_CALL pins_set(dc_gpu*, const uint32_t* ids, const int64_t* values, uint32_t n) { ++pin_writes; if (n) { CHECK(n == 1 && ids[0] == derived_index); pinned_value = values[0]; } pin_present = n != 0; return DC_OK; }
 dc_status DC_CALL policies(dc_gpu*, dc_cl_confirm_fn confirm, void* confirm_context, dc_cl_policy_inputs_fn input, void* context, dc_policy_row* rows, uint32_t, uint32_t* n, dc_error* error) {
     ++policy_reads; if (mutate_power_at_policy_read==policy_reads) peer=101;
     CHECK(confirm != nullptr);
@@ -116,13 +130,30 @@ dc_status DC_CALL policies(dc_gpu*, dc_cl_confirm_fn confirm, void* confirm_cont
         std::strcpy(error->message, "Policy INFO rejected (RM 0x3A)");
         return DC_E_FAILED;
     }
-    if (derived_test) { uint32_t info = 42, control = 56; callback_answer = confirm(confirm_context, 1, 700, 500, &info, 1, &control, 1) != 0; }
+    if (derived_test && !core_semantics) { uint32_t info = 42, control = 56; callback_answer = confirm(confirm_context, 1, 700, 500, &info, 1, &control, 1) != 0; }
     dc_cl_statics st{}; st.size = sizeof(st); int32_t has = 0; int64_t mw = 0; CHECK(input(context, &has, &mw, &st) == 0 && has && mw == board);
     *n = 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 350000; rows[0].requested = board;
-    rows[1].policy = 1; rows[1].unit = 1; rows[1].type = geometry_change ? 1 : 0; rows[1].minimum = 0; rows[1].maximum = geometry_change || (mutable_bounds && board != 200000) ? 501 : 500; rows[1].requested = peer; rows[1].writable = 1; rows[1].named_current = derived_test; rows[1].consistent = 1; return DC_OK;
+    rows[1].policy = derived_index; rows[1].unit = 1; rows[1].type = geometry_change ? 1 : 0; rows[1].minimum = 0; rows[1].maximum = geometry_change || (mutable_bounds && board != 200000) ? 501 : 500; rows[1].requested = peer; rows[1].writable = 1; rows[1].named_current = derived_test; rows[1].consistent = 1;
+    if (derived_test && core_semantics) {
+        // Named in range, or above its maximum once confirmed; a handle keeps the name.
+        bool confirmed = false;
+        if (peer > rows[1].maximum) { uint32_t info = 42, control = 56; confirmed = callback_answer = confirm(confirm_context, derived_index, static_cast<uint32_t>(peer), static_cast<uint32_t>(rows[1].maximum), &info, 1, &control, 1) != 0; }
+        derived_established = derived_established || peer <= rows[1].maximum || confirmed;
+        rows[1].named_current = derived_established; rows[1].writable = !derived_established && peer <= rows[1].maximum;
+    }
+    return DC_OK;
+}
+// The core's current getter for the derived row: the named current in range, or above its maximum
+// once confirmed. Returning it establishes the name for the handle.
+dc_status DC_CALL derived_currents(dc_gpu*, dc_cl_confirm_fn confirm, void* context, dc_current_row* rows, uint32_t, uint32_t* n) {
+    CHECK(confirm); *n = 0; if (!derived_test) return DC_OK;
+    uint32_t info = 42, control = 56;
+    if (peer > 500 && confirm(context, derived_index, static_cast<uint32_t>(peer), 500, &info, 1, &control, 1) == 0) return DC_OK;
+    derived_established = true; *n = 1; rows[0].policy = derived_index; rows[0].minimum_ma = 0; rows[0].maximum_ma = 500; rows[0].requested_ma = static_cast<uint32_t>(peer);
+    rows[0].limit_ma = rows[0].value_ma = peer > 500 ? 500u : static_cast<uint32_t>(peer); std::memcpy(rows[0].label, "Core current", sizeof("Core current")); return DC_OK;
 }
 dc_status DC_CALL policy_set(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_cl_policy_inputs_fn, void*, int64_t id, int32_t whole, int64_t value, int32_t pin, int32_t, int32_t* ok, char*, size_t, size_t* needed) {
-    CHECK(confirm && id == 1 && whole && (policy_external_test || !pin_present)); ++policy_writes; *ok = !peer_fail; if (!peer_fail) { peer = value; if (pin) { pin_present = true; pinned_value = value; } if (policy_change_board) board += 1000; if (policy_drop_pin) pin_present = false; } *needed = 1; return DC_OK;
+    CHECK(confirm && id == derived_index && whole && (policy_external_test || !pin_present)); ++policy_writes; *ok = !peer_fail; if (!peer_fail) { peer = value; if (pin) { pin_present = true; pinned_value = value; } if (policy_change_board) board += 1000; if (policy_drop_pin) pin_present = false; } *needed = 1; return DC_OK;
 }
 int domain_raw[32]{}, rail_raw[2]{}, advanced_writes = 0, xoc_flag = 0, advanced_fail_reads = 0, layout_version = 4; bool has_msvdd = false, advanced_refuse = false, flags_fail = false;
 int fixture_clock_mode = 0;
@@ -191,9 +222,12 @@ double rail_live_mv = 920, rail_effective_mv = 1080; bool rail_state_fail = fals
 dc_status DC_CALL rail_state(dc_gpu*, dc_rails_state_set* out) { ++rail_state_calls; if (rail_state_fail) return DC_E_FAILED; out->present = 1; out->rails[0].live = rail_live_mv; out->rails[0].effective = rail_effective_mv; out->rails[0].reliability = 1080; return DC_OK; }
 dc_status DC_CALL rail_initial_set(dc_gpu*, int32_t, int32_t rail, const dc_rails_reset_request* request, dc_outcome* out, dc_rails_setter_writes* write_info) { for (int i = 0; i < 4; ++i) if (request->field_mask & (1u << i)) raw_limits[rail][i] = (rail * 4 + i + 1) * 100; write_info->calls = 1; out->ok = 1; return DC_OK; }
 uint32_t current_index = 7; bool current_read_fails = false, current_generic_label = false;
+int64_t alternate_current_ma = 120000; int32_t alternate_named = 1;
 dc_status DC_CALL alternate_policies(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_cl_policy_inputs_fn, void*, dc_policy_row* rows, uint32_t, uint32_t* n, dc_error*) {
-    CHECK(confirm); *n = 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 500000; rows[0].requested = board;
-    rows[1].policy = current_index; rows[1].channel = 17; rows[1].unit = 1; rows[1].minimum = 1000; rows[1].maximum = 500000; rows[1].default_value = 150000; rows[1].requested = 120000; rows[1].named_current = 1; rows[1].consistent = 1; return DC_OK;
+    CHECK(confirm); *n = alternate_peer ? 3 : 2; rows[0].policy = 0; rows[0].board = 1; rows[0].unit = 0; rows[0].minimum = 100000; rows[0].maximum = 500000; rows[0].requested = board;
+    rows[1].policy = current_index; rows[1].channel = 17; rows[1].unit = 1; rows[1].minimum = 1000; rows[1].maximum = 500000; rows[1].default_value = 150000; rows[1].requested = alternate_current_ma; rows[1].named_current = alternate_named; rows[1].consistent = 1;
+    if (alternate_peer) { rows[2].policy = 25; rows[2].channel = 18; rows[2].unit = 1; rows[2].minimum = 1000; rows[2].maximum = 500000; rows[2].default_value = 150000; rows[2].requested = alternate_peer_ma; rows[2].consistent = 1; rows[2].writable = alternate_peer_ma <= 500000; }
+    return DC_OK;
 }
 dc_status DC_CALL core_current(dc_gpu*, dc_cl_confirm_fn confirm, void*, dc_current_row* rows, uint32_t, uint32_t* n) {
     CHECK(confirm); if (current_read_fails) return DC_E_FAILED; *n = 1; rows[0].policy = current_index; rows[0].channel = 17; rows[0].minimum_ma = 1000; rows[0].maximum_ma = 500000; rows[0].requested_ma = 120000;
@@ -275,6 +309,8 @@ dc_status DC_CALL perf_read_group(dc_gpu*,const char* name,uint32_t attempts,dc_
 }
 bool freq_locked=false, freq_reset_fails=false; uint32_t freq_min=0,freq_max=0; int freq_sets=0,freq_resets=0;
 dc_status DC_CALL freq_arch(dc_gpu*,uint32_t* value) {*value=7;return DC_OK;}
+uint32_t legacy_test_arch = 3;
+dc_status DC_CALL legacy_arch(dc_gpu*,uint32_t* value) {*value=legacy_test_arch;return DC_OK;}
 dc_status DC_CALL freq_export(const char*,const char*,void** out) {*out=reinterpret_cast<void*>(1);return DC_OK;}
 dc_status DC_CALL freq_caps(dc_gpu*,dc_capabilities* c) {c->present=DC_C_GFX_MIN|DC_C_GFX_MAX;c->gfx_min=300;c->gfx_max=900;return DC_OK;}
 dc_status DC_CALL freq_table(dc_gpu*,dc_clock_row* rows,size_t capacity,size_t* count) {
@@ -453,6 +489,12 @@ TEST_NOINLINE void linked_rail_history_tests(const CoreApi& rail_api, const Comm
 TEST_NOINLINE void rail_readout_tests(const CoreApi& rail_api) {
     std::string error;
     CoreApi with_state = rail_api; with_state.rails.state = rail_state;
+    static int unmatched_rail = 0;
+    with_state.rails.writer_evidence = [](dc_gpu*, dc_rails_writer_evidence* out) -> dc_status {
+        if (unmatched_rail == -2) return DC_E_UNAVAILABLE;
+        if (unmatched_rail >= 0) out->state[unmatched_rail] = DC_RAILS_WRITER_NO_MATCH;
+        return DC_OK;
+    };
     with_state.voltage_evidence.caches = [](dc_gpu*, dc_rails_caches* cache) -> dc_status {
         cache->diagnostics[DC_RAILS_CONTROL][0] = {1, DC_RAILS_CONTROL_VERSION, 0, 1, 1};
         return DC_OK;
@@ -462,6 +504,30 @@ TEST_NOINLINE void rail_readout_tests(const CoreApi& rail_api) {
     // Focused (the default) never shows them: no rail-state read on any poll.
     const int focused_calls = rail_state_calls; auto view = client->read(true); view = client->read(false);
     CHECK(rail_state_calls == focused_calls && !view.rail_readouts);
+    Command mode{};
+    mode.operation = Command::Operation::set_rail_mode;
+    mode.enabled = true;
+    CHECK(client->execute(mode).ok);
+    view = client->read(true);
+    for (const auto& row : view.rail_controls) {
+        CHECK(row.request_available == (row.id.rail == 1));
+        CHECK(row.state.writable == (row.id.rail == 1));
+        if (!row.id.rail) CHECK(!row.state.stock_writable && row.state.current.has_value());
+    }
+    CHECK(view.rail_writable);
+    Command unmatched{};
+    unmatched.operation = Command::Operation::apply;
+    unmatched.rail = RailId{0, 0};
+    const auto writes_before_refusal = rail_set_calls;
+    unmatched_rail = -2;  // A transient evidence read preserves the witnessed refusal.
+    const auto refused = client->execute(unmatched);
+    CHECK(!refused.ok && !refused.may_have_changed && refused.message.find("Reopen") != std::string::npos);
+    CHECK(rail_set_calls == writes_before_refusal);
+    client->close();
+    unmatched_rail = -1;  // A newly opened handle starts with an untested writer.
+    CHECK(client->open("0000:02:00.0", error));
+    view = client->read(true);
+    CHECK(view.rail_controls.front().request_available && !view.rail_controls.front().state.writable);
     CHECK(view.rail_getter_cache && view.rail_getter_cache->diagnostics[DC_RAILS_CONTROL][0].version == DC_RAILS_CONTROL_VERSION);
     client->set_live_readouts(true);
     view = client->read(true);
@@ -594,6 +660,12 @@ TEST_NOINLINE void scoped_client_tests(const CoreApi& rail_api, const wchar_t* d
     override_rail_initial=false; rail_initial_override=0; raw_limits[1][2]=700;
 }
 void adaptive_max_tests(CoreApi actions, Command max_cmd, const Command& undo);
+namespace hold_gate_suite {
+void max_target_tests(const CoreApi& actions, Command max_cmd, const Command& undo);
+void own_frequency_max_tests(const CoreApi& actions, Command max_cmd, const Command& undo);
+void release_result_tests(const CoreApi& actions, Command max_cmd, const Command& undo);
+void hold_gate_tests(CoreApi hold_api, const wchar_t* directory, const Command& undo);
+}
 TEST_NOINLINE void model_input_inventory_tests(CoreApi base) {
     static unsigned reads; static bool mismatch, read_failed;
     reads = 0; mismatch = read_failed = false;
@@ -637,6 +709,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     std::string error;
     CoreApi power_test = advanced_api; power_test.policy_read = alternate_policies; power_test.current_limits = core_current; power_test.pins_get = no_pins;
     power_test.cpc_live_state = cached_power_error;
+    alternate_peer = true; alternate_peer_ma = 120000;
     auto xp = create_core_backend_for_test(power_test); CHECK(xp->open("0000:02:00.0", error)); board = 200000; xoc_live = false; auto normal = xp->read(true); CHECK(normal.controls[2].high == 500.0);
     CHECK(normal.xoc_power_range_note.empty());
     {
@@ -653,7 +726,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
         model_input_inventory_tests(power_test);
         xoc_live = false;
     }
-    CHECK(normal.power_policies.size() == 2 && normal.power_policies[1].id == 7 && normal.power_policies[1].core_current && normal.power_policies[1].label == "Core current (NVVDD)");
+    CHECK(normal.power_policies.size() == 3 && normal.power_policies[1].id == 7 && normal.power_policies[1].core_current && normal.power_policies[1].label == "Core current (NVVDD)");
     current_read_fails = true; auto retained = xp->read(true); CHECK(retained.power_policies[1].core_current); current_read_fails = false;
     current_generic_label = true; auto generic = xp->read(true); CHECK(!generic.power_policies[1].core_current); current_generic_label = false; current_index = 19; auto alternate = xp->read(true); CHECK(alternate.power_policies[1].id == 19 && alternate.power_policies[1].core_current);
     Command mode_on{};
@@ -693,15 +766,46 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 2 && board == 1999000);
     CHECK(xp->read(false).xoc_power_range_note.find("written and read back in this session was 1999 W") != std::string::npos);
     CHECK(xp->read(false).inspected_xoc_note.find("written and read back in this session was 1999 W") != std::string::npos);
+    // The request the board already holds is not sent again. A named current above its own maximum
+    // was derived by the driver from it and stays so. While an unnamed current policy sits above
+    // its own maximum the core is asked with XOC off, which dispatches no board request for a
+    // value outside the nominal range, and nothing is recorded for Undo.
+    CHECK(last_power_xoc == 1 && xp->execute(xoc_power).ok && power_writes == writes_before + 2);
+    alternate_current_ma = 600000;
+    const auto derived_only = xp->execute(xoc_power);
+    CHECK(derived_only.ok && !derived_only.may_have_changed && derived_only.message == "Board request already matches" && power_writes == writes_before + 2);
+    alternate_peer_ma = 600000;
+    const auto shown = xp->read(true); // only the named one is described as derived
+    CHECK(shown.power_policies.size() == 3 && shown.power_policies[1].state.detail == "Derived by the driver from the board request; above its reported maximum" &&
+          shown.power_policies[2].state.detail == "Configured policy request");
+    const auto rechecked = xp->execute(xoc_power);
+    CHECK(rechecked.ok && rechecked.may_have_changed && rechecked.readback == 1999.0 && power_writes == writes_before + 3 && last_power_xoc == 0 && board == 1999000);
+    CHECK(alternate_peer_ma == 500000 && alternate_current_ma == 600000);
+    alternate_peer_ma = 600000;
+    power_set_unverified = true; // a check the core could not complete is reported, and records nothing either
+    const auto unchecked = xp->execute(xoc_power);
+    CHECK(!unchecked.ok && unchecked.may_have_changed && unchecked.message.find("not checked") != std::string::npos && power_writes == writes_before + 4 && last_power_xoc == 0 && board == 1999000);
+    power_set_unverified = false;
+    alternate_current_ma = 120000; alternate_peer_ma = 120000;
+    CHECK(xp->execute(Command{Command::Operation::undo}).ok && board == 1000000 && power_writes == writes_before + 5); // undoes the 1,999 W request, not the checks
+    CHECK(xp->execute(xoc_power).ok && board == 1999000 && power_writes == writes_before + 6 && last_power_xoc == 1);
+    writes_before += 4;
     mode_on.enabled = false;
     CHECK(xp->execute(mode_on).ok);
     auto carry = xp->read(false);
     CHECK(carry.controls[2].high == 500.0 && carry.controls[2].current == 1999.0);
     CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 2); // exact request is a no-op
+    alternate_peer_ma = 600000; // the check needs no XOC
+    CHECK(xp->execute(xoc_power).ok && power_writes == writes_before + 3 && last_power_xoc == 0 && board == 1999000);
+    ++writes_before;
+    alternate_peer_ma = 120000;
     xoc_power.value = 900;
     CHECK(!xp->execute(xoc_power).ok && power_writes == writes_before + 2 && board == 1999000);
     xoc_power.value = 200;
     CHECK(xp->execute(xoc_power).ok && board == 200000 && xp->read(false).controls[2].high == 500.0);
+    alternate_peer_ma = 600000; // inside the nominal range the core would send the request again, so it is not asked
+    CHECK(xp->execute(xoc_power).ok && !xp->execute(xoc_power).may_have_changed && power_writes == writes_before + 3);
+    alternate_peer_ma = 120000;
     Command power_undo{Command::Operation::undo};
     const int pins_before = pin_writes;
     CHECK(!xp->execute(power_undo).ok && power_writes == writes_before + 3 && pin_writes == pins_before);
@@ -738,6 +842,30 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     CHECK(power_writes == writes_before && board == 128002);
     xoc_power.value = 200;
     CHECK(xp->execute(xoc_power).ok && board == 200000);
+    {
+        // A current request above its own maximum is not recognised as the named current. A row saved
+        // in that state may be named when Undo runs; any other change of that flag still refuses.
+        Command geometry_undo{Command::Operation::undo};
+        alternate_named = 0; alternate_current_ma = 600000; xoc_power.value = 240;
+        CHECK(xp->execute(xoc_power).ok && board == 240000);
+        alternate_named = 1; alternate_current_ma = 120000;
+        CHECK(xp->execute(geometry_undo).ok && board == 200000);
+        alternate_named = 0;
+        CHECK(xp->execute(xoc_power).ok && board == 240000);
+        alternate_named = 1;
+        const auto renamed = xp->execute(geometry_undo);
+        CHECK(!renamed.ok && renamed.message.find("policy geometry changed") != std::string::npos && board == 240000);
+        alternate_named = 0;
+        CHECK(xp->execute(geometry_undo).ok && board == 200000);
+        alternate_named = 1; alternate_current_ma = 600000;
+        CHECK(xp->execute(xoc_power).ok && board == 240000);
+        alternate_named = 0;
+        const auto unnamed = xp->execute(geometry_undo);
+        CHECK(!unnamed.ok && unnamed.message.find("policy geometry changed") != std::string::npos && board == 240000);
+        alternate_named = 1; alternate_current_ma = 120000;
+        CHECK(xp->execute(geometry_undo).ok && board == 200000);
+    }
+    alternate_peer = false;
     CoreApi derived_api = pa; derived_api.cpc_live_read = cpc_live; auto derived = create_core_backend_for_test(derived_api); CHECK(derived->open("0000:02:00.0", error));
     derived_test = true; mutable_bounds = true; pin_present = false; board = 200000; peer = 700; callback_matches = true;
     auto derived_before = derived->read(true); CHECK(callback_answer && derived_before.power_policies[1].state.current == 0.7);
@@ -765,7 +893,8 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     fan_refuse = true; auto partial_max = action_client->execute(max_cmd); CHECK(!partial_max.ok && power_writes == before_max_power && action_client->read(false).undo_available); fan_refuse = false;
     CHECK(partial_max.steps.size() == 1 && partial_max.steps[0].name == "fan" && !partial_max.steps[0].ok && steps_in_message(partial_max));
     CHECK(action_client->execute(undo).ok && fan_level == 40);
-    board = 1000000; xoc_flag = 1; xoc_live = true; auto max_result = action_client->execute(max_cmd); CHECK(max_result.ok && board == 500000 && boost_value == 100 && test_vf_held);
+    // With XOC on and an extended route, Max it requests the XOC limit; Undo returns the configured request.
+    board = 1000000; xoc_flag = 1; xoc_live = true; auto max_result = action_client->execute(max_cmd); CHECK(max_result.ok && board == 1999000 && boost_value == 100 && test_vf_held);
     CHECK(max_result.steps.size() == 4 && max_result.steps[0].name == "fan" && max_result.steps[1].name == "board power" && max_result.steps[2].name == "voltage boost"
         && max_result.steps[3].name == "V/F point hold" && std::all_of(max_result.steps.begin(), max_result.steps.end(), [](const ActionStep& s) { return s.ok; })
         && steps_in_message(max_result));
@@ -787,7 +916,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     }
     adaptive_max_tests(actions, max_cmd, undo);
     power_throw = true; bool caught_max = false; try { action_client->execute(max_cmd); } catch (const std::exception&) { caught_max = true; } power_throw = false;
-    CHECK(caught_max && board == 500000 && action_client->read(false).undo_available); CHECK(action_client->execute(undo).ok && board == 1000000 && fan_level == 40);
+    CHECK(caught_max && board == 1999000 && action_client->read(false).undo_available); CHECK(action_client->execute(undo).ok && board == 1000000 && fan_level == 40);
     Command reset_command{}; reset_command.operation = Command::Operation::reset_controls; test_foreign_clock = true; int old_reset_calls = reset_calls; CHECK(!action_client->execute(reset_command).ok && reset_calls == old_reset_calls); test_foreign_clock = false;
     nonlinear_curve = true; reset_step_failure = true; core_value = 30; delta = 123; delta2 = 456; auto reset_failed = action_client->execute(reset_command); CHECK(!reset_failed.ok && reset_failed.may_have_changed && action_client->read(false).undo_available); reset_step_failure = false;
     CHECK(reset_failed.steps.size() == 2 && reset_failed.steps[0].name == "core offset" && reset_failed.steps[0].ok && reset_failed.steps[0].message == "fixture offset zeroed"
@@ -803,6 +932,100 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     Command refresh_power{}; refresh_power.operation = Command::Operation::apply; refresh_power.control = ControlId::power; refresh_power.value = 250;
     CHECK(action_client->execute(refresh_power).ok && policy_reads > policy_before_power); const auto refreshed_power = action_client->read(false);
     CHECK(refreshed_power.power_policies.size() == 2 && refreshed_power.power_policies[1].state.current == 0.2);
+    hold_gate_suite::max_target_tests(actions, max_cmd, undo);
+    hold_gate_suite::own_frequency_max_tests(actions, max_cmd, undo);
+    hold_gate_suite::release_result_tests(actions, max_cmd, undo);
+}
+// A named current the driver derived above its maximum from the board request, with the core's
+// semantics. Each variant opens its own handle, so a row never named before is not carried over.
+TEST_NOINLINE void derived_current_undo_tests(const CoreApi& pa) {
+    std::string error; const Command undo{Command::Operation::undo};
+    const auto saved_board = board; const auto saved_peer = peer, saved_pin_value = pinned_value; const bool saved_pin = pin_present, saved_external = policy_external_test;
+    CoreApi derived_api = pa; derived_api.cpc_live_read = cpc_live;
+    const auto fresh = [&](int64_t request, bool pinned, bool confirmed = true, const CoreApi* with = nullptr) {
+        core_semantics = derived_test = true; callback_matches = confirmed; derived_established = false; pin_reapply_fails = false; policy_external_test = pinned;
+        board = 200000; peer = request; pin_present = pinned; pinned_value = 100;
+        auto client = create_core_backend_for_test(with ? *with : derived_api); CHECK(client->open("0000:02:00.0", error)); (void)client->read(true); return client;
+    };
+    const auto edit = [](IBackend& client, Command::Operation operation) { Command c{}; c.operation = operation; c.control = ControlId::power; c.power_policy = derived_index; c.value = 0.4; return client.execute(c); };
+    const auto has = [](const ActionResult& r, const char* text) { return r.message.find(text) != std::string::npos; };
+    // A slider edit of the derived row is not selected for Undo, which completes and leaves the
+    // row as edited, saying why. Checked at the default descriptor index and a second one.
+    for (const uint32_t index : {1u, 19u}) {
+        derived_index = index; auto client = fresh(700, false);
+        CHECK(client->read(false).power_policies[1].state.detail == "Derived by the driver from the board request; above its reported maximum");
+        const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400 && pin_present && policy_writes == writes + 1);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && peer == 400 && !pin_present && policy_writes == writes + 1 && !client->read(false).undo_available);
+        CHECK(has(undone, ("Policy " + std::to_string(index) + " not restored").c_str()) && has(undone, "derived by the driver from the board request"));
+    }
+    derived_index = 1;
+    {   // Stock on the derived row.
+        auto client = fresh(700, false); const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::stock).ok && peer == 0 && !pin_present && policy_writes == writes + 1);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && peer == 0 && policy_writes == writes + 1 && has(undone, "derived by the driver") && !client->read(false).undo_available);
+    }
+    {   // Regression guard: an in-range named row is still restored.
+        auto client = fresh(100, false); const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && peer == 100 && policy_writes == writes + 2 && !has(undone, "derived by the driver"));
+    }
+    {   // Regression guard: a refused confirmation leaves the row unnamed, not writable above its maximum.
+        auto client = fresh(700, false, false); const int writes = policy_writes;
+        const auto shown = client->read(true).power_policies[1];
+        CHECK(!shown.named_current && !shown.state.writable && shown.state.detail == "Configured policy request");
+        const auto refused = edit(*client, Command::Operation::apply);
+        CHECK(!refused.ok && !refused.may_have_changed && peer == 700 && policy_writes == writes && !client->read(false).undo_available);
+    }
+    {   // Regression guard: a pinned row keeps its selection. When its request is derived above the
+        // maximum (a pin the core could not re-apply), Undo refuses that request and is retained.
+        auto client = fresh(700, true); const int writes = policy_writes;
+        CHECK(edit(*client, Command::Operation::apply).ok && peer == 400 && pin_present && pinned_value == 400);
+        const int board_writes = power_writes, pins_before = pin_writes;
+        const auto refused = client->execute(undo);
+        CHECK(!refused.ok && !refused.may_have_changed && client->read(false).undo_available);
+        CHECK(board == 200000 && peer == 400 && power_writes == board_writes && policy_writes == writes + 1);
+        CHECK(pin_present && pinned_value == 400 && pin_writes == pins_before);
+        // The driver derives the saved current again. Retry only needs to restore pin ownership.
+        peer = 700;
+        const auto retried = client->execute(undo);
+        CHECK(retried.ok && !client->read(false).undo_available);
+        CHECK(board == 200000 && peer == 700 && power_writes == board_writes && policy_writes == writes + 1);
+        CHECK(pin_present && pinned_value == 100);
+    }
+    {   // Regression guard: a board SET re-applies pins, so a pinned current keeps its request. Undo
+        // re-sends the earlier board request, which derives the current again, then restores the pin.
+        auto client = fresh(100, true); const int writes = policy_writes;
+        Command board_apply{}; board_apply.operation = Command::Operation::apply; board_apply.control = ControlId::power; board_apply.value = 250;
+        CHECK(client->execute(board_apply).ok && board == 250000 && peer == 100 && pin_present && pinned_value == 100);
+        const auto undone = client->execute(undo);
+        CHECK(undone.ok && board == 200000 && peer == 100 && pin_present && pinned_value == 100 && !client->read(false).undo_available);
+        CHECK(policy_writes == writes + 1);
+        // A pin the core could not re-apply stays registered; the request is reported unverified.
+        pin_reapply_fails = true;
+        const auto failed = client->execute(board_apply);
+        CHECK(!failed.ok && board == 250000 && peer == 700 && pin_present && pinned_value == 100 && policy_writes == writes + 1 && client->read(false).undo_available);
+        const auto recovered = client->execute(undo);
+        CHECK(recovered.ok && board == 200000 && peer == 100 && pin_present && pinned_value == 100);
+        pin_reapply_fails = false;
+    }
+    {   // Same-value Apply outside the nominal range: a named derived current asks nothing. With a
+        // refused confirmation the row is unnamed and the core is asked; it leaves that row as the
+        // driver derived it.
+        CoreApi xoc_api = derived_api; xoc_api.clkdom_flags = flags_get; xoc_flag = 1; xoc_live = true;
+        Command same{}; same.operation = Command::Operation::apply; same.control = ControlId::power; same.value = 1999;
+        for (const bool confirmed : {true, false}) {
+            auto client = fresh(700, false, confirmed, &xoc_api); board = 1999000; const int writes = power_writes;
+            const auto result = client->execute(same);
+            CHECK(result.ok && result.may_have_changed == !confirmed && power_writes == writes + (confirmed ? 0 : 1) && peer == 700 && board == 1999000);
+        }
+        xoc_flag = 0; xoc_live = false;
+    }
+    core_semantics = derived_test = false; callback_matches = true; derived_index = 1;
+    board = saved_board; peer = saved_peer; pinned_value = saved_pin_value; pin_present = saved_pin; policy_external_test = saved_external;
 }
 // Python refresh_power_policies: a milliwatt row's reading and effective limit
 // come from the same policy row as a current row's; an inconsistent record or a
@@ -839,6 +1062,20 @@ dc_status DC_CALL native_limit(dc_gpu*, dc_cl_statics* st, int32_t* has, uint32_
 int nominal_error_kind = DC_ERR_UNSUPPORTED;
 int nominal_sets = 0;
 bool nominal_mismatch = false;
+int direct_bounds_reads = 0, direct_request_reads = 0;
+int64_t direct_high_mw = 300000;
+bool direct_bounds_transient = false, direct_request_missing = false;
+dc_status DC_CALL direct_nvml_bounds(dc_gpu*, int64_t* low, int64_t* high, dc_error* error) {
+    ++direct_bounds_reads;
+    if (direct_bounds_transient) { error->kind = DC_ERR_TRANSIENT; return DC_E_UNAVAILABLE; }
+    *low = 100000; *high = direct_high_mw; return DC_OK;
+}
+dc_status DC_CALL direct_nvml_read(dc_gpu*, int32_t* has, uint32_t* mw) {
+    ++direct_request_reads;
+    *has = direct_request_missing ? 0 : 1;
+    *mw = direct_request_missing ? 0 : board;
+    return DC_OK;
+}
 dc_status DC_CALL no_private_table(dc_gpu*, dc_cl_confirm_fn, void*, dc_cl_policy_inputs_fn, void*,
                                    dc_policy_row*, uint32_t, uint32_t* count, dc_error* error) {
     *count = 0; error->kind = nominal_error_kind; return DC_E_FAILED;
@@ -856,7 +1093,13 @@ TEST_NOINLINE void nominal_board_only_tests(const CoreApi& pa) {
     auto client = create_core_backend_for_test(a); std::string error; CHECK(client->open("0000:02:00.0", error));
     Command apply{Command::Operation::apply, ControlId::power, 250}, undo{Command::Operation::undo};
     const auto ready = client->read(true);
-    CHECK(ready.controls[2].writable && ready.controls[2].high == 500 && ready.power_policies.empty());
+    CHECK(ready.controls[2].writable && ready.controls[2].high == 500 &&
+          ready.controls[2].current == 200 && ready.power_policies.empty());
+    board = 350000;
+    const auto refreshed = client->read(true);
+    CHECK(refreshed.controls[2].writable && refreshed.controls[2].current == 350 &&
+          refreshed.power_policies.empty());
+    board = 200000;
     const auto pins_before = pin_writes, full_before = power_writes;
     CHECK(client->execute(apply).ok && nominal_sets == 1 && board == 250000);
     pin_present = true;
@@ -881,7 +1124,86 @@ TEST_NOINLINE void nominal_board_only_tests(const CoreApi& pa) {
     nominal_mismatch = false;
     CHECK(client->execute(undo).ok && board == 200000 && nominal_sets == 4);
     CHECK(pin_writes == pins_before && power_writes == full_before);
+    // An opaque legacy table does not need the unrelated policy or extended
+    // power writers to set a qualified nominal NVML board request.
+    auto partial = a;
+    partial.power_set = nullptr; partial.power_message = nullptr;
+    partial.policy_set = nullptr; partial.policy_message = nullptr; partial.pins_set = nullptr;
+    auto nominal_without_policy_writers = create_core_backend_for_test(partial);
+    CHECK(nominal_without_policy_writers->open("0000:02:00.0", error));
+    CHECK(nominal_without_policy_writers->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
+    const int partial_before = nominal_sets;
+    CHECK(nominal_without_policy_writers->execute(apply).ok && board == 250000 && nominal_sets == partial_before + 1);
+    CHECK(nominal_without_policy_writers->execute(undo).ok && board == 200000 && nominal_sets == partial_before + 2);
+    partial.policy_read = policies;
+    auto table_without_policy_writers = create_core_backend_for_test(partial);
+    CHECK(table_without_policy_writers->open("0000:02:00.0", error));
+    CHECK(!table_without_policy_writers->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
+    CHECK(!table_without_policy_writers->execute(apply).may_have_changed && nominal_sets == partial_before + 2);
     board = previous; pin_present = previous_pin;
+}
+TEST_NOINLINE void pre_pascal_direct_nvml_power_tests(const CoreApi& pa) {
+    const auto prior_board = board;
+    const auto prior_arch = legacy_test_arch;
+    const auto prior_pin = pin_present;
+    board = 200000; pin_present = true; direct_high_mw = 300000;
+    direct_bounds_transient = direct_request_missing = false;
+    direct_bounds_reads = direct_request_reads = nominal_sets = 0;
+    auto direct = pa;
+    direct.frequency.architecture = legacy_arch; direct.i2c.architecture = legacy_arch;
+    direct.power_nvml_bounds = direct_nvml_bounds;
+    direct.power_read_nvml = direct_nvml_read;
+    direct.power_set_nvml = nominal_nvml_set;
+    direct.power = nullptr; direct.power_bounds = nullptr; direct.power_set = nullptr;
+    direct.policy_read = nullptr; direct.policy_set = nullptr;
+    direct.pins_get = nullptr; direct.pins_set = nullptr;
+    direct.capabilities = nullptr;
+    for (uint32_t architecture : {2u, 3u}) {
+        legacy_test_arch = architecture;
+        auto client = create_core_backend_for_test(direct);
+        std::string error; CHECK(client->open("0000:02:00.0", error));
+        const auto state = client->read(true);
+        CHECK(state.controls[static_cast<size_t>(ControlId::power)].writable &&
+              state.controls[static_cast<size_t>(ControlId::power)].high == 300 &&
+              state.controls[static_cast<size_t>(ControlId::power)].current == 200 &&
+              state.power_policies.empty());
+        const int baseline = nominal_sets;
+        const Command apply{Command::Operation::apply, ControlId::power, 250};
+        const Command undo{Command::Operation::undo};
+        CHECK(client->execute(apply).ok && board == 250000 && nominal_sets == baseline + 1);
+        CHECK(client->execute(undo).ok && board == 200000 && nominal_sets == baseline + 2);
+        CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 301}).may_have_changed &&
+              nominal_sets == baseline + 2);
+    }
+    legacy_test_arch = 3;
+    auto client = create_core_backend_for_test(direct);
+    std::string error; CHECK(client->open("0000:02:00.0", error));
+    direct_high_mw = 240000;
+    CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed &&
+          board == 200000);
+    direct_high_mw = 300000; direct_bounds_transient = true;
+    CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed &&
+          board == 200000);
+    direct_bounds_transient = false; direct_request_missing = true;
+    CHECK(!client->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed &&
+          board == 200000);
+    direct_request_missing = false;
+    auto with_default = direct;
+    with_default.capabilities = capabilities;
+    auto stock_client = create_core_backend_for_test(with_default);
+    CHECK(stock_client->open("0000:02:00.0", error));
+    CHECK(stock_client->read(true).controls[static_cast<size_t>(ControlId::power)].stock_writable);
+    CHECK(stock_client->execute(Command{Command::Operation::apply, ControlId::power, 250}).ok && board == 250000);
+    CHECK(stock_client->execute(Command{Command::Operation::stock, ControlId::power}).ok && board == 200000);
+    nominal_mismatch = true;
+    CHECK(!stock_client->execute(Command{Command::Operation::apply, ControlId::power, 250}).ok && board == 251000);
+    nominal_mismatch = false;
+    CHECK(stock_client->execute(Command{Command::Operation::undo}).ok && board == 200000);
+    legacy_test_arch = 4;
+    auto newer = create_core_backend_for_test(direct); CHECK(newer->open("0000:02:00.0", error));
+    CHECK(!newer->read(true).controls[static_cast<size_t>(ControlId::power)].writable);
+    CHECK(!newer->execute(Command{Command::Operation::apply, ControlId::power, 250}).may_have_changed);
+    board = prior_board; pin_present = prior_pin; legacy_test_arch = prior_arch;
 }
 int transient_policy_failures = 0, transient_policy_attempts = 0;
 uint32_t external_board_on_transient = 0;
@@ -898,7 +1220,13 @@ dc_status DC_CALL transient_policies(dc_gpu* gpu, dc_cl_confirm_fn confirm, void
         external_board_on_transient = 0;
     }
     error->kind = DC_ERR_TRANSIENT;
-    std::strcpy(error->message, "policy request failed (NTSTATUS 0, RM 0x23)");
+    if (transient_policy_failures) {
+        error->has_ntstatus = 1;
+        error->rm_status = 0x23;
+        std::strcpy(error->message, "policy request failed (NTSTATUS 0, RM 0x23)");
+    } else {
+        std::strcpy(error->message, "no recognized power GET captured");
+    }
     return DC_E_UNAVAILABLE;
 }
 TEST_NOINLINE void transient_board_power_tests(const CoreApi& pa) {
@@ -924,6 +1252,7 @@ TEST_NOINLINE void transient_board_power_tests(const CoreApi& pa) {
     transient_policy_failures = 2;
     const auto refused = client->execute(apply);
     CHECK(!refused.ok && !refused.may_have_changed && refused.message.find("RM 0x23") != std::string::npos);
+    CHECK(refused.message.find("no recognized power GET captured") != std::string::npos);
     CHECK(transient_policy_attempts == reads_before + 2 && power_writes == initial_full);
     CHECK(nominal_sets == initial_nominal && pin_writes == initial_pins && board == 260000);
     const auto transient = client->read(false).controls[board_index];
@@ -1439,7 +1768,7 @@ TEST_NOINLINE void hold_only_max_undo_tests(CoreApi actions, Command max_cmd, co
     auto client=create_core_backend_for_test(actions); std::string error;
     CHECK(client->open("0000:02:00.0",error));
     const auto saved_board=board; const auto saved_boost=boost_value;
-    board=500000; boost_value=100;
+    board=1999000; boost_value=100; // already at the XOC limit, so Max it writes only the hold
     Command fan{}; fan.operation=Command::Operation::apply; fan.control=ControlId::fan; fan.value=100;
     CHECK(client->execute(fan).ok && fan_level==100);
     const auto only=client->execute(max_cmd);
@@ -1449,17 +1778,32 @@ TEST_NOINLINE void hold_only_max_undo_tests(CoreApi actions, Command max_cmd, co
     CHECK(client->read(false).undo_label=="Undo fan");
 
     Command release{}; release.operation=Command::Operation::release_hold;
-    CHECK(client->execute(max_cmd).ok && client->execute(release).ok);
-    const auto already_released=client->execute(undo);
-    CHECK(already_released.ok && !already_released.may_have_changed && fan_level==100);
+    // An explicit release drops the hold's own entry, which has nothing left to restore.
+    CHECK(client->execute(max_cmd).ok && client->execute(release).ok && !test_vf_held);
+    CHECK(client->read(false).undo_label=="Undo fan" && fan_level==100);
     CHECK(client->execute(max_cmd).ok && test_vf_held);
     Command manual=max_cmd; manual.operation=Command::Operation::hold_curve_point;
     manual.hold_headroom=false; manual.hold_point_index=max_cmd.expected_curve.back().idx;
-    CHECK(client->execute(manual).ok && test_vf_held);
+    // The manual hold that replaced it has its own entry, and the released Max it entry goes.
+    CHECK(client->execute(manual).ok && test_vf_held && client->read(false).undo_label=="Undo V/F hold");
+    const auto manual_undo=client->execute(undo);
+    CHECK(manual_undo.ok && manual_undo.may_have_changed && !test_vf_held && fan_level==100);
+    CHECK(client->read(false).undo_label=="Undo fan");
+    // A Max it hold that another path released is consumed without a write.
+    CHECK(client->execute(max_cmd).ok && test_vf_held);
+    test_foreign_clock=true; const auto stopped=client->execute(max_cmd); test_foreign_clock=false;
+    CHECK(!stopped.ok && stopped.may_have_changed && !test_vf_held && client->read(false).undo_label=="Undo Max it V/F hold");
     const auto replaced=client->execute(undo);
-    CHECK(replaced.ok && !replaced.may_have_changed && test_vf_held && fan_level==100);
-    CHECK(client->execute(release).ok && client->execute(undo).ok && fan_level==40);
+    CHECK(replaced.ok && !replaced.may_have_changed && replaced.message=="Max it V/F hold already released" && fan_level==100);
+    CHECK(client->execute(undo).ok && fan_level==40);
     CHECK(!client->read(false).undo_available);
+    // A Max it that only holds never displaces a restorable entry, even on a full stack.
+    for (int i=0;i<32;++i) { Command duty{Command::Operation::apply, ControlId::fan, i%2 ? 100.0 : 90.0}; CHECK(client->execute(duty).ok); }
+    CHECK(fan_level==100 && board==1999000 && boost_value==100);
+    const auto full=client->execute(max_cmd);
+    CHECK(full.ok && full.steps.size()==1 && test_vf_held && client->read(false).undo_label=="Undo Max it V/F hold");
+    int undone=0; while (client->read(false).undo_available && undone<40) { CHECK(client->execute(undo).ok); ++undone; }
+    CHECK(undone==33 && !test_vf_held && fan_level==40 && board==1999000);
     board=saved_board; boost_value=saved_boost;
 }
 TEST_NOINLINE void adaptive_max_tests(CoreApi actions, Command max_cmd, const Command& undo) {
@@ -1479,12 +1823,12 @@ TEST_NOINLINE void adaptive_max_tests(CoreApi actions, Command max_cmd, const Co
         const auto saved_board=board; const bool saved_auto=fan_auto;
         fan_auto=true; fan_level=83;
         const auto discovered=limited->read(true);
-        CHECK(discovered.max_it_available && discovered.max_it.fan_percent==83 && discovered.max_it.board_mw==500000);
+        CHECK(discovered.max_it_available && discovered.max_it.fan_percent==83 && discovered.max_it.board_mw==1999000);
         CHECK(discovered.max_it.fan_range_note.find("unconfirmed")!=std::string::npos);
         CHECK(discovered.controls[static_cast<size_t>(ControlId::power)].high==1999);
         auto stale=max_cmd; stale.expected_max_it=discovered.max_it; stale.expected_max_it->fan_percent=100;
         CHECK(!limited->execute(stale).may_have_changed && fan_auto && board==saved_board);
-        CHECK(limited->execute(max_cmd).ok && fan_level==83 && !fan_auto && board==500000);
+        CHECK(limited->execute(max_cmd).ok && fan_level==83 && !fan_auto && board==1999000);
         CHECK(limited->execute(undo).ok && fan_auto && fan_level==83 && board==saved_board);
         test_foreign_clock=true;
         CHECK(!limited->read(true).max_it_available && !limited->execute(max_cmd).may_have_changed);
@@ -1609,13 +1953,272 @@ TEST_NOINLINE void hold_restore_tests() {
     hr_restore_fails=true; restored=client->execute(restore);
     CHECK(!restored.ok && restored.may_have_changed && hr_restores==3 && hr_record && test_vf_held && client->tuning_state()->headroom);
     CHECK(restored.message=="headroom: headroom restore not verified: fake readback" && client->read(false).tuning.headroom);
-    hr_restore_fails=false; CHECK(client->execute(release).ok && !test_vf_held && !hr_record && hr_restores==4);
+    // A release that cannot restore the raise keeps the hold and its Undo entry as the retry.
+    const auto kept=client->execute(release);
+    CHECK(!kept.ok && test_vf_held && hr_record && hr_restores>3 && client->read(false).undo_label=="Undo V/F hold");
+    hr_restore_fails=false; CHECK(client->execute(release).ok && !test_vf_held && !hr_record);
     // A later hold raises again and the same restore takes it off once more.
+    const int restores=hr_restores;
     data=client->read(true); hold.expected_curve=data.curve; hold.expected_curve_freq_div=data.curve_freq_div;
     CHECK(client->execute(hold).ok && hr_record);
     restored=client->execute(restore);
-    CHECK(restored.ok && restored.may_have_changed && hr_restores==5 && !hr_record && test_vf_held && !client->tuning_state()->headroom);
-    CHECK(client->execute(release).ok && !test_vf_held && hr_restores==5);
+    CHECK(restored.ok && restored.may_have_changed && hr_restores==restores+1 && !hr_record && test_vf_held && !client->tuning_state()->headroom);
+    CHECK(client->execute(release).ok && !test_vf_held && hr_restores==restores+1);
+}
+// Max it board targets, the release-first results and the narrowed hold gate.
+namespace hold_gate_suite {
+TEST_NOINLINE void max_target_tests(const CoreApi& actions, Command max_cmd, const Command& undo) {
+    std::string error; auto client=create_core_backend_for_test(actions); CHECK(client->open("0000:02:00.0",error));
+    const auto saved_board=board; const int saved_xoc=xoc_flag; const bool saved_live=xoc_live;
+    peer=100; pin_present=false; fan_mode=0; fan_level=40; fan_auto=false; boost_value=10; test_vf_held=false; test_foreign_clock=false;
+    const auto run=[&](const LiveData& view){ Command request=max_cmd; request.expected_curve=view.curve; request.expected_curve_freq_div=view.curve_freq_div;
+        request.expected_max_it=view.max_it; return client->execute(request); };
+    const auto wrote_power=[](const ActionResult& r){ return std::any_of(r.steps.begin(),r.steps.end(),[](const ActionStep& s){ return s.name=="board power"; }); };
+    // XOC with an extended route: the XOC limit, and Undo returns the configured request.
+    board=1000000; xoc_flag=1; xoc_live=true; auto view=client->read(true);
+    CHECK(view.max_it_available && view.max_it.board_mw==1999000 && view.max_it.board_note=="XOC limit");
+    auto result=run(view); CHECK(result.ok && wrote_power(result) && board==1999000 && test_vf_held);
+    CHECK(client->execute(undo).ok && board==1000000 && !test_vf_held && fan_level==40 && boost_value==10);
+    // A configured request above the active maximum is kept and not sent again, with XOC on or off.
+    for (const int xoc_on:{1,0}) {
+        xoc_flag=xoc_on; xoc_live=false; view=client->read(true);
+        CHECK(view.max_it_available && view.max_it.board_mw==1000000 && view.max_it.board_note=="configured request kept");
+        const int power_before=power_writes; result=run(view);
+        CHECK(result.ok && !wrote_power(result) && power_writes==power_before && board==1000000 && test_vf_held);
+        CHECK(client->execute(undo).ok && board==1000000 && !test_vf_held && fan_level==40 && boost_value==10);
+    }
+    board=200000; view=client->read(true);
+    CHECK(view.max_it_available && view.max_it.board_mw==500000 && view.max_it.board_note=="normal maximum");
+    // A starting request below the writable range cannot be restored; unread bounds name the maximum.
+    board=50000; view=client->read(true);
+    CHECK(!view.max_it_available && view.max_it.reason=="The board power target or its starting request cannot be written and restored.");
+    board=200000; power_bounds_failed=true; view=client->read(true); power_bounds_failed=false;
+    CHECK(!view.max_it_available && view.max_it.reason=="The board power maximum could not be read.");
+    client->close(); board=saved_board; xoc_flag=saved_xoc; xoc_live=saved_live;
+}
+TEST_NOINLINE void own_frequency_max_tests(const CoreApi& actions, Command max_cmd, const Command& undo) {
+    std::string error; CoreApi locking=actions;
+    // One fake answers both the frequency service and the hold preflight, so both see the same lock.
+    locking.tuning.clock_status=freq_status;
+    locking.frequency.lock=lock_gpu; locking.frequency.unlock=unlock_gpu; locking.frequency.identity=identity;
+    locking.frequency.architecture=freq_arch; locking.frequency.export_address=freq_export;
+    locking.frequency.capabilities=freq_caps; locking.frequency.lockable_clocks=freq_table;
+    locking.frequency.clock_status=freq_status; locking.frequency.clocks_lock=freq_set;
+    locking.frequency.last_lock=freq_last; locking.frequency.clocks_reset=freq_reset;
+    const auto saved_board=board; const int saved_xoc=xoc_flag;
+    board=200000; peer=100; pin_present=false; fan_mode=0; fan_level=40; fan_auto=false; boost_value=10; xoc_flag=0;
+    test_vf_held=false; test_foreign_clock=false; freq_locked=false; freq_reset_fails=false; freq_min=freq_max=0;
+    auto owner=create_core_backend_for_test(locking); CHECK(owner->open("0000:02:00.0",error));
+    CHECK(owner->read(true).max_it_available);
+    Command frequency{}; frequency.operation=Command::Operation::frequency_lock_apply; frequency.frequency_min_mhz=600; frequency.frequency_max_mhz=900;
+    CHECK(owner->execute(frequency).ok && freq_locked && freq_min==600 && freq_max==900);
+    const auto own=owner->read(true);
+    CHECK(own.frequency.ownership.confirmed && own.max_it_available);
+    // The same lock is foreign to another window.
+    auto other=create_core_backend_for_test(locking); CHECK(other->open("0000:02:00.0",error));
+    const auto foreign=other->read(true);
+    CHECK(foreign.frequency.current && !foreign.frequency.ownership.needs_cleanup() && !foreign.max_it_available
+        && foreign.max_it.reason.find("already active")!=std::string::npos);
+    other->close(); CHECK(freq_locked);
+    max_cmd.expected_curve=own.curve; max_cmd.expected_curve_freq_div=own.curve_freq_div; max_cmd.expected_max_it=own.max_it;
+    // Refusals that need no write come before the lock goes: a changed target, a cap below every point.
+    Command changed=max_cmd; changed.expected_max_it->board_mw+=1000;
+    Command capped=max_cmd; capped.curve_cap_mv=1; capped.curve_floor_mv=1;
+    for (const auto* refused_cmd : {&changed, &capped}) {
+        const int before=freq_resets; const auto refused=owner->execute(*refused_cmd);
+        CHECK(!refused.ok && !refused.may_have_changed && freq_locked && freq_resets==before && !test_vf_held && board==200000);
+    }
+    // Max it releases this window's lock before it holds.
+    const int resets=freq_resets; const auto applied=owner->execute(max_cmd);
+    CHECK(applied.ok && applied.may_have_changed && !freq_locked && freq_resets==resets+1 && test_vf_held && board==500000);
+    CHECK(owner->execute(undo).ok && !test_vf_held && board==200000 && fan_level==40 && boost_value==10);
+    // A frequency lock that releases a manual hold drops the hold's entry with it.
+    Command power{Command::Operation::apply, ControlId::power, 300}; CHECK(owner->execute(power).ok && board==300000);
+    const auto before_hold=owner->read(true);
+    Command hold{}; hold.operation=Command::Operation::hold_curve_point; hold.expected_curve=before_hold.curve;
+    hold.expected_curve_freq_div=before_hold.curve_freq_div; hold.hold_point_index=3; hold.hold_headroom=false;
+    CHECK(owner->execute(hold).ok && test_vf_held && owner->read(false).undo_label=="Undo V/F hold");
+    CHECK(owner->execute(frequency).ok && freq_locked && !test_vf_held && owner->read(false).undo_label=="Undo board power");
+    CHECK(owner->execute(undo).ok && board==200000 && !owner->read(false).undo_available);
+    Command unlock{}; unlock.operation=Command::Operation::frequency_lock_release; CHECK(owner->execute(unlock).ok && !freq_locked);
+    owner->close(); freq_locked=false; freq_min=freq_max=0; board=saved_board; xoc_flag=saved_xoc;
+}
+TEST_NOINLINE void release_result_tests(const CoreApi& actions, Command max_cmd, const Command& undo) {
+    std::string error; auto client=create_core_backend_for_test(actions); CHECK(client->open("0000:02:00.0",error));
+    const auto saved_board=board; const int saved_xoc=xoc_flag; const auto saved_boost=boost_value;
+    board=200000; peer=100; pin_present=false; fan_mode=0; fan_level=40; fan_auto=false; boost_value=10; xoc_flag=0;
+    test_vf_held=false; test_foreign_clock=false;
+    auto view=client->read(true); max_cmd.expected_curve=view.curve; max_cmd.expected_curve_freq_div=view.curve_freq_div; max_cmd.expected_max_it.reset();
+    const auto restored=[&]{ const auto r=client->execute(undo); return r.ok && board==200000 && fan_level==40 && boost_value==10 && !test_vf_held; };
+    // A re-run that releases the hold and then meets a foreign clock lock reports failure.
+    CHECK(client->execute(max_cmd).ok && test_vf_held && board==500000);
+    int power_before=power_writes; const int boost_before=boost_writes; test_foreign_clock=true;
+    const auto rerun=client->execute(max_cmd);
+    CHECK(!rerun.ok && rerun.may_have_changed && !test_vf_held && power_writes==power_before && boost_writes==boost_before
+        && rerun.message.find("Max it stopped before other writes")!=std::string::npos);
+    test_foreign_clock=false; CHECK(restored());
+    // Reset after the same release.
+    CHECK(client->execute(max_cmd).ok && test_vf_held);
+    const int resets=reset_calls; test_foreign_clock=true; Command reset{}; reset.operation=Command::Operation::reset_controls;
+    const auto stopped=client->execute(reset);
+    CHECK(!stopped.ok && stopped.may_have_changed && !test_vf_held && reset_calls==resets);
+    test_foreign_clock=false; CHECK(restored());
+    // The Max it group releases its hold first; a step refused after that keeps the rest of the group.
+    CHECK(client->execute(max_cmd).ok && test_vf_held && boost_value==100);
+    boost_value=150;
+    const auto blocked=client->execute(undo);
+    CHECK(!blocked.ok && blocked.may_have_changed && !test_vf_held && fan_level==40 && board==200000 && client->read(false).undo_available);
+    boost_value=100; CHECK(restored() && !client->read(false).undo_available);
+    // A manual hold after a board apply has its own entry: Undo releases only the hold.
+    Command power{Command::Operation::apply, ControlId::power, 300}; CHECK(client->execute(power).ok && board==300000);
+    view=client->read(true);
+    Command hold{}; hold.operation=Command::Operation::hold_curve_point; hold.expected_curve=view.curve; hold.expected_curve_freq_div=view.curve_freq_div;
+    hold.hold_point_index=3; hold.hold_headroom=false;
+    CHECK(client->execute(hold).ok && test_vf_held && client->read(false).undo_label=="Undo V/F hold");
+    power_before=power_writes; const auto unheld=client->execute(undo);
+    CHECK(unheld.ok && unheld.may_have_changed && !test_vf_held && board==300000 && power_writes==power_before
+        && client->read(false).undo_label=="Undo board power");
+    CHECK(client->execute(undo).ok && board==200000 && !client->read(false).undo_available);
+    // An explicit release drops the released hold's own entry, so toggling the hold leaves the stack as it was.
+    CHECK(client->execute(power).ok && board==300000);
+    Command release{}; release.operation=Command::Operation::release_hold;
+    for (int i=0;i<40;++i) CHECK(client->execute(hold).ok && test_vf_held && client->execute(release).ok && !test_vf_held);
+    CHECK(client->read(false).undo_label=="Undo board power");
+    CHECK(client->execute(undo).ok && board==200000 && !client->read(false).undo_available);
+    // A second hold's entry replaces the first one's.
+    CHECK(client->execute(hold).ok && test_vf_held);
+    const auto rehold=client->execute(hold);
+    CHECK(rehold.ok && test_vf_held && client->read(false).undo_label=="Undo V/F hold");
+    CHECK(client->execute(undo).ok && !test_vf_held && !client->read(false).undo_available);
+    // A manual hold that another path released is consumed without a write.
+    CHECK(client->execute(hold).ok && test_vf_held);
+    test_foreign_clock=true; const auto released_by_max=client->execute(max_cmd); test_foreign_clock=false;
+    CHECK(!released_by_max.ok && released_by_max.may_have_changed && !test_vf_held && client->read(false).undo_label=="Undo V/F hold");
+    const auto stale=client->execute(undo);
+    CHECK(stale.ok && !stale.may_have_changed && stale.message=="V/F hold already released" && !client->read(false).undo_available);
+    // A hold's own entry never displaces a restorable one, even on a full stack.
+    CHECK(client->execute(power).ok && board==300000);
+    for (int i=0;i<31;++i) { Command fan{Command::Operation::apply, ControlId::fan, 50.0+i%2}; CHECK(client->execute(fan).ok); }
+    CHECK(client->execute(hold).ok && test_vf_held && client->execute(release).ok && !test_vf_held);
+    for (int i=0;i<31;++i) CHECK(client->execute(undo).ok);
+    CHECK(client->read(false).undo_label=="Undo board power" && client->execute(undo).ok && board==200000 && fan_level==40
+        && !client->read(false).undo_available);
+    // The next write under that hold trims the stack back to 32, oldest first.
+    CHECK(client->execute(power).ok && board==300000);
+    for (int i=0;i<31;++i) { Command fan{Command::Operation::apply, ControlId::fan, 50.0+i%2}; CHECK(client->execute(fan).ok); }
+    CHECK(client->execute(hold).ok && test_vf_held);
+    Command fan_more{Command::Operation::apply, ControlId::fan, 70}; CHECK(client->execute(fan_more).ok && fan_level==70 && test_vf_held);
+    int undone=0; while (client->read(false).undo_available && undone<40) { CHECK(client->execute(undo).ok); ++undone; }
+    CHECK(undone==32 && !test_vf_held && board==300000 && fan_level==50);
+    client->close(); board=saved_board; xoc_flag=saved_xoc; boost_value=saved_boost;
+}
+// Inside an owned manual hold: board power, policies, fan and memory keep it; other writes are refused unsent.
+TEST_NOINLINE void hold_gate_tests(CoreApi hold_api, const wchar_t* directory, const Command& undo) {
+    std::string error;
+    hold_api.tuning.lock=lock_gpu; hold_api.tuning.unlock=unlock_gpu; hold_api.tuning.identity=identity;
+    hold_api.tuning.vf_status=tuning_vf_status; hold_api.tuning.clock_status=tuning_clock_status; hold_api.tuning.vf_set=tuning_vf_set; hold_api.tuning.vf_clear=tuning_vf_clear;
+    hold_api.tuning.recovery_pending=tuning_recovery; hold_api.tuning.recover=tuning_recover; hold_api.tuning.headroom_record=tuning_record;
+    const auto saved_board=board; const auto saved_peer=peer, saved_pinned=pinned_value; const bool saved_pin=pin_present, saved_external=policy_external_test, saved_live=xoc_live;
+    const int saved_current=current, saved_raw=raw_limits[1][2];
+    board=200000; peer=100; pinned_value=100; pin_present=true; policy_external_test=true; xoc_live=true; mode=0; current=40;
+    fan_mode=0; fan_level=40; fan_auto=false; boost_value=10; core_value=30; test_vf_held=false; test_foreign_clock=false; raw_limits[1][2]=700;
+    auto client=create_core_backend_for_test(hold_api); CHECK(client->open("0000:02:00.0",error));
+    Command xoc{}; xoc.operation=Command::Operation::set_xoc; xoc.enabled=true; CHECK(client->execute(xoc).ok && xoc_flag==1);
+    Command rail_mode{}; rail_mode.operation=Command::Operation::set_rail_mode; rail_mode.enabled=true; CHECK(client->execute(rail_mode).ok);
+    // Scoped documents are saved before the hold, under the same XOC and rail mode.
+    wchar_t policy_path[MAX_PATH]{}, rail_path[MAX_PATH]{}, daily_path[MAX_PATH]{};
+    CHECK(GetTempFileNameW(directory,L"hgp",0,policy_path)!=0 && GetTempFileNameW(directory,L"hgr",0,rail_path)!=0 && GetTempFileNameW(directory,L"hgd",0,daily_path)!=0);
+    const auto selection=[](std::vector<ScopedKey> keys){ auto request=std::make_shared<ScopedProfileRequest>(); request->selection=std::move(keys); return request; };
+    const auto document=[](ProfileJson json){ auto request=std::make_shared<ScopedProfileRequest>(); request->document=std::move(json); return request; };
+    Command prepare{}; prepare.operation=Command::Operation::prepare_scoped_profile; CHECK(client->execute(prepare).ok);
+    Command save_scoped{}; save_scoped.operation=Command::Operation::save_scoped_profile;
+    save_scoped.profile_path=policy_path; save_scoped.scoped_profile=selection({ScopedKey::policy_request(1)}); CHECK(client->execute(save_scoped).ok);
+    save_scoped.profile_path=rail_path; save_scoped.scoped_profile=selection({ScopedKey::rail_field(1,2)}); CHECK(client->execute(save_scoped).ok);
+    auto policy_doc=read_profile(policy_path), rail_doc=read_profile(rail_path);
+    CHECK(policy_doc["entries"].size()==1 && rail_doc["entries"].size()==1);
+    policy_doc["entries"][0]["value"]=250; rail_doc["entries"][0]["value"]=900;
+    auto view=client->read(true);
+    Command hold{}; hold.operation=Command::Operation::hold_curve_point; hold.expected_curve=view.curve; hold.expected_curve_freq_div=view.curve_freq_div;
+    hold.hold_point_index=3; hold.hold_headroom=false;
+    CHECK(client->execute(hold).ok && test_vf_held);
+    const auto held=[&]{ const auto s=client->tuning_state(); return test_vf_held && s && s->owned; };
+    CHECK(held());
+    // Allowed, and their Undo keeps the hold too.
+    Command power{Command::Operation::apply, ControlId::power, 1000};
+    CHECK(client->execute(power).ok && board==1000000 && held());
+    CHECK(client->execute(undo).ok && board==200000 && peer==100 && held());
+    Command policy{}; policy.operation=Command::Operation::apply; policy.power_policy=1; policy.value=0.25;
+    CHECK(client->execute(policy).ok && peer==250 && held());
+    CHECK(client->execute(undo).ok && peer==100 && held());
+    Command fan{Command::Operation::apply, ControlId::fan, 70};
+    CHECK(client->execute(fan).ok && fan_level==70 && held());
+    CHECK(client->execute(undo).ok && fan_level==40 && held());
+    Command memory{Command::Operation::apply, ControlId::memory, 100};
+    CHECK(client->execute(memory).ok && current==200 && held());
+    CHECK(client->execute(undo).ok && current==40 && held());
+    // The live hold's own entry survives those writes and is next on the stack.
+    CHECK(client->read(false).undo_label=="Undo V/F hold");
+    // Refused before any write.
+    const auto refused=[&](const Command& request,const int& counter){ const int before=counter; const auto r=client->execute(request);
+        return !r.ok && !r.may_have_changed && counter==before && held() && r.message.find("Release the owned V/F hold first")!=std::string::npos; };
+    CHECK(refused(Command{Command::Operation::apply, ControlId::boost, 50}, boost_writes) && boost_value==10);
+    CHECK(refused(Command{Command::Operation::apply, ControlId::core, 50}, writes) && core_value==30);
+    view=client->read(true);
+    Command rail{}; rail.operation=Command::Operation::apply; rail.rail=RailId{1,2}; rail.value=1.234; rail.expected_binding=view.rail_controls[6].binding;
+    CHECK(refused(rail, rail_set_calls) && raw_limits[1][2]==700);
+    Command curve{}; curve.operation=Command::Operation::apply_curve; curve.expected_curve=view.curve; curve.expected_curve_freq_div=view.curve_freq_div;
+    curve.expected_curve_layout=std::make_shared<const dc_vf_layout>(view.curve_layout); curve.curve_deltas={{3,5000}};
+    CHECK(refused(curve, curve_writes));
+    // A daily profile is classified by the items it changes.
+    ProfileJson daily={{"format","druta-native-daily"},{"version",1},{"target",{{"uuid","GPU-A"},{"slot","0000:02:00.0"}}},
+        {"controls",{{"power",{{"unit","mW"},{"value",300000}}},{"memory",{{"unit","MHz eff"},{"scale",2},{"value",200}}}}}};
+    write_profile(daily_path,daily);
+    Command load{}; load.operation=Command::Operation::load_profile; load.profile_path=daily_path;
+    CHECK(client->execute(load).ok && board==300000 && current==200 && held());
+    CHECK(client->execute(undo).ok && board==200000 && current==40 && held());
+    daily["controls"]["boost"]={{"unit","%"},{"value",50}}; write_profile(daily_path,daily);
+    const int load_power=power_writes, load_offsets=writes;
+    const auto gated_load=client->execute(load);
+    CHECK(!gated_load.ok && !gated_load.may_have_changed && gated_load.message.find("voltage boost")!=std::string::npos
+        && board==200000 && current==40 && boost_value==10 && power_writes==load_power && writes==load_offsets && held());
+    // An unchanged gated control is not written, so it does not block Load profile.
+    daily["controls"]["boost"]={{"unit","%"},{"value",10}}; write_profile(daily_path,daily);
+    const int kept_boost=boost_writes;
+    CHECK(client->execute(load).ok && board==300000 && current==200 && boost_value==10 && boost_writes==kept_boost && held());
+    CHECK(client->execute(undo).ok && board==200000 && current==40 && held());
+    // Scoped: a policy-only document is applied; one with a rail step is refused unsent.
+    Command apply_scoped{}; apply_scoped.operation=Command::Operation::apply_scoped_profile; apply_scoped.scoped_profile=document(policy_doc);
+    CHECK(client->execute(apply_scoped).ok && peer==250 && held());
+    CHECK(client->execute(undo).ok && peer==100 && held());
+    apply_scoped.scoped_profile=document(rail_doc); const int scoped_rails=rail_set_calls;
+    const auto gated_scoped=client->execute(apply_scoped);
+    CHECK(!gated_scoped.ok && !gated_scoped.may_have_changed && rail_set_calls==scoped_rails && raw_limits[1][2]==700 && held()
+        && gated_scoped.message.find("Release the owned V/F hold before applying rail limits")!=std::string::npos);
+    // Catalog: a power-only document passes preflight and applies; a curve document is refused.
+    const auto catalog=[](const ProfileJson& doc,bool preflight){ Command c{}; c.operation=preflight?Command::Operation::preflight_catalog_profile:Command::Operation::apply_catalog_profile;
+        c.catalog_profile=std::make_shared<const ProfileJson>(doc); return c; };
+    ProfileJson power_only={{"format","druta-native-daily"},{"version",1},{"target",{{"uuid","GPU-A"},{"slot","0000:02:00.0"}}},{"controls",{{"power",{{"unit","mW"},{"value",300000}}}}}};
+    const int catalog_power=power_writes;
+    CHECK(client->execute(catalog(power_only,true)).ok && power_writes==catalog_power && board==200000 && held());
+    CHECK(client->execute(catalog(power_only,false)).ok && board==300000 && held());
+    CHECK(client->execute(undo).ok && board==200000 && held());
+    // The catalog judges every target a document includes, changed or not.
+    ProfileJson with_boost=power_only; with_boost["controls"]["boost"]={{"unit","%"},{"value",10}};
+    const int mixed_power=power_writes; const auto mixed=client->execute(catalog(with_boost,false));
+    CHECK(!mixed.ok && mixed.message.find("it includes voltage:boost")!=std::string::npos && power_writes==mixed_power && board==200000 && held());
+    Command capture{}; capture.operation=Command::Operation::save_curve_profile; capture.return_captured_profile=true;
+    const auto captured=client->execute(capture); CHECK(captured.ok && captured.captured_profile);
+    if (captured.captured_profile) {
+        const int curve_before=curve_writes; const auto gated_curve=client->execute(catalog(*captured.captured_profile,true));
+        CHECK(!gated_curve.ok && gated_curve.message.find("clock:core")!=std::string::npos && curve_writes==curve_before && held());
+    }
+    // Undo of that entry releases the hold, and the stack is empty.
+    CHECK(client->read(false).undo_label=="Undo V/F hold" && client->execute(undo).ok && !test_vf_held && !client->read(false).undo_available);
+    rail_mode.enabled=false; xoc.enabled=false; CHECK(client->execute(rail_mode).ok && client->execute(xoc).ok && xoc_flag==0);
+    client->close(); CHECK(DeleteFileW(policy_path)!=0 && DeleteFileW(rail_path)!=0 && DeleteFileW(daily_path)!=0);
+    board=saved_board; peer=saved_peer; pinned_value=saved_pinned; pin_present=saved_pin; policy_external_test=saved_external; xoc_live=saved_live;
+    current=saved_current; raw_limits[1][2]=saved_raw;
+}
 }
 // Fake power-feedback transport: one qualified policy (INFO / CONTROL in the
 // packet geometry the service understands), the read-only STATUS GET counted.
@@ -1927,8 +2530,13 @@ int main() {
     linked_rail_tests(rail_api,undo);
     linked_rail_history_tests(rail_api,undo);
     rail_readout_tests(rail_api);
+    hold_gate_suite::hold_gate_tests(rail_api,directory,undo);
     fan_mode = 0; fan_auto = false; fan_level = 40; fan_refuse = true; fan.value = 60; fan.operation = Command::Operation::apply;
     CHECK(!b->execute(fan).ok && b->read(false).undo_available); fan_refuse = false;
+    delay_fan_readback = true;
+    CHECK(b->execute(fan).ok && delayed_fan_writes == 1 && fan_level == 60);
+    delay_fan_readback = false;
+    CHECK(b->execute(undo).ok && fan_level == 40);
     fan_post_fail = true; CHECK(!b->execute(fan).ok && b->read(false).undo_available); fan_post_fail = false;
     curve_div = 2; delta = 123; delta2 = 456; auto fresh = pb->read(true); CHECK(fresh.curve_writable && fresh.curve.size() == 2 && fresh.curve_step_khz == 1000 && fresh.curve_freq_div == 2);
     Command curve{}; curve.operation = Command::Operation::apply_curve; curve.expected_curve = fresh.curve; curve.expected_curve_freq_div = fresh.curve_freq_div; curve.curve_deltas = {{3, 200}};
@@ -1952,11 +2560,53 @@ int main() {
     CHECK(pb->execute(curve).ok && delta == 150000 && pb->read(true).curve[1].freq_mhz == 2160); CHECK(pb->execute(undo).ok && delta == 0 && delta2 == 0); nonlinear_curve = false; curve_div = 2; curve.expected_curve_freq_div = 2; delta = 123; delta2 = 456;
     CoreApi no_layout = pa; no_layout.curve_layout = nullptr; auto without_layout = create_core_backend_for_test(no_layout); CHECK(without_layout->open("0000:02:00.0", error)); auto layout_state = without_layout->read(false); CHECK(!layout_state.controls[0].writable && layout_state.controls[1].writable);
     CoreApi no_curve = pa; no_curve.curve = nullptr; auto without_curve = create_core_backend_for_test(no_curve); CHECK(without_curve->open("0000:02:00.0", error)); auto no_curve_state = without_curve->read(false); CHECK(!no_curve_state.controls[0].writable && no_curve_state.controls[1].writable);
+    CoreApi legacy_api = pa; legacy_api.frequency.architecture = legacy_arch; legacy_api.i2c.architecture = legacy_arch;
+    legacy_api.curve_layout = nullptr; legacy_api.curve = nullptr; legacy_api.snapshot = nullptr; legacy_api.apply_deltas = nullptr;
+    auto legacy = create_core_backend_for_test(legacy_api); CHECK(legacy->open("0000:02:00.0", error));
+    core_value = 30; delta = 123; const int legacy_writes = writes, legacy_curve_writes = curve_writes;
+    auto legacy_state = legacy->read(true); CHECK(legacy_state.controls[0].writable && legacy_state.curve.empty());
+    Command legacy_core{Command::Operation::apply, ControlId::core, 60};
+    const auto legacy_set = legacy->execute(legacy_core);
+    CHECK(legacy_set.ok && core_value == 60 && last_core_preserve == 0 && writes == legacy_writes + 1 && curve_writes == legacy_curve_writes && legacy_set.message.find("only the core offset was verified") != std::string::npos);
+    CHECK(legacy->execute(undo).ok && core_value == 30 && last_core_preserve == 0 && curve_writes == legacy_curve_writes && delta == 999);
+    for (uint32_t old_arch : {1u, 2u}) {
+        legacy_test_arch = old_arch;
+        auto older = create_core_backend_for_test(legacy_api); CHECK(older->open("0000:02:00.0", error));
+        CHECK(older->read(true).controls[0].writable);
+        CHECK(older->execute(legacy_core).ok && core_value == 60 && last_core_preserve == 0);
+        CHECK(older->execute(undo).ok && core_value == 30);
+    }
+    legacy_test_arch = 4;
+    auto newer = create_core_backend_for_test(legacy_api); CHECK(newer->open("0000:02:00.0", error));
+    CHECK(!newer->read(true).controls[0].writable);
+    const int newer_writes = writes; CHECK(!newer->execute(legacy_core).ok && writes == newer_writes);
+    legacy_test_arch = 0;
+    auto unidentified = create_core_backend_for_test(legacy_api); CHECK(unidentified->open("0000:02:00.0", error));
+    CHECK(!unidentified->read(true).controls[0].writable);
+    CHECK(!unidentified->execute(legacy_core).may_have_changed && writes == newer_writes);
+    legacy_test_arch = 3;
+    CoreApi legacy_with_curve = pa; legacy_with_curve.frequency.architecture = legacy_arch; legacy_with_curve.i2c.architecture = legacy_arch;
+    auto transient_curve = create_core_backend_for_test(legacy_with_curve); CHECK(transient_curve->open("0000:02:00.0", error));
+    CHECK(transient_curve->read(true).curve.size() == 2 && transient_curve->read(false).controls[0].writable);
+    curve_read_fail = 3; const int transient_writes = writes;
+    CHECK(transient_curve->execute(legacy_core).ok && core_value == 60 && last_core_preserve == 0 && writes == transient_writes + 1);
+    curve_read_fail = 0; delta = 123; delta2 = 456;
+    const int independent_curve_writes = curve_writes;
+    Command legacy_with_readable_curve{Command::Operation::apply, ControlId::core, 90};
+    CHECK(transient_curve->execute(legacy_with_readable_curve).ok && core_value == 90 &&
+          last_core_preserve == 0 && curve_writes == independent_curve_writes);
+    CHECK(transient_curve->execute(undo).ok && core_value == 60 && last_core_preserve == 0 &&
+          curve_writes == independent_curve_writes);
+    CHECK(transient_curve->execute(undo).ok && core_value == 30 && last_core_preserve == 0 &&
+          curve_writes == independent_curve_writes);
+    delta = 123; delta2 = 456;
     CoreApi no_reset = pa; no_reset.reset_curve = nullptr; auto partial_curve = create_core_backend_for_test(no_reset); CHECK(partial_curve->open("0000:02:00.0", error)); auto partial_state = partial_curve->read(true); CHECK(partial_state.curve_writable && !partial_state.curve_reset_writable);
     fresh = pb->read(true); curve.operation = Command::Operation::reset_curve; curve.expected_curve = fresh.curve; curve.curve_deltas.clear(); CHECK(pb->execute(curve).ok && delta == 0 && delta2 == 0); CHECK(pb->execute(undo).ok && delta == 123 && delta2 == 456);
     power_and_actions_tests(pa, advanced_api, undo, power, policy_cmd);
+    derived_current_undo_tests(pa);
     watt_policy_readback_tests(pa);
     nominal_board_only_tests(pa);
+    pre_pascal_direct_nvml_power_tests(pa);
     transient_board_power_tests(pa);
     native_power_limit_tests(pa);
     policy_refresh_tests(pa);

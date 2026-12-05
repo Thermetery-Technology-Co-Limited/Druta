@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_integral_service.h"
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <cstring>
 #include <set>
@@ -40,6 +41,33 @@ bool geometry(const dc_power_layout& l) {
     return l.info_base==0xCC && l.info_stride==0x104 && l.status_base==0x9C && l.status_stride==0x1730
         && l.control_base==0x14 && l.control_stride==0xC4
         && (!l.has_status_mask_word || l.status_mask_word==1) && (!l.has_control_mask_word || l.control_mask_word==4);
+}
+bool compact_geometry(const dc_power_layout& l) {
+    // TITAN Xp 472.12 policy 2 matches ROM +0x304a3 at INFO row +32..37.
+    // Later compact layouts use the same fields with a different row base.
+    struct Family {uint32_t sizes[4], info_base, info_stride, status_base, status_stride, control_stride, status_mask_word;};
+    constexpr Family families[]={
+        {{5392,70684,2124,2124},60,128,100,2136,52,0},
+        {{5520,69148,2124,2124},60,132,100,2088,52,0},
+        {{7724,149928,4172,4172},88,200,104,4520,116,1},
+        {{8236,171048,4432,4432},88,216,104,5172,124,1},
+        {{8620,171048,4432,4432},88,228,104,5172,124,1},
+        {{8620,172080,4432,4432},88,228,112,5204,124,1},
+        {{8632,190272,6356,6356},88,228,128,5772,184,1},
+    };
+    const bool matched=std::any_of(std::begin(families),std::end(families),[&](const Family& f){
+        return std::equal(std::begin(f.sizes),std::end(f.sizes),l.sizes) && l.info_base==f.info_base && l.info_stride==f.info_stride
+            && l.status_base==f.status_base && l.status_stride==f.status_stride && l.control_stride==f.control_stride
+            && (!l.has_status_mask_word || l.status_mask_word==f.status_mask_word);
+    });
+    // The transport remaps canonical role commands through the detected ABI.
+    constexpr uint32_t rm26_commands[]={0x20802618,0x20802619,0x2080261A,0x2080261B};
+    constexpr uint32_t canonical_commands[]={info_command,status_command,control_command,set_command};
+    const bool commands_match=l.sizes[0]==5520
+        ? l.has_commands && std::equal(std::begin(rm26_commands),std::end(rm26_commands),l.commands)
+        : !l.has_commands || std::equal(std::begin(canonical_commands),std::end(canonical_commands),l.commands);
+    return l.size==sizeof(l) && matched && commands_match
+        && l.control_base==20 && (!l.has_control_mask_word || l.control_mask_word==4);
 }
 uint32_t byte(const std::vector<uint32_t>& words,size_t offset){return (words[offset/4]>>((offset%4)*8))&255;}
 uint16_t u16(const std::vector<uint32_t>& words,size_t offset){return static_cast<uint16_t>(byte(words,offset)|(byte(words,offset+1)<<8));}
@@ -105,29 +133,47 @@ bool PowerIntegralService::binding() {
     }
     data_.message="Selected adapter identity could not be verified";return false;
 }
-bool PowerIntegralService::capture_once(Snapshot& state,int32_t& kind) {
+bool PowerIntegralService::capture_once(Snapshot& state,int32_t& kind,bool read_only) {
     kind=DC_ERR_TRANSIENT;
     if(!binding()){kind=DC_ERR_IDENTITY;return false;}
     if(!api_.abi || !api_.rm || !api_.policy_mask_set){kind=DC_ERR_UNSUPPORTED;data_.message="Power-policy transport interfaces unavailable";return false;}
     dc_error error{};error.size=sizeof(error);state={};state.layout.size=sizeof(state.layout);uint32_t index=0;
-    if(api_.abi(gpu_,&state.layout,&index,&error)!=DC_OK){kind=error.kind;data_.message=text_ok(error.message)?error.message:"Malformed ABI error";return false;}
-    if(!geometry(state.layout)){kind=DC_ERR_UNSUPPORTED;data_.message="Power-policy packet geometry or command mapping is not understood";return false;}
+    if(api_.abi(gpu_,&state.layout,&index,&error)!=DC_OK){
+        kind=error.kind;data_.message=text_ok(error.message)?error.message:"Malformed ABI error";
+        if(!read_only || kind!=DC_ERR_UNSUPPORTED || !api_.legacy_board_info)return false;
+        dc_legacy_board_info board{};board.size=sizeof(board);
+        dc_error legacy_error{};legacy_error.size=sizeof(legacy_error);
+        if(api_.legacy_board_info(gpu_,&board,&legacy_error)!=DC_OK){
+            if(legacy_error.kind!=DC_ERR_UNSUPPORTED){
+                kind=legacy_error.kind;
+                data_.message=text_ok(legacy_error.message)?legacy_error.message:"Malformed legacy INFO error";
+            }
+            return false;
+        }
+        if(board.size!=sizeof(board) || board.policy>=32 || !board.minimum_mw ||
+            board.minimum_mw>board.rated_mw || board.rated_mw>board.maximum_mw){
+            kind=DC_ERR_MALFORMED;data_.message="Malformed legacy board INFO definition";return false;
+        }
+        if(!binding()){kind=DC_ERR_IDENTITY;return false;}
+        state.legacy=board;return true;
+    }
+    if(!geometry(state.layout) && !(read_only && compact_geometry(state.layout))){kind=DC_ERR_UNSUPPORTED;data_.message="Power-policy packet geometry or command mapping is not understood";return false;}
     auto get=[&](uint32_t command,uint32_t mask,std::vector<uint32_t>& words,uint32_t size) {
         words.resize(size/4);uint32_t count=0;error={};error.size=sizeof(error);
         if(api_.rm(gpu_,command,nullptr,0,command==control_command?1:0,mask,0,words.data(),static_cast<uint32_t>(words.size()),&count,&error)!=DC_OK){
             kind=error.kind;data_.message=text_ok(error.message)?error.message:"Malformed policy error";return false;}
         if(count!=words.size()){kind=DC_ERR_MALFORMED;data_.message="Power-policy packet length is not understood";return false;}return true;
     };
-    if(!get(info_command,0,state.info,info_bytes))return false;
+    if(!get(info_command,0,state.info,state.layout.sizes[0]))return false;
     const uint32_t mask=state.info[1];
-    if(mask && !get(control_command,mask,state.control,control_bytes))return false;
+    if(mask && !get(control_command,mask,state.control,state.layout.sizes[2]))return false;
     if(mask && (state.control[0]!=0 || state.control[1]!=0 || state.control[2]!=0 || state.control[3]!=255 || state.control[4]!=mask)){
         kind=DC_ERR_MALFORMED;data_.message="Policy CONTROL header does not match INFO";return false;}
     if(api_.policy_mask_set(gpu_,mask)!=DC_OK){data_.message="Could not bind live policy mask";return false;}
     if(!binding()){kind=DC_ERR_IDENTITY;return false;}return true;
 }
-bool PowerIntegralService::capture(Snapshot& state) {
-    for(int attempt=0;attempt<2;++attempt){int32_t kind=0;if(capture_once(state,kind))return true;
+bool PowerIntegralService::capture(Snapshot& state,bool read_only) {
+    for(int attempt=0;attempt<2;++attempt){int32_t kind=0;if(capture_once(state,kind,read_only))return true;
         if(kind!=DC_ERR_TRANSIENT || attempt)break;
         if(api_.transport_reset)api_.transport_reset(gpu_,DC_TRANSPORT_POWER);
     }
@@ -160,7 +206,55 @@ PowerIntegralData PowerIntegralService::read() {return read(false);}
 PowerIntegralData PowerIntegralService::read_with_status() {return read(true);}
 PowerIntegralData PowerIntegralService::read(bool status_read) {
     Guard guard(api_,gpu_);if(!guard.held){data_.current=false;data_.message="GPU lock unavailable";data_.read_error=data_.message;return data_;}
-    Snapshot state;if(!capture(state)){data_.read_error=data_.message;return data_;}
+    Snapshot state;if(!capture(state,true)){data_.read_error=data_.message;return data_;}
+    if(state.legacy || compact_geometry(state.layout)) {
+        data_.rows.clear();data_.identity=identity_;data_.target=target_;
+        // The compact v3 INFO row exposes the ROM's packed past/next lengths
+        // and min/max ratios. Its CONTROL row has no verified active ratio fields.
+        if(state.legacy){
+            const auto& b=*state.legacy;
+            if(b.past_samples && b.next_samples && b.upper_ratio && b.lower_ratio<=b.upper_ratio){
+                PowerIntegralRow row;row.policy=b.policy;row.compact_defaults=true;
+                row.default_past_samples=b.past_samples;row.default_next_samples=b.next_samples;
+                row.reported_lower=b.lower_ratio;row.reported_upper=b.upper_ratio;
+                row.reason="Board INFO reports minimum "+std::to_string(b.minimum_mw)+" mW, rated "+
+                    std::to_string(b.rated_mw)+" mW, maximum "+std::to_string(b.maximum_mw)+
+                    " mW. Active feedback bounds are unavailable.";
+                data_.rows.push_back(std::move(row));
+            }
+        }else for(uint32_t policy=0;policy<32;++policy) {
+            if(!(state.info[1]&(1u<<policy)))continue;
+            const size_t a=state.layout.info_base+policy*state.layout.info_stride;
+            const size_t b=state.layout.control_base+policy*state.layout.control_stride;
+            PowerIntegralRow row;row.policy=policy;row.type=byte(state.info,a+4);
+            row.channel=byte(state.info,a+5);row.unit=byte(state.info,a+6);
+            if(state.info[a/4]!=0x30 || row.unit>1 || state.control[b/4]!=row.type)continue;
+            row.default_past_samples=static_cast<uint8_t>(byte(state.info,a+32));row.default_next_samples=static_cast<uint8_t>(byte(state.info,a+33));
+            row.reported_lower=u16(state.info,a+34);row.reported_upper=u16(state.info,a+36);
+            if(!row.default_past_samples || !row.default_next_samples || !row.reported_upper || row.reported_lower>row.reported_upper)continue;
+            row.compact_defaults=true;row.reason="Active feedback bounds are unavailable in this CONTROL layout";
+            data_.rows.push_back(std::move(row));
+        }
+        for(uint32_t policy=0;policy<32;++policy) {
+            auto& owners=owned_[policy];
+            if(!owners[0].value.owned && !owners[1].value.owned)continue;
+            auto row=std::find_if(data_.rows.begin(),data_.rows.end(),[policy](const auto& item){return item.policy==policy;});
+            if(row==data_.rows.end()){
+                data_.rows.emplace_back();
+                row=std::prev(data_.rows.end());
+                row->policy=policy;
+                row->reason="Previously edited policy has no readable compact feedback defaults; recovery retained";
+            }
+            for(size_t i=0;i<2;++i){
+                auto& value=owners[i].value;
+                if(value.owned){value.confirmed=false;value.recovery=true;}
+                row->undo[i]=value;
+            }
+        }
+        data_.current=true;data_.read_error.clear();
+        data_.message=data_.rows.empty()?"No integral feedback defaults identified in policy INFO.":"Policy INFO feedback defaults read. Active bounds unavailable.";
+        return data_;
+    }
     // Python PowerIntegralController._report: inside Classic's explicit Read only, one
     // read-only STATUS GET decoded as power_arbitration.decode for each row's PMU
     // output and effective limit. A failed STATUS read or decode is not fatal; a

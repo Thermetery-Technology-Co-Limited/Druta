@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_integral_view.h"
+#include "power_weights_service.h"
 #include "classic_section.h"
 #include "imgui.h"
 #include <cfloat>
@@ -16,6 +17,8 @@ std::string row_label(const PowerIntegralRow& row){
 }
 }
 std::string power_integral_readback_text(const PowerIntegralRow& row){
+    if(row.compact_defaults)return "Reported defaults: lower "+percent_text(row.reported_lower)+"%, upper "+percent_text(row.reported_upper)
+        +"%, past samples "+std::to_string(row.default_past_samples)+", next samples "+std::to_string(row.default_next_samples)+". "+row.reason;
     const auto amount=[&](uint32_t value){char b[48];std::snprintf(b,sizeof(b),"%.3f",value/1000.0);std::string t=b;
         while(!t.empty()&&t.back()=='0')t.pop_back();if(!t.empty()&&t.back()=='.')t.pop_back();return t+(row.unit==0?" W":row.unit==1?" A":"");};
     // The default sample counts come from INFO. The PMU output and effective limit
@@ -26,6 +29,24 @@ std::string power_integral_readback_text(const PowerIntegralRow& row){
         "Requested: "+amount(row.request)+"  |  PMU output: "+known(row.pmu_output)+"  |  Effective limit: "+known(row.effective)+"\n"
         "Past samples: "+std::to_string(row.past_samples)+" (default "+std::to_string(row.default_past_samples)+")  |  "
         "Next samples: "+std::to_string(row.next_samples)+" (default "+std::to_string(row.default_next_samples)+")";
+}
+bool can_undo_disconnected_feedback(const PowerIntegralIntent& action,const PowerIntegralViewContext& context,
+                                    const PowerWeightReceipt* active){
+    const auto* returned=context.returned_feedback;
+    if(context.connected||context.busy||context.identity_mismatch||!context.unlocked||action.action!=PowerIntegralAction::firmware_undo||
+       !returned||!active||!active->feedback_edit||!returned->feedback_edit||active->phase=="removed"||
+       action.generation!=context.generation||action.slot!=context.slot||action.uuid!=context.uuid||
+       action.receipt_id.empty()||returned->id!=action.receipt_id||active->id!=action.receipt_id||
+       context.slot.empty()||returned->identity.slot!=context.slot||active->identity.slot!=context.slot||
+       returned->uuid.empty()||returned->uuid!=active->uuid||(!context.uuid.empty()&&context.uuid!=active->uuid))return false;
+    const auto& windows=returned->windows;
+    const auto& edit=*returned->feedback_edit;
+    return windows.slot==context.slot&&active->windows.slot==context.slot&&!windows.instance_id.empty()&&
+        windows.instance_id==active->windows.instance_id&&!windows.driver_key.empty()&&windows.driver_key==active->windows.driver_key&&
+        returned->identity.device_id==active->identity.device_id&&returned->identity.subsystem_id==active->identity.subsystem_id&&
+        returned->identity.architecture==active->identity.architecture&&edit.policy==active->feedback_edit->policy&&
+        edit.lower==active->feedback_edit->lower&&edit.expected_raw==active->feedback_edit->expected_raw&&
+        edit.requested_raw==active->feedback_edit->requested_raw;
 }
 void stage_power_integral_document(PowerIntegralViewState& state,const ProfileJson& document,const PowerIntegralData& data){
     const auto requests=stage_power_integral_profile(document,data);
@@ -139,14 +160,14 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         // PowerIntegralPanel._show lists only the available policies and keeps the
         // previous choice while it is still listed, else selects the first one.
         const PowerIntegralRow* selected=nullptr;const PowerIntegralRow* first=nullptr;
-        for(const auto& row:data.rows)if(row.policy<32 && row.available){
+        for(const auto& row:data.rows)if(row.policy<32 && (row.available || row.compact_defaults)){
             if(!first)first=&row;
             if(state.selected_policy==static_cast<int>(row.policy))selected=&row;
         }
         if(!selected && first){selected=first;state.selected_policy=static_cast<int>(first->policy);}
         ImGui::SetNextItemWidth(classic_px(220));
         if(ImGui::BeginCombo("##policy",selected?row_label(*selected).c_str():"")) {
-            for(const auto& row:data.rows)if(row.policy<32 && row.available && ImGui::Selectable(row_label(row).c_str(),state.selected_policy==static_cast<int>(row.policy)))state.selected_policy=static_cast<int>(row.policy);
+            for(const auto& row:data.rows)if(row.policy<32 && (row.available || row.compact_defaults) && ImGui::Selectable(row_label(row).c_str(),state.selected_policy==static_cast<int>(row.policy)))state.selected_policy=static_cast<int>(row.policy);
             ImGui::EndCombo();
         }
         if(selected)ImGui::PushID(static_cast<int>(selected->policy));
@@ -155,7 +176,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
             ImGui::PushID(static_cast<int>(i));
             const char* label=i==1?"Upper adjustment (%)":"Lower adjustment (%)";
             ImGui::SetNextItemWidth(classic_px(130));
-            if(selected){
+            if(selected && selected->available){
                 ImGui::BeginDisabled(context.busy);
                 if(ImGui::InputDouble(label,&state.percent[selected->policy][i],0,0,"%.15g"))state.dirty[selected->policy][i]=true;
                 ImGui::EndDisabled();ImGui::SameLine();edit_buttons(*selected,i);
@@ -181,7 +202,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         classic_text(status.c_str());
         if(recovery)ImGui::TextUnformatted("An uncertain or replaced field needs Undo / Restore recovery before further edits.");
         ImGui::PopTextWrapPos();
-        const std::string readback=selected&&selected->available?power_integral_readback_text(*selected):std::string();
+        const std::string readback=selected&&(selected->available||selected->compact_defaults)?power_integral_readback_text(*selected):std::string();
         ImGui::InputTextMultiline("##readback",const_cast<char*>(readback.c_str()),readback.size()+1,ImVec2(-FLT_MIN,classic_px(100)),ImGuiInputTextFlags_ReadOnly);
         // Native extras (Undo/profile scope): kept reachable in one closed subsection.
         if(ClassicSection extras{"Undo, recovery and profiles##feedback",1}) {
@@ -218,6 +239,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         }
         for(const auto& row:data.rows)if(row.policy<32 && state.selected_policy==static_cast<int>(row.policy)) {
             ImGui::PushID(static_cast<int>(row.policy));
+            if(row.compact_defaults){ImGui::TextWrapped("%s",power_integral_readback_text(row).c_str());ImGui::PopID();continue;}
             if(row.available)ImGui::Text("Ordinary policy request: %u %s | samples %u / %u",row.request,row.unit==0?"mW":"mA",static_cast<unsigned>(row.past_samples),static_cast<unsigned>(row.next_samples));
             else ImGui::TextWrapped("Unavailable: %s",row.reason.c_str());
             for(size_t display=0;display<2;++display) {
@@ -237,6 +259,99 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
             ImGui::PopID();
         }
         profile_block();
+    }
+    if(visible){
+        const auto selected=std::find_if(data.rows.begin(),data.rows.end(),[&](const auto& row){
+            return row.policy<32&&int(row.policy)==state.selected_policy&&row.compact_defaults&&
+                   row.type==0&&row.channel==0&&row.unit==0&&row.reported_upper>0&&row.reported_upper>row.reported_lower;
+        });
+        const auto* weights=context.firmware;
+        const auto* preview=weights&&weights->preview&&weights->preview->feedback_edit?weights->preview.get():nullptr;
+        const auto* receipt=weights&&weights->receipt?weights->receipt.get():nullptr;
+        const bool returned_here=receipt&&context.returned_feedback&&receipt->id==context.returned_feedback->id&&
+            receipt->uuid==context.returned_feedback->uuid&&context.returned_feedback->identity.slot==context.slot;
+        const bool feedback_receipt=receipt&&receipt->feedback_edit&&receipt->identity.slot==context.slot&&
+            (receipt->uuid==context.uuid||(!context.connected&&context.uuid.empty()&&returned_here));
+        const bool occupied=receipt&&receipt->phase!="removed";
+        ImGui::SeparatorText("Firmware feedback default");
+        ImGui::BeginDisabled(context.busy||!context.connected);
+        if(ImGui::Button("Inspect saved feedback override"))emit(PowerIntegralAction::firmware_inspect);
+        ImGui::EndDisabled();
+        if(weights&&!receipt&&!weights->receipt_message.empty())ImGui::TextWrapped("%s",weights->receipt_message.c_str());
+        if(selected!=data.rows.end()||feedback_receipt){
+            ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1.0f,0.74f,0.26f,1.0f));
+            ImGui::TextWrapped("Warning: This firmware fallback survives GPU resets and Windows reboots. Use Undo to restore the original feedback values.");
+            ImGui::PopStyleColor();
+            ImGui::TextWrapped("Apply saves a persistent Windows registry override. Apply and Undo close Druta, refresh the selected GPU and clear its session tuning.");
+        }
+        if(selected!=data.rows.end()){
+            const auto reset=[&]{
+                state.firmware_policy=int(selected->policy);
+                state.firmware_before_lower=selected->reported_lower;state.firmware_before_upper=selected->reported_upper;
+                const uint16_t initial=state.firmware_lower?selected->reported_lower:uint16_t(selected->reported_upper-1);
+                state.firmware_percent=power_integral_raw_to_percent(initial);
+            };
+            if(state.firmware_policy!=int(selected->policy)){state.firmware_lower=false;reset();}
+            ImGui::BeginDisabled(context.busy||occupied);
+            if(ImGui::RadioButton("Upper firmware bound",!state.firmware_lower)){state.firmware_lower=false;reset();}
+            ImGui::SameLine();
+            if(ImGui::RadioButton("Lower firmware bound",state.firmware_lower)){state.firmware_lower=true;reset();}
+            ImGui::SetNextItemWidth(125);
+            ImGui::InputDouble("Requested firmware bound (%)",&state.firmware_percent,0,0,"%.15g");
+            if(ImGui::Button("Reset firmware draft"))reset();
+            ImGui::EndDisabled();
+            const auto field=state.firmware_lower?PowerIntegralField::lower:PowerIntegralField::upper;
+            const uint16_t before=state.firmware_lower?state.firmware_before_lower:state.firmware_before_upper;
+            const auto requested=power_integral_percent_to_raw(state.firmware_percent);
+            const auto after=requested.value_or(0);
+            const bool baseline_matches=state.firmware_before_lower==selected->reported_lower&&state.firmware_before_upper==selected->reported_upper;
+            ImGui::Text("Loaded range: %s%% to %s%%",percent_text(selected->reported_lower).c_str(),percent_text(selected->reported_upper).c_str());
+            if(requested)ImGui::Text("Rounded request: %s%% (Q12 %u)",percent_text(after).c_str(),unsigned(after));
+            if(!baseline_matches)ImGui::TextWrapped("Loaded bounds changed. Reset the draft to use the latest values.");
+            const bool valid=requested&&baseline_matches&&after!=before&&after>=selected->reported_lower&&after<=selected->reported_upper&&
+                (state.firmware_lower||after>0);
+            const bool fresh=context.connected&&!context.busy&&data.current&&!occupied&&!context.uuid.empty()&&valid;
+            ImGui::BeginDisabled(!fresh);
+            if(ImGui::Button("Preview firmware default")){
+                emit(PowerIntegralAction::firmware_preview,selected->policy,field,after,before);
+                intents.back().firmware_binding=selected->binding;
+            }
+            ImGui::EndDisabled();
+            if(preview){
+                ImGui::TextWrapped("%s",preview->message.c_str());
+                const auto& edit=*preview->feedback_edit;
+                const bool matches=preview->ok&&!preview->no_change&&preview->windows.slot==context.slot&&
+                    !preview->expected_image_sha256.empty()&&edit.policy==selected->policy&&
+                    edit.expected_raw==before&&edit.requested_raw==after&&edit.lower==state.firmware_lower;
+                if(matches)ImGui::TextWrapped("Reviewed output image SHA-256: %s",preview->expected_image_sha256.c_str());
+                ImGui::BeginDisabled(!fresh||!context.unlocked||!matches);
+                if(ImGui::Button("Apply feedback default and refresh GPU")){
+                    emit(PowerIntegralAction::firmware_apply,selected->policy,field,after,before);
+                    intents.back().preview_sha256=preview->expected_image_sha256;
+                    intents.back().firmware_binding=selected->binding;
+                }
+                ImGui::EndDisabled();
+            }
+        }
+        if(feedback_receipt){
+            const auto& edit=*receipt->feedback_edit;
+            ImGui::Text("Saved firmware override: policy %u, %s %s%% to %s%%",edit.policy,edit.lower?"lower":"upper",
+                percent_text(edit.expected_raw).c_str(),percent_text(edit.requested_raw).c_str());
+            ImGui::TextWrapped("%s: %s",receipt->phase.c_str(),receipt->message.c_str());
+            const auto send_saved=[&](PowerIntegralAction action){emit(action);intents.back().receipt_id=receipt->id;};
+            ImGui::BeginDisabled(context.busy||!context.connected||!context.unlocked||!occupied);
+            if(receipt->phase=="prepared"&&!receipt->uncertain&&receipt->issued_names.empty()&&
+               ImGui::Button("Activate saved feedback default and refresh GPU"))send_saved(PowerIntegralAction::firmware_resume);
+            ImGui::EndDisabled();
+            PowerIntegralIntent undo;
+            undo.action=PowerIntegralAction::firmware_undo;undo.generation=context.generation;
+            undo.slot=context.slot;undo.uuid=context.uuid;undo.receipt_id=receipt->id;
+            const bool offline=can_undo_disconnected_feedback(undo,context,receipt);
+            if(!context.connected&&returned_here)ImGui::TextWrapped("GPU unavailable. Undo uses the saved Windows device instance and verifies the restored defaults after refresh.");
+            ImGui::BeginDisabled(context.busy||!context.unlocked||!occupied||(!context.connected&&!offline));
+            if(ImGui::Button("Undo feedback override and refresh GPU"))send_saved(PowerIntegralAction::firmware_undo);
+            ImGui::EndDisabled();
+        }else if(occupied)ImGui::TextWrapped("Another firmware override occupies this adapter.");
     }
     ImGui::PopID();if(!inline_panel)ImGui::End();return intents;
 }

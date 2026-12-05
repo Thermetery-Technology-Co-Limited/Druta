@@ -13,7 +13,8 @@
 // from XP up and names what is missing instead of failing to load.
 //
 // Output goes to the console and to druta-probe-report.txt beside the EXE
-// (or in %TEMP%). Send that file back.
+// (or in %TEMP%). The complete returned V/F getter buffers are written to
+// the report file; inspect that file before sharing it.
 #include <windows.h>
 
 #include <algorithm>
@@ -23,8 +24,10 @@
 #include <cstring>
 #include <iterator>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "backend/structs.h"
 #include "core/slot.h"
 #include "win/d3dkmt.h"
 #include "win/display_interfaces.h"
@@ -67,6 +70,29 @@ public:
     void section(const char* title) {
         line("");
         line("== %s", title);
+    }
+
+    void vf_packet(unsigned gpu, std::uint32_t id, unsigned width, int status,
+                   const std::uint32_t request_masks[4], const void* reply,
+                   std::size_t size) {
+        // Keep the complete bounded reply, including unknown header fields and
+        // the tail. A guessed row layout cannot explain a getter that returns
+        // success with records in different positions on another GPU.
+        FILE* dest = file_ ? file_ : stdout;
+        std::fprintf(dest,
+                     "BEGIN_VF_PACKET gpu=%u id=0x%08X width=%u status=%d bytes=%u "
+                     "request_masks=%08X,%08X,%08X,%08X\n",
+                     gpu, id, width, status, static_cast<unsigned>(size),
+                     request_masks[0], request_masks[1], request_masks[2], request_masks[3]);
+        const auto* data = static_cast<const unsigned char*>(reply);
+        for (std::size_t offset = 0; offset < size; offset += 32) {
+            std::fprintf(dest, "%04X:", static_cast<unsigned>(offset));
+            for (std::size_t j = offset; j < std::min(size, offset + 32); ++j)
+                std::fprintf(dest, "%02X", data[j]);
+            std::fputc('\n', dest);
+        }
+        std::fputs("END_VF_PACKET\n", dest);
+        std::fflush(dest);
     }
 
 private:
@@ -755,6 +781,96 @@ void report_nvapi(Report& out) {
             char version[64] = "";
             if (vbios(handles[i], version) == 0) out.line("  vbios=%s", version);
         }
+        // Keep the wire values: the memory getter and setter may use different
+        // units on a particular driver. Converted UI MHz would hide that.
+        using PstatesFn = int(__cdecl*)(void*, void*);
+        if (auto get_pstates = reinterpret_cast<PstatesFn>(query(0x6FF81213))) {
+            using namespace druta::backend;
+            int pstates_status = -9;
+            for (std::uint32_t wire_version : {nvapi_ver<Pstates20V2>(3), nvapi_ver<Pstates20V2>(2),
+                                                nvapi_ver<Pstates20V1>(1)}) {
+                Pstates20V2 table{};  // V2 storage also covers the shorter V1 reply.
+                table.version = wire_version;
+                pstates_status = get_pstates(handles[i], &table);
+                if (pstates_status == -9) continue;
+                if (pstates_status == 0 && table.version == wire_version &&
+                    table.num_pstates >= 1 && table.num_pstates <= 16 &&
+                    table.num_clocks >= 1 && table.num_clocks <= 8) {
+                    out.line("  Pstates20 version=0x%08X states=%u clocks=%u", wire_version,
+                             table.num_pstates, table.num_clocks);
+                    for (std::uint32_t state = 0; state < table.num_pstates; ++state) {
+                        if (table.pstates[state].pstate != 0) continue;
+                        for (std::uint32_t clock = 0; clock < table.num_clocks; ++clock) {
+                            const auto& row = table.pstates[state].clocks[clock];
+                            if (row.domain != 0 && row.domain != 4) continue;
+                            out.line("    P0 domain=%u kind=%u flags=0x%X delta_kHz=%d min_kHz=%d max_kHz=%d",
+                                     row.domain, row.kind, row.flags, row.delta.value,
+                                     row.delta.minimum, row.delta.maximum);
+                        }
+                    }
+                } else {
+                    out.line("  Pstates20 version=0x%08X status=%d %s", wire_version,
+                             pstates_status, describe(pstates_status).c_str());
+                }
+                break;
+            }
+            if (pstates_status == -9) out.line("  Pstates20: no accepted layout");
+        }
+        using RamTypeFn = int(__cdecl*)(void*, std::uint32_t*);
+        if (auto get_ram_type = reinterpret_cast<RamTypeFn>(query(0x57F7CAAC))) {
+            std::uint32_t type = 0;
+            const int st = get_ram_type(handles[i], &type);
+            out.line("  RAM type: status=%d id=%u", st, type);
+        }
+        // The main UI requires BOTH of these readers to return a complete
+        // point set. Inspect bounded masks to distinguish a missing getter,
+        // a different width, and the all-row placeholder response.
+        using namespace druta::backend;
+        constexpr std::uint32_t widths[]{1, 2, 4, 8, 16, 32, 64, 96, 128};
+        if (auto get_curve = reinterpret_cast<PstatesFn>(query(0x21537AD4))) {
+            for (std::uint32_t width : widths) {
+                VfpCurve curve{};
+                curve.version = nvapi_ver<VfpCurve>(1);
+                for (std::uint32_t bit = 0; bit < width; ++bit) curve.masks[bit / 32] |= 1u << (bit % 32);
+                const std::uint32_t requested_masks[4]{curve.masks[0], curve.masks[1],
+                                                        curve.masks[2], curve.masks[3]};
+                const int st = get_curve(handles[i], &curve);
+                std::uint32_t valid = 0, markers = 0;
+                if (!st) for (std::uint32_t row = 0; row < width; ++row) {
+                    const auto& entry = curve.entries[row];
+                    valid += entry.volt_uV > 0 && entry.freq_kHz >= 1000;
+                    markers += entry.u0 == 1 && !entry.freq_kHz && !entry.volt_uV;
+                }
+                out.line("  VfpCurve mask=%u status=%d version=0x%08X mask0=0x%08X expected0=0x%08X valid=%u marker=%u first=(%u,%u,%u) last=(%u,%u,%u)",
+                         width, st, curve.version, curve.masks[0], requested_masks[0], valid, markers,
+                         curve.entries[0].u0, curve.entries[0].freq_kHz, curve.entries[0].volt_uV,
+                         curve.entries[width - 1].u0, curve.entries[width - 1].freq_kHz,
+                         curve.entries[width - 1].volt_uV);
+                out.vf_packet(i, 0x21537AD4, width, st, requested_masks, &curve, sizeof curve);
+            }
+        }
+        if (auto get_boost = reinterpret_cast<PstatesFn>(query(0x23F1B133))) {
+            for (std::uint32_t width : widths) {
+                BoostTable table{};
+                table.version = nvapi_ver<BoostTable>(1);
+                for (std::uint32_t bit = 0; bit < width; ++bit) table.masks[bit / 32] |= 1u << (bit % 32);
+                const std::uint32_t requested_masks[4]{table.masks[0], table.masks[1],
+                                                        table.masks[2], table.masks[3]};
+                const int st = get_boost(handles[i], &table);
+                std::uint32_t deltas = 0, markers = 0;
+                if (!st) for (std::uint32_t row = 0; row < width; ++row) {
+                    const auto& entry = table.rows[row];
+                    deltas += entry.w[5] != 0;
+                    markers += entry.w[0] == 1 &&
+                        std::all_of(entry.w + 1, entry.w + 9, [](std::int32_t word) { return word == 0; });
+                }
+                out.line("  BoostTable mask=%u status=%d version=0x%08X mask0=0x%08X expected0=0x%08X nonzero_deltas=%u marker=%u first=(%d,%d) last=(%d,%d)",
+                         width, st, table.version, table.masks[0], requested_masks[0], deltas, markers,
+                         table.rows[0].w[0], table.rows[0].w[5],
+                         table.rows[width - 1].w[0], table.rows[width - 1].w[5]);
+                out.vf_packet(i, 0x23F1B133, width, st, requested_masks, &table, sizeof table);
+            }
+        }
     }
 }
 
@@ -766,6 +882,8 @@ const char* const kNvmlExports[] = {
     "nvmlDeviceGetPciInfo_v3", "nvmlDeviceGetPciInfo_v2", "nvmlDeviceGetPciInfo", "nvmlDeviceGetName",
     "nvmlDeviceGetUUID", "nvmlDeviceGetVbiosVersion", "nvmlDeviceGetArchitecture",
     "nvmlDeviceGetClockInfo", "nvmlDeviceGetClockOffsets", "nvmlDeviceSetClockOffsets",
+    "nvmlDeviceGetGpcClkVfOffset", "nvmlDeviceGetMemClkVfOffset",
+    "nvmlDeviceGetGpcClkMinMaxVfOffset", "nvmlDeviceGetMemClkMinMaxVfOffset",
     "nvmlDeviceGetMinMaxClockOfPState", "nvmlDeviceGetSupportedGraphicsClocks",
     "nvmlDeviceGetSupportedMemoryClocks", "nvmlDeviceGetGpuLockedClocks", "nvmlDeviceSetGpuLockedClocks",
     "nvmlDeviceResetGpuLockedClocks", "nvmlDeviceSetMemoryLockedClocks",
@@ -921,6 +1039,40 @@ void report_nvml(Report& out) {
             out.line("device %u: %s slot=? (pci status %d %s, reader %s)", i, name, pci_status, describe(pci_status),
                      reader);
         if (uuid[0]) out.line("  uuid=%s", uuid);
+        using namespace druta::backend;
+        using OffsetFn = int (*)(void*, ClockOffset*);
+        if (auto get_offset = nvml.get<OffsetFn>("nvmlDeviceGetClockOffsets")) {
+            for (std::uint32_t type : {0u, 2u}) {
+                ClockOffset offset{};
+                offset.version = nvml_ver<ClockOffset>(1);
+                offset.type = type;
+                offset.pstate = 0;
+                const int st = get_offset(device, &offset);
+                out.line("  NVML P0 offset type=%u status=%d version=0x%08X off=%d min=%d max=%d",
+                         type, st, offset.version, offset.off, offset.mn, offset.mx);
+            }
+        }
+        using LegacyOffsetFn = int (*)(void*, int*);
+        for (const auto& entry : {std::pair<const char*, const char*>{"nvmlDeviceGetGpcClkVfOffset", "core"},
+                                   {"nvmlDeviceGetMemClkVfOffset", "memory"}}) {
+            if (auto get_legacy = nvml.get<LegacyOffsetFn>(entry.first)) {
+                int mhz = 0;
+                const int st = get_legacy(device, &mhz);
+                out.line("  NVML legacy %s VF offset: status=%d MHz=%d", entry.second, st, mhz);
+            }
+        }
+        using ClockFn = int (*)(void*, std::uint32_t, std::uint32_t*);
+        if (auto get_clock = nvml.get<ClockFn>("nvmlDeviceGetClockInfo")) {
+            std::uint32_t mhz = 0;
+            const int st = get_clock(device, 2, &mhz);
+            out.line("  NVML memory clock: status=%d MHz=%u", st, mhz);
+        }
+        using MinMaxFn = int (*)(void*, std::uint32_t, std::uint32_t, std::uint32_t*, std::uint32_t*);
+        if (auto get_minmax = nvml.get<MinMaxFn>("nvmlDeviceGetMinMaxClockOfPState")) {
+            std::uint32_t low = 0, high = 0;
+            const int st = get_minmax(device, 2, 0, &low, &high);
+            out.line("  NVML memory P0 range: status=%d min_MHz=%u max_MHz=%u", st, low, high);
+        }
     }
 }
 

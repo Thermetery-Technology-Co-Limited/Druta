@@ -12,7 +12,10 @@
 #include "imgui_internal.h"
 #include "imgui_freetype.h"
 #include "refresh_policy.h"
+#include "renderer_recovery.h"
 #include "ui_view.h"
+#include "bug_report.h"
+#include "crash_reporter.h"
 #include "device_recovery.h"
 #include "power_weight_host.h"
 #include <future>
@@ -20,6 +23,7 @@
 #include "classic_layout.h"
 #include "window_placement.h"
 #include "session.h"
+#include "session_mode_restore.h"
 #include "curve_profile.h"
 #include "policy_annotation_profile.h"
 #include "profile_capture_request.h"
@@ -46,6 +50,15 @@ constexpr wchar_t window_class[] = L"DrutaNativePreview";
 double now_seconds() {
     static const double frequency = [] { LARGE_INTEGER n{}; QueryPerformanceFrequency(&n); return double(n.QuadPart); }();
     LARGE_INTEGER n{}; QueryPerformanceCounter(&n); return double(n.QuadPart) / frequency;
+}
+std::string windows_version() {
+    OSVERSIONINFOW version{}; version.dwOSVersionInfoSize = sizeof(version);
+    const auto ntdll = GetModuleHandleW(L"ntdll.dll");
+    using RtlGetVersion = LONG (WINAPI*)(OSVERSIONINFOW*);
+    const auto read = ntdll ? reinterpret_cast<RtlGetVersion>(GetProcAddress(ntdll, "RtlGetVersion")) : nullptr;
+    if (!read || read(&version) != 0) return "unavailable";
+    return std::to_string(version.dwMajorVersion) + "." + std::to_string(version.dwMinorVersion)
+        + "." + std::to_string(version.dwBuildNumber);
 }
 double process_seconds() {
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -100,6 +113,7 @@ struct Options {
     druta::ui::Page page = druta::ui::Page::daily;
     std::optional<druta::ui::Presentation> presentation;
     bool preview = false, startup_profile = false;
+    druta::ui::SessionModes restore_modes; // gates to turn back on after a firmware override
 };
 bool parse_options(Options& o) {
     int count = 0;
@@ -114,6 +128,7 @@ bool parse_options(Options& o) {
         else if (key == L"--focused") o.presentation = druta::ui::Presentation::focused;
         else if (key == L"--preview") o.preview = true;
         else if (key == L"--startup-profile") o.startup_profile = true;
+        else if (key.rfind(L"--restore-", 0) == 0) valid = druta::ui::parse_session_mode_argument(key.c_str(), o.restore_modes);
         else if (i + 1 >= count) valid = false;
         else {
             const wchar_t* value = args[++i];
@@ -164,7 +179,8 @@ bool parse_options(Options& o) {
             else if (arg != L"--startup-profile") valid = false;
         }
     }
-    LocalFree(args); return valid && (o.expected_uuid.empty() || (!o.slot.empty() && !o.preview)) && (o.weight_result.empty()||(!o.slot.empty()&&!o.expected_uuid.empty()&&!o.preview));
+    LocalFree(args); return valid && (o.expected_uuid.empty() || (!o.slot.empty() && !o.preview)) && (o.weight_result.empty()||(!o.slot.empty()&&!o.expected_uuid.empty()&&!o.preview)) &&
+        (!o.restore_modes.any() || !o.weight_result.empty());
 }
 struct App {
     HWND window = nullptr;
@@ -262,7 +278,10 @@ struct App {
     bool resize_pending = false, device_lost = false, initialized = false, quit = false;
     float pending_scale = 0, scale = 1, scale_override = 0;
     double device_retry_at = 0;
-    unsigned long long frames = 0, presents = 0, fixture_sample_ticks = 0, resets = 0;
+    druta::ui::RendererRecovery renderer_recovery;
+    HRESULT device_status = S_OK; // last TestCooperativeLevel, Reset or Present result
+    std::optional<bool> noted_replacement; // outcome already in the log since the last presented frame
+    unsigned long long frames = 0, presents = 0, fixture_sample_ticks = 0, resets = 0, replacements = 0;
     bool i2c_save_waiting = false;
     uint64_t i2c_save_generation = 0, i2c_save_selection = 0, i2c_save_action = 0;
     struct CatalogPending {
@@ -290,11 +309,22 @@ struct App {
         uint64_t generation, actions;
         druta::ui::Command::Operation operation;
         bool front, classic, arm_safe_mode;
+        std::shared_ptr<const druta::ui::FirmwareFeedbackEdit> feedback;
     };
     std::optional<OverridePreparation> weight_prepare_pending;
     std::optional<druta::ui::AppTarget> canceled_clock_refresh;
     std::string weight_initial_receipt,weight_expected_slot,weight_expected_uuid;
     druta::ui::Page weight_reopen_page = druta::ui::Page::advanced;
+    std::optional<druta::ui::ModeRestore> mode_restore;
+    // After the override's result is shown, turn the recorded gates back on.
+    void consume_mode_restore() {
+        if(!session||closing||!weight_initial_receipt.empty())return;
+        const auto current=session->snapshot();
+        if(const auto command=mode_restore->next(*current); command&&session->submit(*command,current->generation,true))
+            mode_restore->submitted(*current);
+        for(const auto& [ok,message]:mode_restore->take_notes())session->note(ok,message);
+        if(mode_restore->finished())mode_restore.reset();
+    }
     druta::ui::PolicyAnnotationCommits annotation_commits;
     uint64_t annotation_generation=0,annotation_action_log=0;
     std::string annotation_status;
@@ -696,7 +726,7 @@ struct App {
             if (capture->operation != pending.operation || !capture->document)
                 throw std::runtime_error(capture->message.empty() ? "Profile capture failed" : capture->message);
             const auto result = save_toolbar_profile(discover_profile_directories().front(), quick_profile_settings_path(),
-                pending.request, *capture->document, pending.uuid, pending.pci_slot);
+                pending.request, *capture->document, pending.uuid, pending.pci_slot, capture->omitted_derived_currents);
             auto& bar = view.classic_profile_bar;
             bar.selected = ViewState::ClassicProfileBar::Selection{live->generation, result.entry.id,
                 result.entry.name, *result.entry.document, result.entry.description.targets == std::vector<std::string>{"annotation:power"}};
@@ -705,6 +735,7 @@ struct App {
             if (result.slots) view.quick_profiles = *result.slots;
             view.toolbar_save_status = "Saved " + result.entry.name;
             if (result.slots && pending.request.slot) view.toolbar_save_status += " to slot " + std::to_string(*pending.request.slot + 1);
+            if (!result.notice.empty()) view.toolbar_save_status += "; " + result.notice;
             if (!result.settings_error.empty()) {
                 view.toolbar_save_status += pending.request.slot ? ". Slot assignment failed: " : ". Could not remember the Save selection: ";
                 view.toolbar_save_status += result.settings_error;
@@ -1057,6 +1088,33 @@ struct App {
                 policy.note_activity(now_seconds());
             }
         }
+        if(actions.save_bug_report_requested) {
+            actions.save_bug_report_requested=false;
+            const auto before=session?session->snapshot():view.live;
+            if(!before || view.preview || view.select_slot)
+                actions.status="No selected GPU session is available for a bug report.";
+            else try {
+                const auto report=druta::ui::capture_bug_report(*before,windows_version());
+                wchar_t filename[32768]=L"Druta-bug-report.zip";
+                OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
+                dialog.lpstrFile=filename;dialog.nMaxFile=static_cast<DWORD>(std::size(filename));
+                dialog.lpstrFilter=L"Bug report ZIP (*.zip)\0*.zip\0\0";dialog.lpstrDefExt=L"zip";
+                dialog.lpstrTitle=L"Save Druta bug report for GitHub";
+                dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT;
+                if(GetSaveFileNameW(&dialog)) {
+                    const auto after=session?session->snapshot():view.live;
+                    if(!after || view.select_slot || !druta::ui::app_target_matches(report.target,*after))
+                        actions.status="Adapter/session changed during the dialog; no bug report was saved.";
+                    else {
+                        const auto zip=druta::ui::encode_bug_report_zip(report);
+                        if(write_bytes(filename,zip.data(),static_cast<DWORD>(zip.size())))
+                            actions.status="Bug report ZIP saved locally. Review its files before attaching it to GitHub.";
+                        else actions.status="Could not write the bug report ZIP.";
+                    }
+                } else if(CommDlgExtendedError())actions.status="The bug report save dialog could not open.";
+                policy.note_activity(now_seconds());
+            } catch(const std::exception& error) { actions.status=std::string("Could not create bug report: ")+error.what(); }
+        }
         if(actions.second_window) {
             const auto target=*actions.second_window;actions.second_window.reset();
             const auto fresh=session?session->snapshot():view.live;std::string why;
@@ -1077,12 +1135,19 @@ struct App {
         }
     }
     void handoff_power_weights(const druta::ui::PowerWeightReceipt& receipt,druta::ui::PowerWeightOperation operation,
-                               bool clock_front, bool classic, bool arm_safe_mode = false) {
+                               bool clock_front, bool classic, bool arm_safe_mode = false, const druta::ui::PowerWeightsIntent* saved_action=nullptr) {
         using namespace druta::ui;
         const auto current=session?session->snapshot():nullptr;
         std::string why;
-        if(!current||current->busy||current->opening||view.select_slot||receipt.identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&receipt.uuid!=current->data.identity.uuid))
+        if(!current||current->busy||current->opening||current->identity_mismatch||view.select_slot||receipt.identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&receipt.uuid!=current->data.identity.uuid))
             why="Selected adapter changed or is busy; inspect the saved override again";
+        else if(saved_action&&!saved_action->matches_receipt(receipt,current->generation))
+            why="The displayed override changed. Inspect the saved override again.";
+        else if(receipt.is_maxwell_power()&&!current->data.connected&&
+                (operation!=PowerWeightOperation::remove||!saved_action))
+            why="Connect the selected GPU before applying or verifying its ceiling override";
+        else if(receipt.is_maxwell_power()&&current->data.connected&&receipt.uuid!=current->data.identity.uuid)
+            why="The live GPU identity differs from the saved ceiling override";
         else if(receipt.is_pascal_clocks() && operation!=PowerWeightOperation::verify)
             restart_device_target(*current,why,view.app_actions.administrator);
         const bool clock_apply=receipt.is_pascal_clocks() && operation==PowerWeightOperation::apply;
@@ -1100,6 +1165,11 @@ struct App {
         request.classic=classic;
         request.daily=receipt.is_pascal_clocks()&&clock_front;
         request.arm_safe_mode=arm_safe_mode;
+        request.modes={current->data.xoc_known&&current->data.xoc_enabled,
+                       current->data.rail_mode_known&&current->data.rail_mode_enabled,current->data.i2c.gate};
+        // Gates this window has not yet turned back on stay wanted for the same adapter.
+        if(mode_restore&&mode_restore->targets(receipt.identity.slot,receipt.uuid))
+            request.modes=request.modes|mode_restore->pending();
         if(!launch_power_weight_host(request,why)) {
             if(clock_apply)canceled_clock_refresh=app_target(*current);
             throw std::runtime_error(why);
@@ -1123,13 +1193,16 @@ struct App {
         }
         auto selected_receipt=current->data.power_weights?current->data.power_weights->receipt:std::shared_ptr<const PowerWeightReceipt>{};
         if(!selected_receipt&&view.power_weights_saved)selected_receipt=view.power_weights_saved->receipt;
-        if(selected_receipt&&(selected_receipt->identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&selected_receipt->uuid!=current->data.identity.uuid)))selected_receipt.reset();
+        if(selected_receipt&&(current->identity_mismatch||selected_receipt->identity.slot!=current->selected_slot||(current->data.identity.uuid[0]&&selected_receipt->uuid!=current->data.identity.uuid)))selected_receipt.reset();
         if(!weight_initial_receipt.empty()&&!current->opening&&!current->busy){
             sync_power_weights_view(view.power_weights_view,current->data.power_weights.get(),current->generation);
             const auto id=std::move(weight_initial_receipt);weight_initial_receipt.clear();
-            bool clock_result=false,timing_result=false;
+            bool clock_result=false,timing_result=false,feedback_result=false,ceiling_result=false;
+            view.returned_feedback.reset();
             try{auto receipt=read_weight_receipt({},id);if(receipt.identity.slot!=weight_expected_slot||receipt.uuid!=weight_expected_uuid)throw std::runtime_error("Saved override belongs to another startup target");
                 clock_result=receipt.is_pascal_clocks();
+                feedback_result=receipt.feedback_edit.has_value();
+                ceiling_result=receipt.is_maxwell_power();
                 timing_result=clock_result && weight_reopen_page!=Page::daily && receipt_timing_sample(receipt,PascalTimingPhase::applied).has_value();
                 auto data=std::make_shared<PowerWeightsData>();
                 if(clock_result){
@@ -1139,6 +1212,16 @@ struct App {
                         view.power_weights_view.status=receipt.message.empty()?"Clock changes were canceled before activation":receipt.message;
                     if(active) data->receipt=std::make_shared<const PowerWeightReceipt>(std::move(*active));
                     else if(receipt.phase=="removed") data->receipt=std::make_shared<const PowerWeightReceipt>(std::move(receipt));
+                }else if(feedback_result&&receipt.phase!="removed"){
+                    const auto active=discover_weight_receipt({},weight_expected_slot,weight_expected_uuid);
+                    if(!active||active->id!=id||!active->feedback_edit||active->uuid!=weight_expected_uuid||
+                       active->identity.slot!=weight_expected_slot||active->windows.slot!=weight_expected_slot||
+                       active->windows.instance_id.empty()||active->windows.driver_key.empty()||
+                       active->windows.instance_id!=receipt.windows.instance_id||active->windows.driver_key!=receipt.windows.driver_key)
+                        throw std::runtime_error("Returned feedback receipt is no longer active for this Windows device");
+                    data->receipt=std::make_shared<const PowerWeightReceipt>(*active);
+                    data->receipt_from_active_pointer=true;
+                    view.returned_feedback=data->receipt;
                 } else {
                     data->receipt=std::make_shared<const PowerWeightReceipt>(std::move(receipt));
                 }
@@ -1146,7 +1229,15 @@ struct App {
                 view.power_weights_saved=std::move(data);
             }catch(const std::exception& e){view.power_weights_view.status=e.what();}
             view.page=timing_result?Page::timings:clock_result?weight_reopen_page:Page::advanced;
-            view.open_power_weights_requested=!clock_result;view.open_pascal_clocks_requested=clock_result&&!timing_result;
+            view.open_board_maximum_requested=ceiling_result;
+            view.open_power_weights_requested=!clock_result&&!feedback_result&&!ceiling_result;view.open_pascal_clocks_requested=clock_result&&!timing_result;
+            if(feedback_result){
+                view.open_power_integral_requested=true;
+                if(current->data.connected&&current->selected_slot==weight_expected_slot&&current->data.identity.uuid==weight_expected_uuid){
+                    Command read;read.operation=Command::Operation::power_integral_read;
+                    session->submit(read,current->generation,true);
+                }
+            }
             if(clock_result && current->data.connected && !current->busy &&
                current->selected_slot==weight_expected_slot && current->data.identity.uuid==weight_expected_uuid){
                 Command read;
@@ -1157,14 +1248,21 @@ struct App {
         }
         if(weight_prepare_pending){
             const auto pending=*weight_prepare_pending;
-            if(current->generation!=pending.generation){weight_prepare_pending.reset();view.power_weights_view.status="Adapter changed; saved override was not activated";}
+            if(current->generation!=pending.generation){weight_prepare_pending.reset();(pending.feedback?view.power_integral_view.status:view.power_weights_view.status)="Adapter changed; saved override was not activated";}
             else if(!current->busy&&current->completed_actions>pending.actions){
                 weight_prepare_pending.reset();
                 try{if(current->last_action_operation!=pending.operation||!current->last_action_ok||!current->data.power_weights||!current->data.power_weights->receipt)
                     throw std::runtime_error("Activation preparation did not complete; inspect the saved override for details");
+                    const auto& saved=current->data.power_weights->receipt->feedback_edit;
+                    if(pending.feedback&&!view.controls_unlocked)
+                        throw std::runtime_error("Controls were locked. The prepared feedback override is available for inspection.");
+                    if(bool(saved)!=bool(pending.feedback)||(saved&&(saved->policy!=pending.feedback->policy||
+                       saved->expected_raw!=pending.feedback->expected_raw||saved->requested_raw!=pending.feedback->requested_raw||
+                       saved->lower!=pending.feedback->lower)))
+                        throw std::runtime_error("Prepared feedback edit differs from the reviewed request");
                     handoff_power_weights(*current->data.power_weights->receipt,PowerWeightOperation::apply,
                                           pending.front,pending.classic,pending.arm_safe_mode);
-                }catch(const std::exception& e){view.power_weights_view.status=e.what();}
+                }catch(const std::exception& e){(pending.feedback?view.power_integral_view.status:view.power_weights_view.status)=e.what();}
             }
         }
         auto intents=std::move(view.power_weights_intents);view.power_weights_intents.clear();
@@ -1176,6 +1274,69 @@ struct App {
                 throw std::runtime_error("Selected GPU session changed. Read the clock table again.");
             view.power_weights_view.status.clear();Command command;
             switch(intent.operation){
+            case PowerWeightsIntent::Operation::feedback:{
+                if(!intent.feedback)throw std::runtime_error("Missing feedback action");
+                const auto& action=*intent.feedback;
+                if(action.action==PowerIntegralAction::firmware_undo&&!current->data.connected){
+                    PowerIntegralViewContext recovery;
+                    recovery.generation=current->generation;recovery.slot=current->selected_slot;
+                    recovery.uuid=current->data.identity.uuid;recovery.busy=current->busy||current->opening;
+                    recovery.identity_mismatch=current->identity_mismatch;
+                    recovery.unlocked=view.controls_unlocked;recovery.returned_feedback=view.returned_feedback.get();
+                    if(!can_undo_disconnected_feedback(action,recovery,selected_receipt.get()))
+                        throw std::runtime_error("Disconnected recovery requires the feedback receipt returned for this GPU");
+                    const auto active=discover_weight_receipt({},recovery.slot,view.returned_feedback->uuid);
+                    if(!active||!can_undo_disconnected_feedback(action,recovery,&*active))
+                        throw std::runtime_error("The active Windows feedback receipt changed before Undo");
+                    handoff_power_weights(*active,PowerWeightOperation::remove,false,view.presentation==Presentation::classic);
+                    continue;
+                }
+                if(action.generation!=current->generation||action.slot!=current->selected_slot||action.uuid.empty()||
+                   action.uuid!=current->data.identity.uuid||!current->data.connected)
+                    throw std::runtime_error("Selected GPU changed. Read the feedback table again.");
+                view.power_integral_view.status.clear();
+                if(action.action==PowerIntegralAction::firmware_inspect){
+                    view.power_weights_saved.reset();
+                    command.operation=Command::Operation::power_weights_inspect;
+                    break;
+                }
+                if(action.action==PowerIntegralAction::firmware_undo||action.action==PowerIntegralAction::firmware_resume){
+                    if(!view.controls_unlocked||!selected_receipt||!selected_receipt->feedback_edit||
+                       selected_receipt->id!=action.receipt_id||selected_receipt->phase=="removed")
+                        throw std::runtime_error("Read the selected GPU's saved feedback override again");
+                    const bool resume=action.action==PowerIntegralAction::firmware_resume;
+                    if(resume&&(selected_receipt->phase!="prepared"||selected_receipt->uncertain||!selected_receipt->issued_names.empty()))
+                        throw std::runtime_error("This saved feedback override cannot be activated");
+                    handoff_power_weights(*selected_receipt,resume?PowerWeightOperation::apply:PowerWeightOperation::remove,
+                                          false,view.presentation==Presentation::classic);
+                    continue;
+                }
+                const auto& table=current->data.power_integral;
+                if(!table||!table->current||(selected_receipt&&selected_receipt->phase!="removed"))
+                    throw std::runtime_error("Read current feedback defaults and inspect the saved override");
+                const auto row=std::find_if(table->rows.begin(),table->rows.end(),[&](const auto& r){return r.policy==action.policy;});
+                const bool lower=action.field==PowerIntegralField::lower;
+                if(row==table->rows.end()||!row->compact_defaults||row->type||row->channel||row->unit||
+                   row->binding!=action.firmware_binding||(lower?row->reported_lower:row->reported_upper)!=action.expected||
+                   action.raw==action.expected||action.raw<row->reported_lower||action.raw>row->reported_upper||(!lower&&!action.raw))
+                    throw std::runtime_error("The selected board feedback default changed. Read and preview again.");
+                command.firmware_feedback_edit=std::make_shared<const FirmwareFeedbackEdit>(
+                    FirmwareFeedbackEdit{action.policy,action.expected,uint16_t(action.raw),lower});
+                if(action.action==PowerIntegralAction::firmware_preview){
+                    command.operation=Command::Operation::firmware_feedback_preview;break;
+                }
+                if(action.action!=PowerIntegralAction::firmware_apply||!view.controls_unlocked)
+                    throw std::runtime_error("Unlock controls before applying the feedback override");
+                const auto preview=current->data.power_weights?current->data.power_weights->preview:nullptr;
+                if(!preview||!preview->ok||preview->no_change||!preview->feedback_edit||action.preview_sha256.empty()||
+                   preview->expected_image_sha256!=action.preview_sha256||preview->feedback_edit->policy!=action.policy||
+                   preview->feedback_edit->expected_raw!=action.expected||preview->feedback_edit->requested_raw!=action.raw||
+                   preview->feedback_edit->lower!=lower)
+                    throw std::runtime_error("Feedback preview changed. Review the new image before applying.");
+                command.operation=Command::Operation::power_weights_prepare;command.enabled=true;
+                command.feedback_preview_sha256=action.preview_sha256;
+                break;
+            }
             case PowerWeightsIntent::Operation::read_firmware_timings:
                 view.power_weights_saved.reset();
                 command.operation=Command::Operation::pascal_timing_read;break;
@@ -1189,6 +1350,11 @@ struct App {
                 command.enabled=view.controls_unlocked;
                 command.pascal_clock_edits=std::make_shared<const std::vector<PascalClockEdit>>(std::move(intent.clock_edits));break;}
             case PowerWeightsIntent::Operation::read:command.operation=Command::Operation::power_weights_read;break;
+            case PowerWeightsIntent::Operation::maxwell_read:command.operation=Command::Operation::maxwell_power_read;break;
+            case PowerWeightsIntent::Operation::maxwell_preview:
+                if(!intent.maxwell_edit)throw std::runtime_error("Read and select a Maxwell power-table maximum first");
+                command.operation=Command::Operation::maxwell_power_preview;
+                command.maxwell_power_edit=std::make_shared<const MaxwellPowerEdit>(*intent.maxwell_edit);break;
             case PowerWeightsIntent::Operation::preview:command.operation=Command::Operation::power_weights_preview;command.power_weight_requests=std::make_shared<const std::vector<PowerWeightRequest>>(std::move(intent.requests));break;
             case PowerWeightsIntent::Operation::inspect:
                 if(!current->data.connected&&selected_receipt){const auto found=discover_weight_receipt({},selected_receipt->identity.slot,selected_receipt->uuid);auto data=std::make_shared<PowerWeightsData>();
@@ -1196,18 +1362,22 @@ struct App {
                 view.power_weights_saved.reset();command.operation=Command::Operation::power_weights_inspect;break;
             case PowerWeightsIntent::Operation::prepare:command.operation=Command::Operation::power_weights_prepare;command.enabled=view.controls_unlocked;break;
             default:
-                if(!selected_receipt)throw std::runtime_error("Inspect the saved override first");
+                if(!selected_receipt||!intent.matches_receipt(*selected_receipt,current->generation))throw std::runtime_error("The displayed override changed. Inspect the saved override again.");
+                if(intent.operation==PowerWeightsIntent::Operation::verify&&selected_receipt->is_maxwell_power()&&!current->data.connected)
+                    throw std::runtime_error("Connect the selected GPU before verifying its saved ceiling override");
+                if(intent.operation==PowerWeightsIntent::Operation::activate_saved&&!current->data.connected)throw std::runtime_error("Connect the selected GPU before activation");
+                if(selected_receipt->feedback_edit)throw std::runtime_error("Use the feedback panel for this firmware override");
                 if(intent.operation!=PowerWeightsIntent::Operation::verify&&!view.controls_unlocked)throw std::runtime_error("Unlock controls before activation or removal");
                 handoff_power_weights(*selected_receipt,intent.operation==PowerWeightsIntent::Operation::remove?PowerWeightOperation::remove:intent.operation==PowerWeightsIntent::Operation::verify?PowerWeightOperation::verify:PowerWeightOperation::apply,
-                                      intent.clock_front,view.presentation==Presentation::classic);continue;
+                                      intent.clock_front,view.presentation==Presentation::classic,false,&intent);continue;
             }
             if(!submit_command(command,current->generation))throw std::runtime_error("Session changed before the request was queued");
             if(command.operation==Command::Operation::power_weights_prepare||command.operation==Command::Operation::pascal_clock_prepare){
                 weight_prepare_pending=OverridePreparation{current->generation,current->completed_actions,command.operation,
                     intent.clock_front,view.presentation==Presentation::classic,
-                    command.operation==Command::Operation::pascal_clock_prepare && intent.arm_safe_mode};
-                view.power_weights_view.status="Saving the recovery record before activation...";}
-        }catch(const std::exception& e){view.power_weights_view.status=e.what();}
+                    command.operation==Command::Operation::pascal_clock_prepare && intent.arm_safe_mode,command.firmware_feedback_edit};
+                (intent.feedback?view.power_integral_view.status:view.power_weights_view.status)="Saving the recovery record before activation...";}
+        }catch(const std::exception& e){(intent.feedback?view.power_integral_view.status:view.power_weights_view.status)=e.what();}
     }
     void consume_actions() {
         consume_app_actions();
@@ -1243,7 +1413,11 @@ struct App {
                 view.shunt.status="Shunt display configuration saved; board-power requests are unchanged.";
             } catch(const std::exception& error) { view.shunt.status=error.what(); }
         }
-        if (view.select_slot) { session->select_device(*view.select_slot); view.select_slot.reset(); }
+        if (view.select_slot) {
+            druta::ui::crash_reporter_selection(*view.select_slot);
+            session->select_device(*view.select_slot);
+            view.select_slot.reset();
+        }
         if (view.reconnect_requested) {
             view.reconnect_requested = false;
             session->reconnect();
@@ -1473,31 +1647,64 @@ struct App {
         SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
-    bool create_device() {
-        d3d = Direct3DCreate9(D3D_SDK_VERSION);
-        if (!d3d) return false;
-        present.Windowed = TRUE; present.SwapEffect = D3DSWAPEFFECT_DISCARD;
-        present.BackBufferFormat = D3DFMT_UNKNOWN;
-        present.BackBufferWidth = width; present.BackBufferHeight = height;
-        // One pacing owner: the policy sleeps after completed frames.
-        present.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+    // A new Direct3D object and device for the window; on failure neither is kept
+    // and the present parameters are unchanged.
+    HRESULT make_device(IDirect3D9*& made_d3d, IDirect3DDevice9*& made_device) {
+        made_device = nullptr;
+        made_d3d = Direct3DCreate9(D3D_SDK_VERSION);
+        if (!made_d3d) return E_FAIL;
+        D3DPRESENT_PARAMETERS params{};
+        const auto create = [&](DWORD vertex_processing) {
+            params = present;
+            params.Windowed = TRUE; params.SwapEffect = D3DSWAPEFFECT_DISCARD;
+            params.BackBufferFormat = D3DFMT_UNKNOWN;
+            params.BackBufferWidth = width; params.BackBufferHeight = height;
+            // One pacing owner: the policy sleeps after completed frames.
+            params.PresentationInterval = D3DPRESENT_INTERVAL_IMMEDIATE;
+            return made_d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
+                vertex_processing, &params, &made_device);
+        };
         // Only vertex processing falls back; do not silently substitute a CPU renderer.
-        HRESULT hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
-            D3DCREATE_HARDWARE_VERTEXPROCESSING, &present, &device);
-        if (FAILED(hr)) hr = d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window,
-            D3DCREATE_SOFTWARE_VERTEXPROCESSING, &present, &device);
-        return SUCCEEDED(hr);
+        HRESULT hr = create(D3DCREATE_HARDWARE_VERTEXPROCESSING);
+        if (FAILED(hr)) hr = create(D3DCREATE_SOFTWARE_VERTEXPROCESSING);
+        if (FAILED(hr)) { made_d3d->Release(); made_d3d = nullptr; made_device = nullptr; return hr; }
+        present = params; return hr;
+    }
+    bool create_device() { return SUCCEEDED(make_device(d3d, device)); }
+    // The device did not come back (see RendererRecovery). Swap in a new one only
+    // once it exists; otherwise keep the old one and let Reset keep trying.
+    bool replace_device(double now) {
+        renderer_recovery.replaced(now);
+        IDirect3D9* made_d3d = nullptr; IDirect3DDevice9* made_device = nullptr;
+        const HRESULT made = make_device(made_d3d, made_device);
+        if (SUCCEEDED(made)) {
+            ImGui_ImplDX9_Shutdown();
+            device->Release(); d3d->Release();
+            d3d = made_d3d; device = made_device;
+            ImGui_ImplDX9_Init(device);
+            device_lost = resize_pending = false; ++replacements;
+        }
+        if (session && noted_replacement != SUCCEEDED(made)) {
+            char text[220];
+            snprintf(text, sizeof(text), SUCCEEDED(made)
+                ? "Drawing stopped: the window's Direct3D 9 device did not recover (last result 0x%08lX). It now draws on a new device."
+                : "Drawing stopped: the window's Direct3D 9 device did not recover (last result 0x%08lX), and a new device failed (0x%08lX). Retrying.",
+                static_cast<unsigned long>(device_status), static_cast<unsigned long>(made));
+            session->note(SUCCEEDED(made), text);
+            noted_replacement = SUCCEEDED(made);
+        }
+        return SUCCEEDED(made);
     }
     bool recover_device(double now) {
         if (now < device_retry_at) return false;
-        const HRESULT status = device->TestCooperativeLevel();
+        const HRESULT status = device_status = device->TestCooperativeLevel();
         if (status == D3DERR_DEVICELOST) { device_retry_at = now + 0.25; return false; }
         if (FAILED(status) && status != D3DERR_DEVICENOTRESET) {
             device_retry_at = now + 0.25; return false;
         }
         ImGui_ImplDX9_InvalidateDeviceObjects();
         present.BackBufferWidth = width; present.BackBufferHeight = height;
-        if (FAILED(device->Reset(&present))) { device_retry_at = now + 0.25; return false; }
+        if (FAILED(device_status = device->Reset(&present))) { device_retry_at = now + 0.25; return false; }
         if (!ImGui_ImplDX9_CreateDeviceObjects()) { device_retry_at = now + 0.25; return false; }
         device_lost = resize_pending = false; ++resets; return true;
     }
@@ -1529,7 +1736,11 @@ struct App {
         if (copy) copy->Release(); back->Release(); return ok;
     }
     bool render(const std::wstring& capture_path = {}) {
-        if ((device_lost || resize_pending) && !recover_device(now_seconds())) return false;
+        if (device_lost || resize_pending) {
+            const double now = now_seconds();
+            if (renderer_recovery.replacement_due(now)) replace_device(now);
+            if ((device_lost || resize_pending) && !recover_device(now)) { renderer_recovery.failed(now); return false; }
+        }
         if (pending_scale > 0) {
             scale = pending_scale; pending_scale = 0;
             druta::ui::apply_theme(scale); ImGui::GetStyle().FontScaleDpi = scale;
@@ -1549,13 +1760,19 @@ struct App {
         device->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
         device->SetRenderState(D3DRS_SCISSORTESTENABLE, FALSE);
         device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(12,16,22), 1, 0);
-        if (FAILED(device->BeginScene())) { device_lost = true; device_retry_at = now_seconds()+0.25; return false; }
+        if (const HRESULT scene = device->BeginScene(); FAILED(scene)) {
+            device_status = scene; device_lost = true; device_retry_at = now_seconds()+0.25;
+            renderer_recovery.failed(now_seconds()); return false;
+        }
         ImGui_ImplDX9_RenderDrawData(ImGui::GetDrawData()); device->EndScene();
         ++frames;
         const bool captured = capture_path.empty() || capture(capture_path);
         const HRESULT result = device->Present(nullptr, nullptr, nullptr, nullptr);
-        if (SUCCEEDED(result)) ++presents;
-        else { device_lost = true; device_retry_at = now_seconds() + 0.25; }
+        if (SUCCEEDED(result)) { ++presents; renderer_recovery.presented(); noted_replacement.reset(); }
+        else {
+            device_status = result; device_lost = true; device_retry_at = now_seconds() + 0.25;
+            renderer_recovery.failed(now_seconds());
+        }
         return captured;
     }
 };
@@ -1663,12 +1880,12 @@ void load_font() {
 // An opt-in bounded renderer harness. Live mode only reads; fixture mode opens
 // no GPU handle. The report keeps real completed reads and fixture ticks separate.
 struct Smoke {
-    static constexpr int phase_count=23;
+    static constexpr int phase_count=24;
     const wchar_t* captures[phase_count] = {L"01-focused.bmp", L"02-always.bmp", L"03-minimized.bmp", nullptr,
         L"05-restored.bmp", nullptr, L"07-default.bmp", L"08-classic.bmp", L"09-advanced.bmp",
-        L"10-monitor.bmp", L"11-small.bmp", L"12-shunt.bmp", L"13-catalog-focused.bmp", L"14-catalog-classic.bmp", L"15-policy-workspace.bmp", L"16-timing-capture.bmp", L"17-power-saving.bmp", L"18-clock-gating.bmp", L"19-policy-profiles.bmp", L"20-integral-profiles.bmp", L"21-voltage-requests.bmp", L"22-device-delays.bmp", L"23-power-weights.bmp"};
+        L"10-monitor.bmp", L"11-small.bmp", L"12-shunt.bmp", L"13-catalog-focused.bmp", L"14-catalog-classic.bmp", L"15-policy-workspace.bmp", L"16-timing-capture.bmp", L"17-power-saving.bmp", L"18-clock-gating.bmp", L"19-policy-profiles.bmp", L"20-integral-profiles.bmp", L"21-voltage-requests.bmp", L"22-device-delays.bmp", L"23-power-weights.bmp", L"24-device-replaced.bmp"};
     const char* names[phase_count] = {"visible_default", "always_visible", "always_minimized", "explicit_pause",
-        "hotkey_restore", "default_minimized", "default_restored", "classic", "advanced", "monitor", "resize_1024x768", "shunt_editor", "catalog_focused", "catalog_classic", "policy_workspace", "timing_capture_controls", "power_saving_controls", "clock_gating_controls", "policy_profile_controls", "integral_profile_controls", "voltage_request_controls", "voltage_delay_controls", "power_weight_controls"};
+        "hotkey_restore", "default_minimized", "default_restored", "classic", "advanced", "monitor", "resize_1024x768", "shunt_editor", "catalog_focused", "catalog_classic", "policy_workspace", "timing_capture_controls", "power_saving_controls", "clock_gating_controls", "policy_profile_controls", "integral_profile_controls", "voltage_request_controls", "voltage_delay_controls", "power_weight_controls", "device_replaced"};
     int phase = 0; bool captured = false, passed = true, finished = false, live = false;
     double start = 0, cpu = 0;
     unsigned long long frames = 0, presents = 0, samples = 0;
@@ -1731,6 +1948,8 @@ struct Smoke {
         if(phase==20)ok=ok&&app.view.voltage_tables_intents.empty()&&!app.view.open_voltage_tables_requested;
         if(phase==21)ok=ok&&app.view.voltage_limits_intents.empty()&&!app.view.open_voltage_limits_requested;
         if(phase==22)ok=ok&&app.view.commands.empty()&&app.view.power_weights_intents.empty()&&!app.view.open_power_weights_requested;
+        // Frames, presents and the capture above come from the replacement device.
+        if (phase == 23) ok = ok && app.replacements == 1;
         passed = passed && ok;
         char row[400];
         snprintf(row, sizeof(row), "    {\"phase\": \"%s\", \"frames\": %llu, \"presents\": %llu, \"%s\": %llu, \"cpu_seconds\": %.6f, \"passed\": %s}%s\n",
@@ -1746,6 +1965,7 @@ struct Smoke {
             report += "  ],\n  \"completed_worker_actions\": " + std::to_string(snapshot ? snapshot->completed_actions : 0)
                 + ",\n  \"worker_actions\": " + actions.dump(-1, ' ', false, druta::ui::ProfileJson::error_handler_t::replace)
                 + ",\n  \"device_resets\": " + std::to_string(app.resets)
+                + ",\n  \"device_replacements\": " + std::to_string(app.replacements)
                 + ",\n  \"hotkey_registered\": " + (app.view.hotkey_available ? "true" : "false")
                 + ",\n  \"passed\": " + (passed ? "true" : "false") + "\n}\n";
             passed = write_bytes(directory + L"\\smoke.json", report.data(), DWORD(report.size())) && passed;
@@ -1787,6 +2007,8 @@ struct Smoke {
         if(phase==20){app.view.presentation=druta::ui::Presentation::focused;app.view.open_voltage_tables_requested=live;}
         if(phase==21){app.view.presentation=druta::ui::Presentation::classic;app.view.open_voltage_limits_requested=live;}
         if(phase==22){app.view.presentation=druta::ui::Presentation::focused;app.view.open_power_weights_requested=live;}
+        // Replace a working device, as a stranded one is replaced: the new device must draw.
+        if (phase == 23) app.replace_device(now_seconds());
         begin(app);
     }
 };
@@ -1794,6 +2016,7 @@ struct Smoke {
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     {int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+     int crash_exit=2;if(args&&druta::ui::dispatch_crash_reporter(count,args,crash_exit)){LocalFree(args);return crash_exit;}
      int weight_exit=2;if(args&&druta::ui::dispatch_power_weight_host(count,args,weight_exit)){LocalFree(args);return weight_exit;}
      if(args&&count>1&&std::wstring(args[1])==L"--device-restart-child"){
         int result=2;if(count==4){const std::wstring slot=args[2];if(std::all_of(slot.begin(),slot.end(),[](wchar_t c){return c>0&&c<128;})){std::string ascii;for(wchar_t c:slot)ascii.push_back(static_cast<char>(c));result=druta::ui::device_restart_child(ascii,args[3]);}}
@@ -1814,6 +2037,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }catch(...){return 2;}
     }
     if(options.restart_child||options.parent_pid||!options.restart_instance.empty())return 2;
+    druta::ui::install_crash_reporter();
     ImGui_ImplWin32_EnableDpiAwareness();
     App app; active = &app;
     std::optional<druta::ui::StartupProfile> sign_in_binding;
@@ -1863,6 +2087,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (app.device) app.device->Release(); if (app.d3d) app.d3d->Release();
         if (app.window) DestroyWindow(app.window); UnregisterClassW(window_class, instance); active = nullptr; return 4;
     }
+    if (!options.preview && options.smoke_dir.empty())
+        druta::ui::start_crash_watchdog(app.window);
     IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImPlot::CreateContext();
     ImGuiIO& io = ImGui::GetIO(); io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; io.LogFilename = nullptr; // no automatic state/tuning persistence
@@ -1909,6 +2135,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
         }
         app.session->set_live_readouts(!app.startup_hidden && app.view.presentation == druta::ui::Presentation::classic);
+        if (!options.slot.empty()) druta::ui::crash_reporter_selection(options.slot);
         app.session->start(options.slot,options.expected_uuid);
         app.startup_launch.start(*app.session,std::move(sign_in_binding),app.startup_hidden);
         app.view.live = app.session->snapshot();
@@ -1916,6 +2143,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (!app.startup_hidden) { ShowWindow(app.window, SW_SHOW); UpdateWindow(app.window); }
     app.weight_initial_receipt=options.weight_result;app.weight_expected_slot=options.slot;app.weight_expected_uuid=options.expected_uuid;
     app.weight_reopen_page=options.page;
+    if(options.restore_modes.any()&&app.session)app.mode_restore.emplace(options.restore_modes,options.slot,options.expected_uuid);
     Smoke smoke(app); MessageWait waiter; const bool testing = !options.smoke_dir.empty();
     if (testing) app.view.timings_view.classic_auto_capture = false;
     bool success = true, captured_output = false; unsigned settled_frames = 0;
@@ -1929,11 +2157,17 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (app.quit) break;
         if (app.session) {
             app.view.live = app.session->snapshot();
+            if (app.view.live && app.view.live->data.connected &&
+                app.view.live->data.identity.slot[0]) {
+                const auto& id = app.view.live->data.identity;
+                druta::ui::crash_reporter_adapter(id.slot, id.name, id.driver);
+            }
             app.consume_annotation_completions();app.save_policy_notes();
             app.tick_startup_profile();
             app.poll_profile_library();
             if (!app.startup_hidden && !app.startup_launch.pending()) app.timing_setup.consume(*app.session,app.view,app.window);
             if(app.weight_prepare_pending||app.canceled_clock_refresh||!app.weight_initial_receipt.empty())app.consume_power_weights();
+            if(app.mode_restore)app.consume_mode_restore();
             if (app.closing && app.session->finished()) break;
             if (app.closing && app.view.live->close_refused) {
                 app.closing=false;

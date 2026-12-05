@@ -10,9 +10,20 @@
 #include <cstring>
 #include <initializer_list>
 namespace druta::ui {
+PowerWeightsIntent PowerWeightsIntent::for_receipt(Operation operation,const PowerWeightReceipt& receipt,uint64_t generation,bool front){
+ PowerWeightsIntent result;
+ result.operation=operation;result.clock_front=front;result.receipt_generation=generation;
+ result.receipt_id=receipt.id;result.receipt_slot=receipt.identity.slot;result.receipt_uuid=receipt.uuid;
+ return result;
+}
+bool PowerWeightsIntent::matches_receipt(const PowerWeightReceipt& receipt,uint64_t generation) const{
+ return receipt_generation==generation&&!receipt_id.empty()&&receipt_id==receipt.id&&
+        !receipt_slot.empty()&&receipt_slot==receipt.identity.slot&&!receipt_uuid.empty()&&receipt_uuid==receipt.uuid;
+}
 void sync_power_weights_view(PowerWeightsViewState& view,const PowerWeightsData* data,uint64_t generation){
  if(!view.initialized||view.generation!=generation){view={};view.initialized=true;view.generation=generation;}
  if(!data)return;
+ if(data->maxwell_current&&!view.maxwell_dirty)view.maxwell_w=(data->maxwell_current->expected_max_mw+500)/1000;
  for(const auto& row:data->rows){auto it=std::find_if(view.drafts.begin(),view.drafts.end(),[&](const auto& d){return d.index==row.index;});
   if(it==view.drafts.end()){view.drafts.push_back({});it=view.drafts.end()-1;it->index=row.index;}
   if(!it->dirty&&!row.stale&&row.weight_raw){it->multiplier=*row.weight_raw/4096.0;it->expected=row.weight_raw;}
@@ -63,6 +74,7 @@ void draw_firmware_power_policies(const PowerWeightsData& data) {
    ImGui::TableSetColumnIndex(0);
    if (bios) ImGui::Text("%u / %u",policy.index,bios->channel);
    else ImGui::Text("%u",policy.index);
+   for (const auto& role : policy.header_roles) ImGui::TextUnformatted(role.c_str());
    unsigned col=1;
    for (uint32_t raw : {bios ? bios->minimum : UINT32_MAX,bios ? bios->default_value : UINT32_MAX,
                         bios ? bios->maximum : UINT32_MAX}) {
@@ -134,7 +146,10 @@ bool draw_power_relationships(const PowerWeightsData* data,bool busy,bool connec
 std::vector<PowerWeightsIntent> draw_power_weights(PowerWeightsViewState& view,const PowerWeightsData* data,uint64_t generation,bool busy,bool classic,bool unlocked,bool connected){
  sync_power_weights_view(view,data,generation);std::vector<PowerWeightsIntent> intents;ImGui::PushID("power-weights");
  ImGui::BeginDisabled(busy||!connected);if(ImGui::Button("Read relationships"))intents.push_back({PowerWeightsIntent::Operation::read,{}});ImGui::EndDisabled();
- ImGui::TextWrapped("Relationship weights persist through a driver refresh. Preview changes no settings.");
+ ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1.0f,0.74f,0.26f,1.0f));
+ ImGui::TextWrapped("Warning: Applied relationship weights survive GPU resets and Windows reboots. Use Remove override to restore the original weights.");
+ ImGui::PopStyleColor();
+ ImGui::TextWrapped("Preview changes no settings.");
  ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button("Inspect saved override"))intents.push_back({PowerWeightsIntent::Operation::inspect,{}});ImGui::EndDisabled();
  if(!view.status.empty())ImGui::TextWrapped("%s",view.status.c_str());
  if(data&&!data->receipt_message.empty())ImGui::TextWrapped("%s",data->receipt_message.c_str());
@@ -159,7 +174,7 @@ std::vector<PowerWeightsIntent> draw_power_weights(PowerWeightsViewState& view,c
  }
  ImGui::BeginDisabled(busy||!connected||!valid||requests.empty());if(ImGui::Button("Preview selected weights"))intents.push_back({PowerWeightsIntent::Operation::preview,std::move(requests)});ImGui::EndDisabled();
  if(!why.empty())ImGui::TextWrapped("%s",why.c_str());
- if(data&&data->preview){const auto& preview=*data->preview;ImGui::Separator();ImGui::TextWrapped("%s",preview.message.c_str());
+ if(data&&data->preview&&!data->preview->maxwell_edit&&!data->preview->feedback_edit){const auto& preview=*data->preview;ImGui::Separator();ImGui::TextWrapped("%s",preview.message.c_str());
   if(preview.ok){for(const auto& selected:preview.selected)ImGui::Text("Relationship %u: %.14g -> %.14g",selected.index,selected.before_raw/4096.0,selected.after_raw/4096.0);
    ImGui::Text("Registry records to add: %zu",preview.registry_added.size());
    ImGui::TextWrapped("Apply closes Druta, refreshes this GPU and reopens a fresh session. Ordinary tuning is cleared.");
@@ -170,17 +185,17 @@ std::vector<PowerWeightsIntent> draw_power_weights(PowerWeightsViewState& view,c
     ImGui::TextWrapped("Adapter: %s",preview.windows.slot.c_str());for(const auto& r:preview.registry_added){std::string name;for(wchar_t c:r.name)name.push_back(c>=0&&c<128?static_cast<char>(c):'?');ImGui::Text("%s: %zu bytes",name.c_str(),r.bytes.size());}}
   }
  }
- if(data&&data->receipt&&!data->receipt->is_pascal_clocks()){const auto& receipt=*data->receipt;ImGui::Separator();
+ if(data&&data->receipt&&!data->receipt->is_pascal_clocks()&&!data->receipt->is_maxwell_power()&&!data->receipt->feedback_edit){const auto& receipt=*data->receipt;ImGui::Separator();
   ImGui::TextWrapped("Saved override: %s | %s",receipt.id.c_str(),receipt.phase.c_str());
   ImGui::TextWrapped("%s",receipt.message.c_str());
   ImGui::BeginDisabled(busy||receipt.phase=="removed");
-  if(ImGui::Button("Verify saved override"))intents.push_back({PowerWeightsIntent::Operation::verify,{}});
+  if(ImGui::Button("Verify saved override"))intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::verify,receipt,generation));
   ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||receipt.phase=="removed");
   if(connected&&receipt.phase=="prepared"&&!receipt.uncertain&&receipt.issued_names.empty()){
-   if(ImGui::Button("Activate saved preview and refresh GPU"))intents.push_back({PowerWeightsIntent::Operation::activate_saved,{}});
+   if(ImGui::Button("Activate saved preview and refresh GPU"))intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::activate_saved,receipt,generation));
    ImGui::SameLine();
   }
-  if(ImGui::Button("Remove override and refresh GPU"))intents.push_back({PowerWeightsIntent::Operation::remove,{}});
+  if(ImGui::Button("Remove override and refresh GPU"))intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::remove,receipt,generation));
   ImGui::EndDisabled();
   ImGui::TextWrapped("Recovery restores only this override's registry records. Refresh closes and reopens Druta without replaying tuning.");
  }
@@ -190,6 +205,77 @@ std::vector<PowerWeightsIntent> draw_power_weights(PowerWeightsViewState& view,c
   for(const auto& r:data->report.linked_references){ImGui::Text("Policy %u -> relationship %u",r.policy,r.relationship);if(!r.available)ImGui::TextWrapped("%s",r.reason.c_str());}
   for(const auto& r:data->report.range_references){ImGui::Text("Policy %u -> %u..%u",r.policy,r.first,r.last);if(!r.available)ImGui::TextWrapped("%s",r.reason.c_str());}
  }
+ ImGui::PopID();return intents;
+}
+std::vector<PowerWeightsIntent> draw_maxwell_power(PowerWeightsViewState& view,const PowerWeightsData* data,uint64_t generation,bool busy,bool unlocked,bool connected,bool use_board_policy){
+ sync_power_weights_view(view,data,generation);std::vector<PowerWeightsIntent> intents;ImGui::PushID("maxwell-power-table");
+ if(use_board_policy){
+  ImGui::TextWrapped("Preview the board maximum against the live policy and NVML constraints. Applying the override refreshes the selected GPU.");
+ }else{
+ ImGui::TextColored(ImVec4(1.0f,0.74f,0.26f,1.0f),"EXPERIMENTAL — Maxwell BIOS power-table maximum");
+ ImGui::TextWrapped("Changes a selected ROM policy through a driver override, then refreshes the selected GPU. It does not flash the BIOS. The request persists until Remove verifies the original image. A larger configured limit is not proof of greater physical power delivery.");
+ }
+ ImGui::BeginDisabled(busy||!connected);if(ImGui::Button(use_board_policy ? "Read board maximum" : "Read Maxwell power table"))intents.push_back({PowerWeightsIntent::Operation::maxwell_read,{}});ImGui::EndDisabled();
+ if(!view.status.empty())ImGui::TextWrapped("%s",view.status.c_str());
+ if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());
+ if(data&&(use_board_policy ? data->board_ceiling_available : data->maxwell_power)&&data->maxwell_current){
+  const auto& row=*data->maxwell_current;const int low=static_cast<int>((data->maxwell_rated_mw+999)/1000);
+  const int high=static_cast<int>(data->maxwell_max_request_mw/1000);
+  ImGui::Text("Policy %u: minimum %.3f W, rated %.3f W, maximum %.3f W",row.policy,
+              data->maxwell_min_mw/1000.0,data->maxwell_rated_mw/1000.0,row.expected_max_mw/1000.0);
+  if(use_board_policy) ImGui::Text("Board maximum range: %d to %d W",low,high);
+  else ImGui::Text("Experiment range: %d..%d W (at most 10%% above this image's maximum)",low,high);
+  int requested=static_cast<int>(view.maxwell_w);ImGui::SetNextItemWidth(classic_px(110));
+  ImGui::BeginDisabled(busy||!connected||low>high);
+  if(ImGui::InputInt("Maximum (W)",&requested,1,10)){view.maxwell_w=static_cast<uint32_t>(std::max(0,requested));view.maxwell_dirty=true;}
+  ImGui::SameLine();if(ImGui::Button("Initial")){view.maxwell_w=(row.expected_max_mw+500)/1000;view.maxwell_dirty=false;}
+  ImGui::EndDisabled();
+  const bool valid=view.maxwell_w>=static_cast<uint32_t>(low)&&view.maxwell_w<=static_cast<uint32_t>(high)&&view.maxwell_w<=UINT32_MAX/1000;
+  ImGui::BeginDisabled(busy||!connected||!valid);
+  if(ImGui::Button(use_board_policy && !data->board_ceiling_readback ? "Validate local draft" : "Preview maximum")){PowerWeightsIntent intent;intent.operation=PowerWeightsIntent::Operation::maxwell_preview;
+   intent.maxwell_edit=MaxwellPowerEdit{row.policy,row.expected_max_mw,view.maxwell_w*1000};intents.push_back(std::move(intent));}
+  ImGui::EndDisabled();
+  if(!valid)ImGui::TextWrapped("Enter a whole W value inside the displayed range.");
+ }
+ if(use_board_policy&&(!data||(!data->board_ceiling_readback&&!(data->receipt&&data->receipt->board_ceiling)))){
+  if(data&&data->board_ceiling_available&&data->board_ceiling_draft&&data->maxwell_current){
+   const auto& draft=*data->board_ceiling_draft;
+   if(draft.policy==data->maxwell_current->policy&&draft.expected_max_mw==data->maxwell_current->expected_max_mw&&
+      draft.requested_max_mw==uint64_t(view.maxwell_w)*1000)
+    ImGui::Text("Validated local draft: %.3f W",draft.requested_max_mw/1000.0);
+  }
+  ImGui::BeginDisabled(busy);
+  if(ImGui::Button("Inspect saved experiment"))intents.push_back({PowerWeightsIntent::Operation::inspect,{}});
+  ImGui::EndDisabled();
+  ImGui::PopID();
+  return intents;
+ }
+ ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1.0f,0.74f,0.26f,1.0f));
+ ImGui::TextWrapped("Warning: This maximum-power override survives GPU resets and Windows reboots. Use Remove and restore original to undo it.");
+ ImGui::PopStyleColor();
+ if(data&&data->preview&&data->preview->maxwell_edit){const auto& preview=*data->preview;ImGui::Separator();
+  ImGui::TextWrapped("%s",preview.message.c_str());
+  if(preview.ok){ImGui::TextWrapped("Original image SHA-256: %s",preview.image_sha256.c_str());
+   ImGui::TextWrapped("Expected image SHA-256: %s",preview.expected_image_sha256.c_str());
+   ImGui::Text("Registry records to add: %zu",preview.registry_added.size());
+   const auto& edit=*preview.maxwell_edit;
+   const bool matches_input=data->maxwell_current&&data->maxwell_current->policy==edit.policy&&
+    data->maxwell_current->expected_max_mw==edit.expected_max_mw&&uint64_t(view.maxwell_w)*1000==edit.requested_max_mw;
+   ImGui::BeginDisabled(busy||!connected||!unlocked||!matches_input||preview.no_change||(data->receipt&&data->receipt->phase!="removed"));
+   if(ImGui::Button("Apply experiment and refresh GPU"))intents.push_back({PowerWeightsIntent::Operation::prepare,{}});
+   ImGui::EndDisabled();}
+ }
+ if(data&&data->receipt&&data->receipt->is_maxwell_power()){const auto& receipt=*data->receipt;ImGui::Separator();
+  ImGui::TextWrapped("Saved experiment: %s | %s",receipt.id.c_str(),receipt.phase.c_str());
+  ImGui::TextWrapped("%s",receipt.message.c_str());
+  ImGui::BeginDisabled(busy||!connected||receipt.phase=="removed");if(ImGui::Button("Verify saved experiment"))intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::verify,receipt,generation));ImGui::EndDisabled();
+  ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||receipt.phase=="removed");
+  if(connected&&receipt.phase=="prepared"&&!receipt.uncertain&&receipt.issued_names.empty()){
+   if(ImGui::Button("Activate saved experiment"))intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::activate_saved,receipt,generation));ImGui::SameLine();}
+  if(ImGui::Button("Remove and restore original"))intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::remove,receipt,generation));
+  ImGui::EndDisabled();
+ }
+ ImGui::BeginDisabled(busy);if(ImGui::Button("Inspect saved experiment"))intents.push_back({PowerWeightsIntent::Operation::inspect,{}});ImGui::EndDisabled();
  ImGui::PopID();return intents;
 }
 }

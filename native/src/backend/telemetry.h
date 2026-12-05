@@ -162,7 +162,8 @@ public:
     // nullopt when NVAPI is down, the interface is absent, the status is nonzero or the value is 0.
     std::optional<double> read_vcore_mv();
     std::optional<std::uint32_t> read_power_limit_nvml();
-    std::optional<PowerBounds> read_power_bounds_nvml(bool& transient);
+    std::optional<PowerBounds> query_power_bounds_nvml(bool& transient);
+    std::optional<PowerBounds> read_power_bounds_nvml(bool& transient, bool fresh = false);
     // The enforced limit only; a successful zero is retained, as in read_power's pl_now_mw.
     std::optional<std::uint32_t> read_enforced_power_limit();
     // The handle installs PowerLimit::read for configured requests. The argument is set

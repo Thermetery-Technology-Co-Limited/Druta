@@ -554,11 +554,58 @@ void gate_row_contract() {
     v.controls_unlocked=true; v.presentation=Presentation::focused; text=frame(v);
     check(has(text,"Max it (fan + power + volts + curve)") && !has(text,"Release P0"),"Focused keeps its gate row");
 }
+void power_extension_contract(Presentation skin) {
+    auto s=snapshot(); auto v=view(s); v.controls_unlocked=true;
+    v.presentation=skin;
+    const auto index=static_cast<size_t>(ControlId::power);
+    auto& control=s->data.controls[index]; control.low=100; control.high=500; control.current=290; control.unit="W";
+    const auto colour_count=[](ImU32 colour) {
+        size_t count=0;
+        for(auto* window:ImGui::GetCurrentContext()->Windows)
+            if(window->Active) for(const auto& vertex:window->DrawList->VtxBuffer) count+=vertex.col==colour;
+        return count;
+    };
+    const ImU32 track=IM_COL32(255,203,71,82), input=IM_COL32(255,203,71,255);
+    frame(v); frame(v);
+    const auto plain_track=colour_count(track), plain_input=colour_count(input);
+    s->data.original_board_power_range=OriginalBoardPowerRange{100000,290000}; frame(v);
+    check(colour_count(track)==plain_track+4 && colour_count(input)==plain_input,"upper extension tints one track rectangle; stock endpoint keeps normal text");
+    ImVec2 hover{-100,-100};
+    for(auto* window:ImGui::GetCurrentContext()->Windows)
+        if(window->Active) for(const auto& vertex:window->DrawList->VtxBuffer)
+            if(vertex.col==track) {hover={vertex.pos.x+2,vertex.pos.y+2};break;}
+    ImGui::GetIO().AddMousePosEvent(hover.x,hover.y); frame(v); frame(v);
+    const auto tooltip_visible=[] {
+        for(auto* window:ImGui::GetCurrentContext()->Windows)
+            if(window->Active && (window->Flags & ImGuiWindowFlags_Tooltip)) return true;
+        return false;
+    };
+    check(tooltip_visible(),"hovering the original range opens the board-power tooltip");
+    s->data.original_board_power_range.reset(); frame(v);
+    check(tooltip_visible(),"hovering an unavailable range still explains the missing tint");
+    ImGui::GetIO().AddMousePosEvent(-100,-100);
+    s->data.original_board_power_range=OriginalBoardPowerRange{125000,290000}; frame(v);
+    check(colour_count(track)==plain_track+8,"independent lower and upper track extensions are tinted");
+    v.drafts[index].dirty=true; v.drafts[index].value=291; frame(v);
+    const auto outside_text=colour_count(input);
+    s->data.original_board_power_range.reset(); frame(v);
+    check(outside_text>colour_count(input) && colour_count(track)==plain_track,"unknown baseline suppresses the outside request and track colours");
+    v.drafts[index].dirty=false;
+    s->data.original_board_power_range=OriginalBoardPowerRange{125000,300000};
+    control.current=300.000; frame(v);
+    const auto endpoint_text=colour_count(input);
+    control.current=300.001; frame(v);
+    check(colour_count(input)>endpoint_text,"a configured request one mW above 300 W tints the whole-watt editor");
+    s->data.original_board_power_range->maximum_mw=300002; frame(v);
+    check(colour_count(input)==endpoint_text,"a fractional request inside the original fractional endpoint keeps normal text");
+    check(v.commands.empty(),"range decoration does not issue a command");
+}
 int main() {
     ImGui::CreateContext(); ImPlot::CreateContext(); auto& io=ImGui::GetIO(); io.IniFilename=nullptr;io.DeltaTime=1.0f/60;
     ImFontConfig config;config.SizePixels=18;io.Fonts->AddFontDefault(&config);
     unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);apply_theme(1);
     reset_contract(); floating_contract(); i2c_contract(); discovery_contract();curve_parity_contract();readback_contract();knobs_low_contract();gate_row_contract();
     timing_log_contract();stale_header_contract();
+    power_extension_contract(Presentation::classic);power_extension_contract(Presentation::focused);
     ImPlot::DestroyContext();ImGui::DestroyContext();std::printf("Classic behavior: %d failures\n",failures);return failures?1:0;
 }

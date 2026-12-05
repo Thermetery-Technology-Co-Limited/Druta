@@ -39,8 +39,12 @@ ProfileJson tuning_report(IBackend& backend, const LiveData& before) {
             {"fan_range_source", data.max_it.fan_range_note}, {"reason", data.max_it.reason}}},
         {"board_power", {{"xoc_enabled", data.xoc_known ? ProfileJson(data.xoc_enabled) : ProfileJson(nullptr)},
             {"configured_w", number(power.current)}, {"xoc_max_request_w", number(data.inspected_xoc_max_w)},
+            {"nvml_board_power_min_w", number(data.nvml_power_min_w)}, {"nvml_board_power_max_w", number(data.nvml_power_max_w)},
             {"discovery", data.inspected_xoc_note}, {"nvml_enforced_w", number(data.enforced_power_w)}}},
         {"firmware", {{"families", ProfileJson::array()}}}, {"ok", result.ok}, {"message", result.message}};
+    const auto& original=data.original_board_power_range;
+    report["board_power"]["original_minimum_mw"]=original ? ProfileJson(original->minimum_mw) : ProfileJson(nullptr);
+    report["board_power"]["original_maximum_mw"]=original ? ProfileJson(original->maximum_mw) : ProfileJson(nullptr);
     if (data.model_inputs) {
         const auto& inputs = *data.model_inputs;
         auto& model = report["model_inputs"];
@@ -107,7 +111,9 @@ int wmain(int argc, wchar_t** argv) {
             const auto& model = *data.power_integral;
             output["feedback"] = {{"current", model.current}, {"message", model.message}, {"policies", ProfileJson::array()}};
             for (const auto& row : model.rows) output["feedback"]["policies"].push_back({{"policy", row.policy},
-                {"available", row.available}, {"reason", row.reason}, {"lower_raw", row.lower}, {"upper_raw", row.upper}});
+                {"available", row.available}, {"reason", row.reason}, {"lower_raw", row.compact_defaults?ProfileJson(nullptr):ProfileJson(row.lower)}, {"upper_raw", row.compact_defaults?ProfileJson(nullptr):ProfileJson(row.upper)},
+                {"reported_lower_raw",row.reported_lower},{"reported_upper_raw",row.reported_upper},
+                {"default_past_samples",row.default_past_samples},{"default_next_samples",row.default_next_samples}});
         }
         if (data.voltage_policies) {
             output["voltage_policies"] = {{"message", data.voltage_policies->message}, {"rows", ProfileJson::array()}};

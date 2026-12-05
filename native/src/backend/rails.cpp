@@ -732,6 +732,9 @@ RailWriteOutcome Rails::write_traced(const RailRecords& records, RailWriterTrace
     RailWriteOutcome out = write_records(records);
     // _write_rail_records clears _volt_rail_write_error first; a locked write that ran sets all three.
     ++trace.calls;
+    // A settling write can make the final inner result incomplete.
+    trace.confirmed_no_set = trace.calls == 1 && out.writes == 1 && out.attributes &&
+        !out.result.protocol && !out.result.direct_v1 && !out.result.done && !out.result.status;
     trace.last_attributes = out.attributes;
     if (out.attributes) {
         trace.attributes = true;

@@ -19,6 +19,37 @@ Version 1.9.1 is the reference for ports of existing UI behavior. Future fronten
 C++, and Python remains available for plug-in experiment scripts. Vista/7
 qualification remains open.
 
+## Bug reports
+
+Choose **Device → Create GitHub bug report ZIP...** in either presentation.
+Choose a local destination, then review the four files in the ZIP before
+attaching it to an issue. The archive contains the selected device's cached
+readings, control availability and request ranges, driver and VBIOS versions,
+power-policy and rail evidence, and up to 100 retained operation entries.
+Creating it makes no new hardware request and does not upload anything.
+GPU UUIDs and lines containing local paths are omitted, but free-form driver
+messages should still be reviewed before public posting. Missing or stale
+readings are identified as such; a configured request does not prove physical
+effect.
+
+For an unavailable or misparsed V/F curve, also run the bundled
+`druta-probe.exe` and attach `druta-probe-report.txt` alongside the ZIP.
+The probe makes read-only getter calls and records the complete returned V/F
+and boost packets for each tested mask width. The ordinary bug report contains
+cached parsed points, which cannot recover an unknown packet layout. Review the
+probe report before sharing it.
+
+If the app crashes, a separate Win32 window says **Oops! Druta has crashed**.
+It can close the failed process or restart a fresh session without reapplying
+tuning. A watchdog also offers **Keep waiting** if the app's window stops
+responding for roughly 30 seconds. A stalled worker that leaves the window
+responsive does not trigger this watchdog. The optional dump checkbox is off
+by default. When selected, the reporter saves a minidump and a small text
+summary under `%LOCALAPPDATA%\Druta\CrashReports`; click Close or Restart
+again after the save confirmation. Nothing is uploaded. Dumps can contain
+private process data, so inspect both files before sharing them. Closing or
+restarting Druta does not reset driver-held GPU settings.
+
 ## Live controls and profiles
 
 - **Clocks → Frequency locks / legacy P0** shows current-adapter lockable lists,
@@ -85,13 +116,17 @@ qualification remains open.
   write. A profile that changes the board request requires its previous value
   to be restorable under the current XOC setting. The GUI also exposes Max it
   and Reset controls.
-  Board-power changes leave unpinned current policies to the driver. After an
+  Board-power changes leave unpinned current policies to the driver, with one
+  exception: after a v30 client-power SET outside Turing and Ampere, the core
+  returns each unnamed current policy above its own reported maximum to that
+  maximum. Named currents keep the driver's value. After an
   NVML or v30 client-power SET, the board control reapplies eligible explicit
   session pins if the driver changed them. The v40 client-power path verifies
   that peer control bytes stayed unchanged.
   Max it captures
-  Undo before applying the normal board maximum, fan/boost targets, a planned
-  ramp and an owned V/F hold. With hold headroom enabled, Max it checks the
+  Undo before applying its board target (the XOC range high with XOC on,
+  otherwise the normal maximum, and never below the configured request),
+  fan/boost targets, a planned ramp and an owned V/F hold. With hold headroom enabled, Max it checks the
   NVVDD ceiling after voltage boost. If the requested point exceeds that
   ceiling, it uses the highest reachable curve point for both the ramp and
   the hold. The log identifies a confirmed hold whose optional headroom
@@ -123,7 +158,17 @@ qualification remains open.
   Release restores owned state; uncertain restoration retains recovery. Release
   stays reachable while locked or disconnected, and required maintenance runs
   independently of ordinary drawing/telemetry Pause. Draft edits are not applied
-  by Hold or Max it.
+  by Hold or Max it. A manual hold records its own Undo entry; an explicit
+  release removes it. During an owned hold, headroom or recovery, board power,
+  power policies, fan, memory offset and profiles limited to them still apply
+  and undo with the hold kept (Load profile and Saved requests judge the items
+  they change; catalog profiles and Classic slots judge every target they
+  contain). Voltage boost, core, clock-domain and voltage offsets, rail
+  limits, V/F curve writes and voltage tables or limits can move the held
+  point or its headroom: their controls are disabled with the reason (Classic
+  curve Apply and Reset stay undimmed and only log it), the core refuses them
+  before any write, and their global Undo releases the hold first. Max it releases this window's own
+  frequency lock and hold only after its checks that write nothing.
 - Global **Save profile...** and **Load profile...** use explicit Windows file
   dialogs. Save reads qualified Daily settings and reports omissions. Load
   requires unlock, validates target/units/current capabilities, captures aggregate
@@ -444,6 +489,15 @@ wait for messages. No `timeBeginPeriod` request is made. Direct3D 9's software
 vertex-processing fallback is still a D3D9 renderer. Border dragging currently
 pauses submission inside the Win32 move/size modal loop.
 
+A lost device is reset when Direct3D allows it. If no frame reaches the screen
+for 2 seconds, the window gets a new Direct3D object and device; the old pair is
+released only once the new one exists. Further attempts wait 2, 4, 8 and then
+16 seconds until a frame is presented, and the operation log records the last
+Direct3D result. On one two-GPU machine, after the monitor moved to the other
+GPU, the window drew nothing for minutes: its device stayed on the GPU with no
+output, while a newly created device drew at once. The smoke sequence's last
+phase replaces a working device and requires frames from the new one.
+
 ## Qualification checkpoint
 
 **2026-11-12, Windows 10 x64 build 19045, RTX 3070 Ti:** integrated Release work
@@ -744,6 +798,11 @@ enabled state is not ownership, and Allow does not restore idle thresholds.
 Power-saving profiles stage individual requests; each Apply has its own Undo.
 Clock profiles preflight the complete selection and retain typed partial Undo.
 A driver restart starts a fresh session and receives no tuning/profile requests.
+After a firmware override's restart, the relaunched window ticks XOC, Rail
+limits and I2C rail again if they were ticked, for the same slot and UUID, one
+command at a time; a gate still off after two attempts is logged and left off.
+Selecting another GPU cancels it. A further override started before then
+carries the gates still pending.
 
 Panic / restart GPU (Classic: "Panic Button (PnP Reset, Deeper than
 Shift+Ctrl+B)") verifies one selected NVIDIA PCI display device through

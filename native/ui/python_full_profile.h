@@ -7,4 +7,6 @@ bool is_python_full_profile(const ProfileJson&);
 ProfileDescription describe_python_full_profile(const ProfileJson&);
 const ProfileJson& python_full_source(const ProfileJson&);
 ProfileJson select_python_full_profile(const ProfileJson&,const std::vector<std::string>&);
+// "<names> not saved: derived by the driver from the board request", or empty.
+std::string derived_current_note(const std::vector<std::pair<uint32_t,std::string>>& omitted);
 }

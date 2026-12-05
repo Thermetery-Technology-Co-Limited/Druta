@@ -258,36 +258,70 @@ bool power_weight_verify_registry(const PowerWeightReceipt& receipt,const PowerW
    return equal(restore_power_weight_registry(receipt.before,projected,current),current);
   }
   if(!original)return equal(projected,current);
+  if(receipt.feedback_edit)return equal(receipt.before,current);
   return equal(restore_power_weight_registry(receipt.before,issued_after(receipt,projected),current),current);
  } catch(...) { return false; }
 }
 PowerWeightTransaction::PowerWeightTransaction(PowerWeightTransactionApi api,dc_gpu* gpu,const dc_gpu_identity& opened):api_(std::move(api)),gpu_(gpu),opened_(opened){}
 PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation operation,const PowerWeightReceipt& input,bool original){PowerWeightTransactionResult result;if(input.is_pascal_clocks())return clock_session(api_,gpu_,opened_,operation,input);
- PowerWeightReceipt receipt=input;bool published=false,journal_attempted=false;
+ PowerWeightReceipt receipt=input;const bool maxwell=receipt.is_maxwell_power();bool published=false,journal_attempted=false;
  const auto persist=[&](bool create){require(bool(api_.persist),"Weight receipt persistence unavailable");journal_attempted=true;api_.persist(receipt,create);published=true;};
  const auto capture=[&]{if(!api_.capture)throw VoltageEquationEvidenceError("Fresh weight transaction capture unavailable",VoltagePolicyAvailability::unsupported);auto c=api_.capture(gpu_,true);if(c.adapter.size==sizeof(c.adapter)&&text(c.adapter.uuid).empty())throw VoltageEquationEvidenceError("Current live UUID unavailable",VoltagePolicyAvailability::unsupported);binding(c,receipt,opened_,operation==PowerWeightOperation::remove);return c;};
  const auto boundary=[&](const PowerWeightBoundaryResult& status){result.reboot_required=status.reboot_required;result.timed_out=status.timed_out;result.cleanup_pending=status.cleanup_pending;require(status.ok&&!status.reboot_required&&!status.timed_out&&!status.cleanup_pending&&!status.uncertain,status.message.empty()?"Weight refresh/verification did not complete":status.message.c_str());};
- try{const auto derived=derive_weight_receipt(receipt);require(derived.plan.ok,"Weight receipt does not derive a qualified selected plan");PowerWeightCapture current;try{current=capture();}catch(const VoltageEquationEvidenceError& failure){if(operation!=PowerWeightOperation::remove||!api_.recovery_registry||(failure.kind!=VoltagePolicyAvailability::unsupported&&failure.kind!=VoltagePolicyAvailability::transient))throw;const auto fallback=api_.recovery_registry(receipt);require(windows(fallback.windows,receipt.windows),"Removal recovery Windows target changed");current.windows=fallback.windows;current.registry=fallback.registry;current.registry_availability=VoltagePolicyAvailability::available;}
+ try{const auto derived=derive_weight_receipt(receipt);require(maxwell?derived.maxwell_plan.ok:derived.plan.ok,"Power receipt does not derive a qualified selected plan");PowerWeightCapture current;try{current=capture();}catch(const VoltageEquationEvidenceError& failure){if(operation!=PowerWeightOperation::remove||!api_.recovery_registry||(failure.kind!=VoltagePolicyAvailability::unsupported&&failure.kind!=VoltagePolicyAvailability::transient))throw;const auto fallback=api_.recovery_registry(receipt);require(windows(fallback.windows,receipt.windows),"Removal recovery Windows target changed");current.windows=fallback.windows;current.registry=fallback.registry;current.registry_availability=VoltagePolicyAvailability::available;}
   const bool removing=operation==PowerWeightOperation::remove;const bool verify_original=removing||(operation==PowerWeightOperation::verify&&(original||receipt.restoring));
-  if(operation==PowerWeightOperation::apply){require(receipt.phase=="prepared"&&receipt.issued_names.empty()&&!receipt.refresh_requested&&!receipt.uncertain,"Apply requires a fresh prepared weight receipt");require(current.image_availability==VoltagePolicyAvailability::available&&current.info_availability==VoltagePolicyAvailability::available&&current.image==receipt.image&&current.info==receipt.info&&layout(current.layout,receipt.layout)&&equal(*current.registry,receipt.before),"Weight Preview is stale; original image, INFO or registry changed");
-   if(derived.plan.patches.empty()){result.ok=true;result.no_change=true;result.message="Selected weights already match; no journal, registry mutation or refresh";result.receipt=std::make_shared<const PowerWeightReceipt>(receipt);return result;}
+  if(operation==PowerWeightOperation::apply){require(receipt.phase=="prepared"&&receipt.issued_names.empty()&&!receipt.refresh_requested&&!receipt.uncertain,"Apply requires a fresh prepared weight receipt");require(current.image_availability==VoltagePolicyAvailability::available&&current.image==receipt.image&&equal(*current.registry,receipt.before)&&
+           (maxwell||(current.info_availability==VoltagePolicyAvailability::available&&current.info==receipt.info&&layout(current.layout,receipt.layout))),
+           maxwell?"Maxwell power preview is stale; original complete image or registry changed":"Weight Preview is stale; original image, INFO or registry changed");
+   if(receipt.feedback_edit)require(matches_feedback_capture(receipt,derived,current,true),
+           "Firmware feedback preview is stale; driver, ROM, INFO or ordinary requests changed");
+   if(receipt.board_ceiling){
+    const auto& b=*receipt.board_ceiling;
+    require(current.board_ceiling&&matches_board_ceiling(*current.board_ceiling,b,b.maximum_mw,b.image_sha256),
+            "Board policy, request or constraints changed before activation");
+   }
+   if(maxwell?derived.maxwell_plan.patches.empty():derived.plan.patches.empty()){result.ok=true;result.no_change=true;result.message=maxwell?"Selected power maximum already matches; no journal, registry mutation or refresh":"Selected weights already match; no journal, registry mutation or refresh";result.receipt=std::make_shared<const PowerWeightReceipt>(receipt);return result;}
    require(bool(api_.write)&&bool(api_.restart)&&bool(api_.fresh_verify),"Weight activation boundaries unavailable");receipt.message="Prepared weight activation";persist(true);
   }else{require(bool(api_.persist)&&bool(api_.fresh_verify),"Weight recovery persistence or fresh verification unavailable");if(verify_original)require(bool(api_.clear_active),"Weight active-pointer cleanup boundary unavailable");published=true;}
   if(operation!=PowerWeightOperation::verify){require(bool(api_.write)&&bool(api_.restart),"Weight write or selected refresh boundary unavailable");PowerWeightRegistrySnapshot desired;
-   if(removing){receipt.restoring=true;const auto owned=issued_after(receipt,derived.after);desired=restore_power_weight_registry(receipt.before,owned,*current.registry);receipt.phase="removing";}
+   if(removing){receipt.restoring=true;const auto owned=issued_after(receipt,derived.after);desired=restore_power_weight_registry(receipt.before,owned,*current.registry);
+    if(receipt.feedback_edit)require(equal(desired,receipt.before),"Foreign registry override prevents exact feedback restoration; driver refresh withheld");
+    receipt.phase="removing";}
    else{desired=derived.after;receipt.phase="writing";}
    receipt.message=removing?"Restoring transaction-owned registry names":"Staging selected weight registry delta";persist(false);
    const auto prior_names=receipt.issued_names;const bool prior_uncertain=receipt.uncertain;bool pending_effect=false;const auto before_effect=[&](const std::wstring& name,std::string& error){const auto prior_count=receipt.issued_names.size();try{if(!removing&&std::none_of(receipt.issued_names.begin(),receipt.issued_names.end(),[&](const auto& old){return fold(old)==fold(name);}))receipt.issued_names.push_back(name);receipt.uncertain=true;receipt.message="Selected registry effect journaled before dispatch";persist(false);pending_effect=true;return true;}catch(const std::exception& e){receipt.issued_names.resize(prior_count);error=e.what();return false;}};
    PowerWeightRegistryWriteResult written;try{written=api_.write(receipt.windows,*current.registry,desired,before_effect);}catch(...){result.may_have_changed=pending_effect;throw;}result.may_have_changed=written.may_have_changed;if(!written.may_have_changed){receipt.issued_names=prior_names;receipt.uncertain=prior_uncertain;}require(written.ok,written.message.empty()?"Weight registry write failed; recovery retained":written.message.c_str());
-   try{current=capture();}catch(const VoltageEquationEvidenceError& failure){if(!removing||!api_.recovery_registry||(failure.kind!=VoltagePolicyAvailability::unsupported&&failure.kind!=VoltagePolicyAvailability::transient))throw;const auto fallback=api_.recovery_registry(receipt);require(windows(fallback.windows,receipt.windows),"Removal recovery Windows target changed after staging");current.windows=fallback.windows;current.registry=fallback.registry;current.registry_availability=VoltagePolicyAvailability::available;}require(equal(*current.registry,desired),"Exact weight registry readback differs after staging");receipt.phase=removing?"remove_refresh_pending":"refresh_pending";receipt.refresh_requested=true;receipt.uncertain=true;receipt.message="Selected-device refresh journaled before dispatch";persist(false);
+   try{current=capture();}catch(const VoltageEquationEvidenceError& failure){if(!removing||!api_.recovery_registry||(failure.kind!=VoltagePolicyAvailability::unsupported&&failure.kind!=VoltagePolicyAvailability::transient))throw;const auto fallback=api_.recovery_registry(receipt);require(windows(fallback.windows,receipt.windows),"Removal recovery Windows target changed after staging");current.windows=fallback.windows;current.registry=fallback.registry;current.registry_availability=VoltagePolicyAvailability::available;}
+    if(maxwell&&!removing)require(current.image_availability==VoltagePolicyAvailability::available&&current.image==receipt.image,
+                                "Maxwell original complete image changed during registry staging");
+    if(receipt.feedback_edit && !removing)require(matches_feedback_capture(receipt,derived,current,true),
+              "Firmware feedback evidence changed during registry staging");
+    if(receipt.board_ceiling&&!removing){
+     const auto& b=*receipt.board_ceiling;
+     require(current.board_ceiling&&matches_board_ceiling(*current.board_ceiling,b,b.maximum_mw,b.image_sha256),
+             "Board policy, request or constraints changed during registry staging");
+    }
+   require(equal(*current.registry,desired),"Exact weight registry readback differs after staging");receipt.phase=removing?"remove_refresh_pending":"refresh_pending";receipt.refresh_requested=true;receipt.uncertain=true;receipt.message="Selected-device refresh journaled before dispatch";persist(false);
    result.may_have_changed=true;boundary(api_.restart(receipt.windows));
    receipt.phase=removing?"remove_verifying":"verifying";receipt.message="Selected refresh completed; fresh-process proof pending";persist(false);
   }else{if(verify_original){const auto wanted=restore_power_weight_registry(receipt.before,issued_after(receipt,derived.after),*current.registry);require(equal(wanted,*current.registry),"Owned registry names are not restored to their original values");}else require(equal(*current.registry,derived.after),"Active selected registry state differs from the receipt");}
-  require(bool(api_.fresh_verify),"Independent fresh-process weight verification unavailable");const auto proof=api_.fresh_verify(receipt,verify_original);boundary(proof);
+  require(bool(api_.fresh_verify),"Independent fresh-process weight verification unavailable");
+  auto proof=api_.fresh_verify(receipt,verify_original);
+  if(receipt.feedback_edit || receipt.board_ceiling){
+   const auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(12);
+   for(unsigned attempt=1;attempt<24 && !proof.ok && proof.retryable && !proof.uncertain &&
+       !proof.timed_out && !proof.reboot_required && !proof.cleanup_pending && std::chrono::steady_clock::now()<deadline;++attempt){
+    if(api_.wait_clock_ready)api_.wait_clock_ready();
+    proof=api_.fresh_verify(receipt,verify_original);
+   }
+  }
+  boundary(proof);
   receipt.phase=verify_original?"removed":"active";receipt.uncertain=false;
-  receipt.message=verify_original?"Original complete image and INFO verified after removal":
+  receipt.message=(receipt.feedback_edit||receipt.board_ceiling)?proof.message:maxwell?
+   (verify_original?"Original complete power image verified after removal":"Expected complete power image verified after activation"):
+   (verify_original?"Original complete image and INFO verified after removal":
     (!receipt.is_pascal_clocks()&&!proof.message.empty()?proof.message:
-     "Expected complete image and INFO verified after activation");persist(false);
+     "Expected complete image and INFO verified after activation"));persist(false);
   if(verify_original){require(bool(api_.clear_active)&&api_.clear_active(receipt),"Original state verified but matching active pointer could not be cleared");}
   result.ok=true;result.message=receipt.message;result.recovery_required=false;
  }catch(const std::exception& error){receipt.message=error.what();if(result.may_have_changed||receipt.uncertain)receipt.uncertain=true;result.message=receipt.message;result.recovery_required=published||journal_attempted||!receipt.issued_names.empty()||receipt.refresh_requested;

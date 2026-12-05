@@ -33,11 +33,13 @@ enum class VoltageTablesPart {all,requests,offsets};
 std::optional<int32_t> parse_voltage_table_mv(const std::string& text);
 void sync_voltage_tables_view(VoltageTablesViewState&,const VoltageTablesData*,uint64_t generation);
 bool stage_voltage_tables_document(VoltageTablesViewState&,const ProfileJson&,const VoltageTablesData&);
-std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewState&,const VoltageTablesData*,uint64_t generation,bool busy,bool unlocked,bool classic=false,VoltageTablesPart part=VoltageTablesPart::all);
+// hold_blocker: the owned V/F hold's reason, or null. It refuses every write button
+// (Apply, Restore initial, Undo, Recover); Read, Save, Load and the inputs stay.
+std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewState&,const VoltageTablesData*,uint64_t generation,bool busy,bool unlocked,bool classic=false,VoltageTablesPart part=VoltageTablesPart::all,const char* hold_blocker=nullptr);
 // Classic "Undo, recovery and profiles": the native actions the released panels do not
 // have (Restore initial, Undo, Recover, loading requests and the staged requests), and a
 // chosen subset of offsets or of requests to save (the Focused table's Include).
-std::vector<VoltageTablesIntent> draw_voltage_tables_shared_controls(VoltageTablesViewState&,const VoltageTablesData*,uint64_t generation,bool busy,bool unlocked);
+std::vector<VoltageTablesIntent> draw_voltage_tables_shared_controls(VoltageTablesViewState&,const VoltageTablesData*,uint64_t generation,bool busy,bool unlocked,const char* hold_blocker=nullptr);
 // Classic inventory boxes, in voltage_offsets_panel.py / voltage_requests_panel.py wording.
 // Empty after a failed Read that kept nothing, as Python clears its box.
 std::string voltage_offsets_inventory(const VoltageTablesData*);

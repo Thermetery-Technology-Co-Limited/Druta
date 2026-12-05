@@ -155,7 +155,7 @@ void classic_hierarchy(){
         check(text.find(body)==std::string::npos,"opening a section leaves every subsection closed");
     check(text.find("This driver session only. A GPU restart returns these to the driver's values.")!=std::string::npos,"session-only scope note is shown");
     check(text.find("Read-only.")!=std::string::npos,"Diagnostics states it is read-only");
-    check(text.find("Power relationship weights persist until removed")!=std::string::npos&&text.find("Firmware clock settings last for the driver session")!=std::string::npos,"registry section describes the two override lifetimes");
+    check(text.find("Relationship weights and board maximum overrides persist until removed")!=std::string::npos&&text.find("Firmware clock settings last for the driver session")!=std::string::npos,"registry section describes the two override lifetimes");
     check(text.find("does not install them")!=std::string::npos,"voltage section states its offset exception");
     check(state.commands.empty()&&state.power_saving_intents.empty()&&state.clock_gating_intents.empty()&&state.voltage_tables_intents.empty()&&state.voltage_limits_intents.empty(),"opening sections dispatches nothing");
     // power_integral_panel.py: the feedback adjustment sits inline at the end of Power
@@ -192,6 +192,119 @@ void classic_hierarchy(){
     check(text.find("Read clock table")==std::string::npos,"another architecture does not inherit the Pascal controls");
     state.open_clock_gating_requested=true;text=frame(state);
     check(text.find("Manual PCIe speed request")!=std::string::npos&&text.find("Power-policy feedback adjustment")==std::string::npos,"gating navigation opens Live power-saving & PCIe only");
+}
+
+void board_power_editor_navigation(Presentation presentation) {
+    constexpr uint32_t maxwell = 3, pascal = 4, ampere = 7;
+    const bool classic = presentation == Presentation::classic;
+    ViewState state;
+    state.preview = false;
+    state.page = Page::advanced;
+    state.presentation = presentation;
+    auto live = std::make_shared<SessionSnapshot>();
+    live->data.connected = true;
+    live->selected_slot = "0000:21:00.0";
+    state.live = live;
+    frame(state);
+    auto* window = advanced_window(presentation);
+    check(window != nullptr, "Advanced window exists for board-power routing");
+    if (!window) return;
+    for (const auto architecture : {maxwell, pascal, ampere}) {
+        live->data.clock_architecture = architecture;
+        ++live->generation;
+        window->StateStorage.Clear();
+        const bool ceiling = architecture == maxwell;
+        const char* panel = ceiling ? "Experimental Maxwell power table" : "Power relationship weights";
+        const char* button = ceiling ? "Read Maxwell power table" : "Read relationships";
+        const auto scope = classic ? window->IDStack[0] : ImHashStr("advanced-semantic-controls", 0, window->IDStack[0]);
+        if (classic) {
+            ImGui::ActivateItemByID(window->GetID("Registry / BIOS overrides"));
+            frame(state);
+        }
+        ImGui::ActivateItemByID(ImHashStr(panel, 0, scope));
+        const auto text = frame(state);
+        check(text.find(button) != std::string::npos, "opening selected architecture's panel exposes its Read button");
+        check((text.find("Read Maxwell power table") != std::string::npos) == ceiling,
+              "Maxwell ceiling Read is exclusive to Maxwell");
+        check(state.commands.empty() && state.power_weights_intents.empty(), "opening board-power panel issues no command");
+        const auto button_scope = ImHashStr(ceiling ? "maxwell-power-table" : "power-weights", 0, scope);
+        ImGui::ActivateItemByID(ImHashStr(button, 0, button_scope));
+        frame(state);
+        const auto expected = ceiling ? PowerWeightsIntent::Operation::maxwell_read : PowerWeightsIntent::Operation::read;
+        check(state.commands.empty() && state.power_weights_intents.size() == 1 &&
+              state.power_weights_intents.front().operation == expected,
+              "board-power Read emits only the selected architecture's inspection intent");
+        state.power_weights_intents.clear();
+        if(!ceiling){
+            ImGui::ActivateItemByID(ImHashStr("Board maximum", 0, scope));
+            const auto draft_panel=frame(state);
+            check(draft_panel.find("Read board maximum")!=std::string::npos &&
+                  draft_panel.find("Inspect saved experiment")!=std::string::npos &&
+                  state.power_weights_intents.empty(), "board panel offers read-only inspection and recovery discovery");
+            ImGui::ActivateItemByID(ImHashStr("Read board maximum",0,ImHashStr("maxwell-power-table",0,scope)));
+            frame(state);
+            check(state.power_weights_intents.size()==1 && state.power_weights_intents[0].operation==PowerWeightsIntent::Operation::maxwell_read,
+                  "draft panel emits board policy inspection");
+            state.power_weights_intents.clear();
+        }
+    }
+}
+
+void returned_ceiling_navigation(Presentation presentation) {
+    ViewState state;
+    state.preview=false;state.page=Page::advanced;state.presentation=presentation;state.controls_unlocked=true;
+    auto live=std::make_shared<SessionSnapshot>();
+    live->generation=1;live->selected_slot="0000:21:00.0";state.live=live;
+    auto receipt=std::make_shared<PowerWeightReceipt>();
+    receipt->id="returned-ceiling";receipt->identity.slot=live->selected_slot;receipt->uuid="GPU-returned";receipt->phase="prepared";
+    receipt->maxwell_power=MaxwellPowerEdit{2,300000,305000};
+    auto saved=std::make_shared<PowerWeightsData>();saved->receipt=receipt;state.power_weights_saved=saved;
+    frame(state);
+    auto* window=advanced_window(presentation);
+    check(window!=nullptr,"Returned ceiling has an Advanced workspace");if(!window)return;
+    for(const bool legacy:{false,true}){
+        if(legacy)receipt->board_ceiling.reset();else receipt->board_ceiling.emplace();
+        window->StateStorage.Clear();state.open_board_maximum_requested=true;
+        const auto text=frame(state);
+        check(text.find(legacy?"Read Maxwell power table":"Read board maximum")!=std::string::npos&&
+              text.find("Warning: This maximum-power override")!=std::string::npos&&
+              text.find("Remove and restore original")!=std::string::npos&&
+              text.find("Warning: Applied relationship weights")==std::string::npos,
+              "Disconnected return opens its typed ceiling panel with the warning and Remove");
+        check(text.find("Activate saved experiment")==std::string::npos&&state.power_weights_intents.empty(),
+              "Disconnected prepared receipt permits no activation or automatic dispatch");
+        const auto scope=presentation==Presentation::classic?window->IDStack[0]:
+            ImHashStr("advanced-semantic-controls",0,window->IDStack[0]);
+        const auto panel=ImHashStr("maxwell-power-table",0,scope);
+        ImGui::ActivateItemByID(ImHashStr("Verify saved experiment",0,panel));
+        frame(state);
+        check(state.power_weights_intents.empty(),"Disconnected ceiling Verify emits no intent");
+        ImGui::ActivateItemByID(ImHashStr("Remove and restore original",0,panel));
+        frame(state);
+        check(state.power_weights_intents.size()==1&&state.power_weights_intents[0].operation==PowerWeightsIntent::Operation::remove,
+              "Disconnected saved ceiling dispatches only explicit removal");
+        if(state.power_weights_intents.size()==1){
+            const auto& action=state.power_weights_intents.front();
+            check(action.matches_receipt(*receipt,live->generation),"Explicit Remove binds the displayed receipt");
+            auto replacement=*receipt;replacement.id="different-receipt";
+            check(!action.matches_receipt(replacement,live->generation),"Another receipt on the same adapter rejects stale Remove");
+            replacement=*receipt;replacement.uuid="GPU-other";
+            check(!action.matches_receipt(replacement,live->generation),"Another UUID rejects stale Remove");
+            replacement=*receipt;replacement.identity.slot="0000:42:00.0";
+            check(!action.matches_receipt(replacement,live->generation)&&!action.matches_receipt(*receipt,live->generation+1),
+                  "Changed slot or session generation rejects stale Remove");
+        }
+        state.power_weights_intents.clear();
+    }
+    const auto check_rejected=[&] {
+        state.open_board_maximum_requested=true;
+        check(frame(state).find("Remove and restore original")==std::string::npos,
+              "Mismatched adapter cannot expose saved ceiling removal");
+    };
+    live->identity_mismatch=true;check_rejected();live->identity_mismatch=false;
+    std::strcpy(live->data.identity.uuid,"GPU-other");check_rejected();
+    live->data.identity.uuid[0]=0;live->selected_slot="0000:42:00.0";check_rejected();
+    live->data.power_weights=saved;check_rejected();
 }
 
 void reopened_pascal_clocks(Presentation presentation) {
@@ -627,6 +740,8 @@ void section_style(){
 int main(){ImGui::CreateContext();ImPlot::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.0f/60.0f;
     unsigned char* pixels=nullptr;int width=0,height=0;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);apply_theme(1);
     pages(Presentation::focused);pages(Presentation::classic);classic_hierarchy();
+    board_power_editor_navigation(Presentation::focused);board_power_editor_navigation(Presentation::classic);
+    returned_ceiling_navigation(Presentation::focused);returned_ceiling_navigation(Presentation::classic);
     reopened_pascal_clocks(Presentation::focused);reopened_pascal_clocks(Presentation::classic);
     firmware_timing_page(Presentation::focused);firmware_timing_page(Presentation::classic);
     front_page_clocks(Presentation::focused);front_page_clocks(Presentation::classic);

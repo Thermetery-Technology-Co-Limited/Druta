@@ -33,6 +33,8 @@ void display(const LiveData& d) {
               << "\nxoc_known=" << d.xoc_known << " xoc_enabled=" << d.xoc_enabled << " rail_mode=" << d.rail_mode_enabled << "\n";
     const char* names[] = {"core", "memory", "board_power", "fan", "boost"};
     for (size_t i = 0; i < d.controls.size(); ++i) { const auto& s = d.controls[i]; std::cout << names[i] << " unit=" << s.unit << " availability=" << static_cast<int>(s.availability) << " writable=" << s.writable; number("request", s.current); number("low", s.low); number("high", s.high); number("stock", s.stock); std::cout << " detail=" << s.detail << '\n'; }
+    number("nvml_board_power_min_w", d.nvml_power_min_w);
+    number("nvml_board_power_max_w", d.nvml_power_max_w);
     number("enforced_board_power_w", d.enforced_power_w); std::cout << '\n';
     for (const auto& p : d.power_policies) { std::cout << "policy id=" << p.id << " label=" << p.label << " unit=" << p.state.unit << " writable=" << p.state.writable; number("request", p.state.current); number("low", p.state.low); number("high", p.state.high); std::cout << " detail=" << p.state.detail << '\n'; }
     for (const auto& r : d.rail_controls) { std::cout << "rail=" << r.id.rail << " field=" << r.id.field << " unit=" << r.state.unit << " writable=" << r.state.writable; number("requested_delta", r.state.current); number("low", r.state.low); number("high", r.state.high); number("estimated_base_mv", r.estimated_base_mv); std::cout << " detail=" << r.state.detail << '\n'; }
@@ -44,12 +46,24 @@ void display(const LiveData& d) {
     number("i2c_nominal_request_mv", d.i2c.status.requested_mv); number("i2c_controller_vout_mv", d.i2c.status.controller_vout_mv); std::cout << '\n';
     if (d.timings) { std::cout << "timings=" << d.timings->message << " snapshot=" << d.timings->snapshot.message << '\n'; for (const auto& f : d.timings->snapshot.fields) std::cout << "timing field=" << f.name << " reg=" << f.reg << " max=" << f.maximum << '\n'; if (d.timings->preview) { const auto& p = *d.timings->preview; std::cout << "preview ok=" << p.ok << " field=" << p.field << " prior=" << p.prior << " target=" << p.value << " message=" << p.message << '\n'; } }
     std::cout << "undo_available=" << d.undo_available << " " << d.undo_label << '\n';
+    std::cout << "max_it available=" << d.max_it_available << " fan_percent=" << d.max_it.fan_percent << " board_mw=" << d.max_it.board_mw
+              << " board_note=" << d.max_it.board_note << " reason=" << d.max_it.reason << '\n';
+    const auto& f = d.frequency.ownership;
+    std::cout << "frequency_lock mode=" << static_cast<int>(f.mode) << " confirmed=" << f.confirmed << " recovery=" << f.recovery;
+    if (f.range) std::cout << " owned_mhz=" << f.range->minimum << '-' << f.range->maximum;
+    if (d.frequency.current) std::cout << " current_mhz=" << d.frequency.current->minimum << '-' << d.frequency.current->maximum;
+    std::cout << '\n';
+}
+bool control(const std::string& name, ControlId& id) {
+    const std::pair<const char*, ControlId> names[] = {{"core", ControlId::core}, {"memory", ControlId::memory}, {"power", ControlId::power}, {"fan", ControlId::fan}, {"boost", ControlId::boost}};
+    for (const auto& n : names) if (name == n.first) { id = n.second; return true; }
+    return false;
 }
 }
 int wmain(int argc, wchar_t** argv) {
     if (argc != 3 || !absolute(argv[1])) { std::cerr << "usage: actions_live_check ABSOLUTE_DLL SLOT\n"; return 2; }
     auto backend = druta::ui::create_core_backend(argv[1]); std::string why; if (!backend || !backend->open(narrow(argv[2]), why)) { std::cerr << "open failed: " << why << '\n'; return 1; }
-    std::cout << "Manual actions: read, power W, xoc 0|1, rails 0|1, max CAP FLOOR, reset, undo, hold INDEX [0|1], release, maintain, helper ABS_PATH, timings-read, preview FIELD VALUE, timings-undo, scan, select INDEX, i2c-read, i2c-verify, i2c-release, quit\n";
+    std::cout << "Manual actions: read, power W, apply CONTROL VALUE, stock CONTROL, policy ID VALUE, lock MIN_MHZ MAX_MHZ, unlock, xoc 0|1, rails 0|1, max CAP FLOOR, reset, undo, hold INDEX [0|1], release, maintain, helper ABS_PATH, timings-read, preview FIELD VALUE, timings-undo, scan, select INDEX, i2c-read, i2c-verify, i2c-release, quit\n";
     std::string line;
     for (;;) {
         std::cout << "> " << std::flush; const bool eof = !std::getline(std::cin, line);
@@ -61,6 +75,12 @@ int wmain(int argc, wchar_t** argv) {
             if (op == "maintain") { result(backend->maintain()); continue; }
             Command cmd{}; bool valid = true;
             if (op == "power") { cmd.operation = Command::Operation::apply; cmd.control = ControlId::power; valid = !!(in >> cmd.value); }
+            // CONTROL is core, memory, power, fan or boost; VALUE is in the unit read prints.
+            else if (op == "apply" || op == "stock") { std::string name; valid = !!(in >> name) && control(name, cmd.control) && (op == "stock" || !!(in >> cmd.value));
+                cmd.operation = op == "apply" ? Command::Operation::apply : Command::Operation::stock; }
+            else if (op == "policy") { uint32_t id = 0; valid = !!(in >> id >> cmd.value); cmd.power_policy = id; cmd.operation = Command::Operation::apply; }
+            else if (op == "lock") { cmd.operation = Command::Operation::frequency_lock_apply; valid = !!(in >> cmd.frequency_min_mhz >> cmd.frequency_max_mhz); }
+            else if (op == "unlock") cmd.operation = Command::Operation::frequency_lock_release;
             else if (op == "xoc" || op == "rails") { int flag = -1; valid = !!(in >> flag) && (flag == 0 || flag == 1); cmd.enabled = flag == 1; cmd.operation = op == "xoc" ? Command::Operation::set_xoc : Command::Operation::set_rail_mode; }
             else if (op == "max" || op == "hold") { auto d = backend->read(true); cmd.expected_curve = d.curve; cmd.expected_curve_freq_div = d.curve_freq_div; if (op == "max") { cmd.operation = Command::Operation::max_it; valid = !!(in >> cmd.curve_cap_mv >> cmd.curve_floor_mv); } else { cmd.operation = Command::Operation::hold_curve_point; int headroom = 1; valid = !!(in >> cmd.hold_point_index); std::string option; if (in >> option) { valid = valid && (option == "0" || option == "1"); headroom = option == "1"; } cmd.hold_headroom = headroom == 1; } }
             else if (op == "reset") cmd.operation = Command::Operation::reset_controls;

@@ -737,15 +737,23 @@ def test_plot_visibility_is_tracked_while_framebuffer_pending(tmp_path):
     assert len(dpg.output_values) == 2
 
 
-def setup_power_trial(monkeypatch):
+def setup_power_trial(monkeypatch, legacy_policy116=False):
     import hashlib
     import struct
 
     dpg, application, panel, state = setup_trial(monkeypatch)
-    index, key = 8, "power.8.maximum"
+    index = 2 if legacy_policy116 else 8
+    key = f"power.{index}.maximum"
     before_image, active_image = b"original image", b"changed image"
     binding = {"client_index": 2, "native_index": index, "semantic_role": 1, "client": 254,
                "units": "mW", "minimum_mw": 250000, "rated_mw": 360000, "maximum_mw": 450000}
+    client_base = trial.client_power_runtime.INFO_BASE
+    native_base = trial.client_power_runtime.NATIVE_INFO_BASE
+    native_stride = trial.client_power_runtime.NATIVE_INFO_STRIDE
+    if legacy_policy116:
+        binding.update(client_index=0, layout="legacy32", native_layout="policy116")
+        client_base = 8
+        native_base, native_stride, *_ = trial.client_power_runtime._native_geometry(binding)
     runtime_binding = {"policy_index": index, "vbios_type": 12, "channel": 1, "units": "mW", "runtime_type": 33}
     def rows():
         return [{"policy": index, "type": 33, "channel": 1, "unit": "mW", "consistent": True,
@@ -758,8 +766,8 @@ def setup_power_trial(monkeypatch):
         client_info = bytearray(trial.client_power_runtime.INFO_BASE + 3 * trial.client_power_runtime.INFO_STRIDE)
         native_info = bytearray(trial.client_power_runtime.NATIVE_INFO_BASE + 9 * trial.client_power_runtime.NATIVE_INFO_STRIDE)
         role_info = bytearray(24)
-        struct.pack_into("<I", client_info, trial.client_power_runtime.INFO_BASE + 2 * trial.client_power_runtime.INFO_STRIDE + 12, current["maximum_mw"])
-        struct.pack_into("<I", native_info, trial.client_power_runtime.NATIVE_INFO_BASE + 8 * trial.client_power_runtime.NATIVE_INFO_STRIDE + 16, current["maximum_mw"])
+        struct.pack_into("<I", client_info, client_base + binding["client_index"] * trial.client_power_runtime.INFO_STRIDE + 12, current["maximum_mw"])
+        struct.pack_into("<I", native_info, native_base + index * native_stride + 16, current["maximum_mw"])
         struct.pack_into("<I", role_info, 20, current["maximum_mw"])
         return {"binding": current, "identity": {"slot": "fake"}, "info_hex": client_info.hex(),
                 "native_info_hex": native_info.hex(), "role_info_hex": role_info.hex()}
@@ -833,8 +841,9 @@ def test_power_trial_scroll_uses_settled_nested_rectangles(monkeypatch, tmp_path
     assert dpg.output_viewports[0][0] == 1200 and dpg.frame > 3
 
 
-def test_power_trial_numeric_prepare_relaunch_and_restore(monkeypatch, tmp_path):
-    dpg, application, panel, state = setup_power_trial(monkeypatch)
+@pytest.mark.parametrize("legacy_policy116", [False, True], ids=["modern", "566.36-policy116"])
+def test_power_trial_numeric_prepare_relaunch_and_restore(monkeypatch, tmp_path, legacy_policy116):
+    dpg, application, panel, state = setup_power_trial(monkeypatch, legacy_policy116)
     root = tmp_path / "power"
     capture = trial.RegistryUiTrial(dpg, application, root, kind="power")
     assert capture.trial["kind"] == "power" and not state["registry"]

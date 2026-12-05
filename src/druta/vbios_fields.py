@@ -67,6 +67,7 @@ VOLTAGE_RAIL_V10_ROLES = (
 )
 
 
+POWER_V30_GP102_SHAPE = (0x30, 0x26, 0x36)
 POWER_V30_SHORT_SHAPE = (0x30, 0x2C, 0x42)
 POWER_V30_SHORT_RUNTIME_TYPES = {1: 0, 4: 3, 5: 4, 8: 9, 10: 11}
 
@@ -372,18 +373,22 @@ class _Image:
             ((0x40, 0x38, 0x66), (0x40, 0x3D, 0x66))
             if self.objects
             else ((0x30, 0x32, 0x53), (0x30, 0x34, 0x5B), (0x30, 0x2C, 0x4B),
-                  (0x30, 0x2C, 0x47), POWER_V30_SHORT_SHAPE)
+                  (0x30, 0x2C, 0x47), POWER_V30_SHORT_SHAPE, POWER_V30_GP102_SHAPE)
         )
         t = self.table("power", "P", 0x2C, shapes, 0x13)
         modern = t["version"] == 0x40
-        short_v30 = (t["version"], t["header_size"], t["stride"]) == POWER_V30_SHORT_SHAPE
+        shape = (t["version"], t["header_size"], t["stride"])
+        short_v30 = shape == POWER_V30_SHORT_SHAPE
+        gp102 = shape == POWER_V30_GP102_SHAPE
         short_targets = set()
         for i in range(t["count"]):
             row = t["offset"] + t["header_size"] + i * t["stride"]
             kind = self.b[row] if modern else self.b[row] & 15
-            if not modern and not short_v30:
+            if not modern and not (short_v30 or gp102):
                 kind |= (self.b[row + 0x42] & 15) << 4
-            inspection_only = short_v30 or (t["stride"] == 0x47 and kind != 1)
+            if gp102 and kind not in (1, 5):
+                continue
+            inspection_only = gp102 or short_v30 or (t["stride"] == 0x47 and kind != 1)
             if not kind:
                 continue
             # The common flags word has limit units in bit 0; other bits
@@ -396,11 +401,13 @@ class _Image:
             valid = discriminator in (0, 1) and kind in (1, 2, 3, 6, 7, 9, 11, 12, 13) and values == sorted(values)
             runtime_type = (POWER_V30_SHORT_RUNTIME_TYPES.get(kind) if short_v30
                             else power_runtime_type(t["version"], kind))
+            if gp102 and kind == 5:
+                runtime_type = 4
             if short_v30 and runtime_type is not None and values == sorted(values):
                 short_targets.add(i)
             reason = "" if valid else "unknown units, class, or inconsistent limits"
             if inspection_only:
-                reason = "short v30 power class is qualified for read-only inspection only"
+                reason = "v30 power class is qualified for read-only inspection only"
             meta = {
                 "policy": i,
                 "policy_type": kind,

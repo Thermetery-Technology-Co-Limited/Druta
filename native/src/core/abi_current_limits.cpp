@@ -99,6 +99,78 @@ DC_API dc_status DC_CALL dc_cl_abi(dc_gpu* handle, dc_power_layout* layout, uint
     });
 }
 
+DC_API dc_status DC_CALL dc_cl_legacy_feedback_read(dc_gpu* handle, dc_legacy_feedback* out, dc_error* error) {
+    return guarded(error, [&]() -> dc_status {
+        if (!handle || !out || out->size != sizeof(*out) || out->version != 1 || !error_ok(error))
+            return DC_E_ARGUMENT;
+        druta::LockGuard guard(handle->gpu.lock());
+        *out = {};
+        out->size = sizeof(*out);
+        out->version = 1;
+        auto& gpu = handle->gpu;
+        const auto verify_uuid = [&] {
+            std::string uuid;
+            return gpu.nvml.selected && gpu.nvml.selected->dev == gpu.nvml.dev && !gpu.identity.uuid.empty() &&
+                gpu.nvml.device_string(gpu.nvml.dev, "nvmlDeviceGetUUID", uuid) && uuid == gpu.identity.uuid;
+        };
+        const auto first = handle->target.bind();
+        if (!first.target) { put_error(first.error, error); return DC_E_FAILED; }
+        druta::backend::RmError why;
+        dc_legacy_feedback receipt{};
+        if (verify_uuid()) {
+            why = druta::backend::capture_legacy_feedback(gpu, receipt);
+            if (why.kind != druta::backend::RmErrorKind::none) { put_error(why, error); return DC_E_FAILED; }
+            const auto last = handle->target.bind();
+            if (!last.target) { put_error(last.error, error); return DC_E_FAILED; }
+            if (verify_uuid() && first.target->handle == last.target->handle && first.target->slot == last.target->slot &&
+                first.target->device_id == last.target->device_id && first.target->subsystem_id == last.target->subsystem_id &&
+                first.target->architecture == last.target->architecture) {
+                *out = receipt;
+                put_error({}, error);
+                return DC_OK;
+            }
+        }
+        why.kind = druta::backend::RmErrorKind::identity;
+        why.message = "Legacy feedback target identity could not be confirmed";
+        put_error(why, error);
+        return DC_E_FAILED;
+    });
+}
+
+DC_API dc_status DC_CALL dc_cl_legacy_board_info(dc_gpu* handle, dc_legacy_board_info* out, dc_error* error) {
+    return guarded(error, [&]() -> dc_status {
+        if (!handle || !out || out->size != sizeof(*out) || !error_ok(error)) return DC_E_ARGUMENT;
+        druta::LockGuard guard(handle->gpu.lock());
+        *out = {};
+        out->size = sizeof(*out);
+        auto binding = handle->target.bind();
+        if (!binding.target) {
+            put_error(binding.error, error);
+            return DC_E_FAILED;
+        }
+        const auto capture = druta::backend::capture_power_transport(handle->gpu, handle->telemetry);
+        if (!capture.legacy_board) {
+            druta::backend::RmError why;
+            why.kind = capture.legacy_power_pair ? druta::backend::RmErrorKind::malformed :
+                druta::backend::RmErrorKind::unsupported;
+            if (capture.legacy_get_failed) why.kind = druta::backend::RmErrorKind::transient;
+            why.message = "No verified legacy board INFO definition returned";
+            put_error(why, error);
+            return DC_E_FAILED;
+        }
+        binding = handle->target.bind();
+        if (!binding.target) {
+            put_error(binding.error, error);
+            return DC_E_FAILED;
+        }
+        const auto& b = *capture.legacy_board;
+        *out = {sizeof(*out), b.policy, b.minimum_mw, b.rated_mw, b.maximum_mw,
+            b.past_samples, b.next_samples, b.lower_ratio, b.upper_ratio};
+        put_error({}, error);
+        return DC_OK;
+    });
+}
+
 DC_API dc_status DC_CALL dc_cl_probe_info(dc_gpu* handle, const dc_power_layout* layout, uint32_t* out, uint32_t capacity,
                                           uint32_t* count, dc_error* error) {
     return guarded(error, [&]() -> dc_status {
@@ -585,15 +657,16 @@ DC_API dc_status DC_CALL dc_cl_power_policies_read(dc_gpu* handle, dc_cl_confirm
         if (!r.in_bounds) return DC_E_RANGE;
         if (r.error) {
             using druta::backend::RmErrorKind;
-            if (r.table_error_kind == RmErrorKind::transient) {
-                druta::backend::RmError transient;
-                transient.kind = RmErrorKind::transient;
-                transient.message = *r.error;
-                put_error(transient, error);
+            if (r.table_error.kind == RmErrorKind::transient) {
+                put_error(r.table_error, error);
                 return DC_E_UNAVAILABLE;
             }
-            const bool nominal = r.legacy_power_pair && handle->pl.nominal_nvml_available();
-            return put_message(nominal ? druta::backend::RmErrorKind::unsupported : druta::backend::RmErrorKind::invalid,
+            // An opaque legacy current-policy profile does not disable the
+            // independently qualified nominal NVML board-power route. The UI
+            // still requires no policy pins and exact board-request readback.
+            const bool unsupported = (r.legacy_nominal_only || r.legacy_power_pair) &&
+                                     handle->pl.nominal_nvml_available();
+            return put_message(unsupported ? druta::backend::RmErrorKind::unsupported : druta::backend::RmErrorKind::invalid,
                                *r.error, error);
         }
         if (r.remember) handle->cp.set_board_policy(r.remember);

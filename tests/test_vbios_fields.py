@@ -1161,3 +1161,20 @@ def test_difr_same_byte_unchanged_true_preserved():
     for order in (entries, list(reversed(entries))):
         result = apply(image, vf.plan(image, dict(order)))
         assert result[0x460B] == 0x05
+
+def test_gp102_inspects_only_known_classes_without_enabling_edits():
+    image = bytearray(v30_power_fixture(0x26, 0x36, count=3, device=0xBEEF))
+    start = 0x3800 + 0x26
+    image[start] = 10
+    image[start + 0x36] = 0x15
+    board = start + 2 * 0x36
+    image[board] = 0x21
+    struct.pack_into("<III", image, board + 2, 125000, 250000, 300000)
+    fields = {f["key"]: f for f in vf.inspect(image)["fields"]}
+    assert "power.0.maximum" not in fields
+    assert fields["power.1.maximum"]["runtime_binding"]["runtime_type"] == 4
+    assert fields["power.1.maximum"]["units"] == "mA"
+    field = fields["power.2.maximum"]
+    assert field["runtime_binding"]["runtime_type"] == 0
+    assert field["units"] == "mW" and field["current"] == 300000
+    assert field["capability"] == "read-only"
