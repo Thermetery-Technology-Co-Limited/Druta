@@ -32,6 +32,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <string>
 #include <stdexcept>
 #include <vector>
@@ -59,6 +60,37 @@ std::string windows_version() {
     if (!read || read(&version) != 0) return "unavailable";
     return std::to_string(version.dwMajorVersion) + "." + std::to_string(version.dwMinorVersion)
         + "." + std::to_string(version.dwBuildNumber);
+}
+bool active_administrator_token() {
+    SID_IDENTIFIER_AUTHORITY authority=SECURITY_NT_AUTHORITY;
+    PSID group=nullptr;BOOL member=FALSE;
+    if(!AllocateAndInitializeSid(&authority,2,SECURITY_BUILTIN_DOMAIN_RID,DOMAIN_ALIAS_RID_ADMINS,
+                                 0,0,0,0,0,0,&group))return false;
+    const bool active=CheckTokenMembership(nullptr,group,&member)!=FALSE && member!=FALSE;
+    FreeSid(group);return active;
+}
+std::wstring current_executable() {
+    std::vector<wchar_t> path(32768);
+    const DWORD length=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
+    return length && length<path.size()?std::wstring(path.data(),length):std::wstring{};
+}
+std::vector<std::wstring> current_arguments() {
+    int count=0;auto** values=CommandLineToArgvW(GetCommandLineW(),&count);
+    std::vector<std::wstring> out;
+    if(values){for(int i=1;i<count;++i)out.emplace_back(values[i]);LocalFree(values);}
+    return out;
+}
+bool relaunch_elevated(const std::wstring& executable,const std::vector<std::wstring>& arguments,DWORD& error) {
+    if(executable.empty()){error=ERROR_FILE_NOT_FOUND;return false;}
+    const auto parameters=druta::ui::elevated_relaunch_parameters(arguments);
+    const auto slash=executable.find_last_of(L"\\/");
+    const auto directory=slash==std::wstring::npos?std::wstring{}:executable.substr(0,slash);
+    SHELLEXECUTEINFOW launch{};launch.cbSize=sizeof(launch);launch.fMask=SEE_MASK_NOCLOSEPROCESS;
+    launch.lpVerb=L"runas";launch.lpFile=executable.c_str();launch.lpParameters=parameters.c_str();
+    launch.lpDirectory=directory.empty()?nullptr:directory.c_str();launch.nShow=SW_SHOWNORMAL;
+    if(!ShellExecuteExW(&launch)){error=GetLastError();return false;}
+    if(launch.hProcess)CloseHandle(launch.hProcess);
+    error=ERROR_SUCCESS;return true;
 }
 double process_seconds() {
     FILETIME created{}, exited{}, kernel{}, user{};
@@ -112,7 +144,7 @@ struct Options {
     std::string slot, expected_uuid,weight_result;
     druta::ui::Page page = druta::ui::Page::daily;
     std::optional<druta::ui::Presentation> presentation;
-    bool preview = false, startup_profile = false;
+    bool preview = false, startup_profile = false, elevation_attempted = false;
     druta::ui::SessionModes restore_modes; // gates to turn back on after a firmware override
 };
 bool parse_options(Options& o) {
@@ -128,6 +160,7 @@ bool parse_options(Options& o) {
         else if (key == L"--focused") o.presentation = druta::ui::Presentation::focused;
         else if (key == L"--preview") o.preview = true;
         else if (key == L"--startup-profile") o.startup_profile = true;
+        else if (key == L"--elevation-attempted") o.elevation_attempted = true;
         else if (key.rfind(L"--restore-", 0) == 0) valid = druta::ui::parse_session_mode_argument(key.c_str(), o.restore_modes);
         else if (i + 1 >= count) valid = false;
         else {
@@ -1011,6 +1044,44 @@ struct App {
             const auto separator=app_executable.find_last_of(L"\\/");
             app_directory=separator==std::wstring::npos?std::wstring{}:app_executable.substr(0,separator);
             actions.notices=druta::ui::load_bundled_notices(app_directory);
+        }
+        if(actions.elevation_requested){
+            actions.elevation_requested=false;
+            if(actions.administrator)actions.status="Druta already has an active administrator token.";
+            else if(startup_hidden || !session)actions.status="Wait for the current GPU session before relaunching.";
+            else {
+                const auto fresh=session->snapshot();
+                if(fresh->busy||fresh->opening)actions.status="Wait for the current GPU operation before relaunching.";
+                else if(MessageBoxW(window,L"Restart Druta with administrator rights? Staged edits in this window will be discarded. Session-owned requests will be released when this window closes.",
+                                    L"Druta administrator access",MB_YESNO|MB_ICONQUESTION)==IDYES){
+                    std::vector<std::wstring> arguments;
+                    const auto& identity=fresh->data.identity;
+                    const auto* uuid_end=static_cast<const char*>(std::memchr(identity.uuid,0,sizeof(identity.uuid)));
+                    if(!view.select_slot && fresh->data.connected && fresh->selected_slot==identity.slot &&
+                       uuid_end && identity.uuid[0] && !identity.pairing_error[0]){
+                        arguments.insert(arguments.end(),{L"--gpu",std::wstring(fresh->selected_slot.begin(),fresh->selected_slot.end()),
+                            L"--expect-uuid",std::wstring(identity.uuid,uuid_end)});
+                    }
+                    if(!active_core_path.empty())arguments.insert(arguments.end(),{L"--core",active_core_path});
+                    arguments.push_back(view.presentation==druta::ui::Presentation::classic?L"--classic":L"--focused");
+                    const wchar_t* page=L"daily";
+                    switch(view.page){
+                    case druta::ui::Page::advanced:page=L"advanced";break;
+                    case druta::ui::Page::monitor:page=L"monitor";break;
+                    case druta::ui::Page::curve:page=L"curve";break;
+                    case druta::ui::Page::timings:page=L"timings";break;
+                    case druta::ui::Page::rails:page=L"rails";break;
+                    case druta::ui::Page::i2c:page=L"i2c";break;
+                    default:break;
+                    }
+                    arguments.insert(arguments.end(),{L"--page",page});
+                    DWORD error=ERROR_SUCCESS;
+                    if(relaunch_elevated(app_executable,arguments,error)){request_close();return;}
+                    actions.status=error==ERROR_CANCELLED?"Administrator approval was declined; this session remains open.":
+                        "Administrator relaunch failed (Windows error "+std::to_string(error)+"); this session remains open.";
+                    session->note(false,actions.status);
+                }
+            }
         }
         if (view.pascal_clock_view.view_recovery_script_requested) {
             view.pascal_clock_view.view_recovery_script_requested = false;
@@ -2037,9 +2108,29 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }catch(...){return 2;}
     }
     if(options.restart_child||options.parent_pid||!options.restart_instance.empty())return 2;
+    const bool administrator=active_administrator_token();
+    if(options.startup_profile&&!administrator){
+        OutputDebugStringW(L"Druta sign-in profile refused: the scheduled task has no active administrator token.\n");
+        return ERROR_ELEVATION_REQUIRED;
+    }
+    std::string elevation_status;
+    const bool interactive=!options.preview&&!options.startup_profile&&options.smoke_dir.empty()&&options.capture.empty();
+    if(druta::ui::interactive_elevation_needed(administrator,options.elevation_attempted,
+                                               options.preview,options.startup_profile,!interactive)){
+        DWORD error=ERROR_SUCCESS;
+        if(relaunch_elevated(current_executable(),current_arguments(),error))return 0;
+        elevation_status=error==ERROR_CANCELLED
+            ? "Administrator approval was declined. Druta is running without elevated rights; File > Restart as administrator retries."
+            : "Administrator relaunch failed (Windows error "+std::to_string(error)+"). File > Restart as administrator retries.";
+    }else if(options.elevation_attempted&&!administrator){
+        elevation_status="Windows did not give the relaunched Druta an active administrator token. GPU writes may fail.";
+    }
     druta::ui::install_crash_reporter();
     ImGui_ImplWin32_EnableDpiAwareness();
     App app; active = &app;
+    app.view.app_actions.administrator=administrator;
+    app.view.app_actions.status=elevation_status;
+    app.view.controls_unlocked=administrator;
     std::optional<druta::ui::StartupProfile> sign_in_binding;
     if (!options.preview) {
         try {
@@ -2097,10 +2188,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ImGui_ImplWin32_Init(app.window); ImGui_ImplDX9_Init(app.device); app.initialized = true;
     app.view.page = options.page;
     app.view.preview = options.preview;
-    {SID_IDENTIFIER_AUTHORITY authority=SECURITY_NT_AUTHORITY;PSID group=nullptr;BOOL member=FALSE;
-     if(AllocateAndInitializeSid(&authority,2,SECURITY_BUILTIN_DOMAIN_RID,DOMAIN_ALIAS_RID_ADMINS,0,0,0,0,0,0,&group)){
-        if(CheckTokenMembership(nullptr,group,&member))app.view.app_actions.administrator=member!=FALSE;FreeSid(group);}}
-
     if(!options.preview){druta::ui::set_shunt_config(app.view.shunt,druta::ui::ShuntConfig::load());app.initialize_policy_notes();}
     if(!options.recovery_receipt.empty()){
         try{const auto receipt=druta::ui::read_device_recovery_receipt(options.recovery_receipt,druta::ui::device_recovery_directory(),options.slot,options.expected_uuid);
@@ -2137,6 +2224,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         app.session->set_live_readouts(!app.startup_hidden && app.view.presentation == druta::ui::Presentation::classic);
         if (!options.slot.empty()) druta::ui::crash_reporter_selection(options.slot);
         app.session->start(options.slot,options.expected_uuid);
+        if(!elevation_status.empty())app.session->note(false,elevation_status);
         app.startup_launch.start(*app.session,std::move(sign_in_binding),app.startup_hidden);
         app.view.live = app.session->snapshot();
     }

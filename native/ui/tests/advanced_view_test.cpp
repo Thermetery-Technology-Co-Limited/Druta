@@ -83,7 +83,7 @@ struct Harness {
         ImGui::SetNextWindowSize({width, 1000});
         ImGui::Begin(window_name, nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize);
         if (capture) ImGui::LogToBuffer();
-        draw_mode_bar(s, unlocked, commands, false, {}, &state);
+        draw_mode_bar(s, unlocked, true, commands, false, {}, &state);
         ImGui::BeginChild("advanced-body", {0, 0});
         auto* body = ImGui::GetCurrentWindow();
         // Focused normally collapses large groups. Tests explicitly expand

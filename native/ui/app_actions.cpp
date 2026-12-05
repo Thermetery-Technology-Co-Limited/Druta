@@ -43,7 +43,7 @@ std::wstring ascii(const std::string& text) {
 AppTarget app_target(const SessionSnapshot& s) { return {s.generation,s.selected_slot,s.data.identity.uuid}; }
 void cancel_pending_app_actions(AppActionsState& state) {
     state.restart_device.reset();state.second_window.reset();state.save_report_requested=false;
-    state.save_bug_report_requested=false;state.exit_requested=false;
+    state.save_bug_report_requested=false;state.exit_requested=false;state.elevation_requested=false;
 }
 bool app_target_matches(const AppTarget& t,const SessionSnapshot& s) {
     return t.generation==s.generation && t.slot==s.selected_slot && t.uuid==s.data.identity.uuid;
@@ -157,6 +157,19 @@ std::wstring quote_windows_argument(const std::wstring& argument) {
         if(c==L'"')out.push_back(L'\\');out.push_back(c);
     }
     out.append(slashes*2,L'\\');out.push_back(L'"');return out;
+}
+bool interactive_elevation_needed(bool administrator, bool attempted, bool preview, bool startup_profile, bool headless) {
+    return !administrator && !attempted && !preview && !startup_profile && !headless;
+}
+std::wstring elevated_relaunch_parameters(const std::vector<std::wstring>& arguments) {
+    std::wstring out;
+    for (const auto& argument : arguments) {
+        if (!out.empty()) out.push_back(L' ');
+        out += quote_windows_argument(argument);
+    }
+    if (!out.empty()) out.push_back(L' ');
+    out += L"--elevation-attempted";
+    return out;
 }
 std::wstring second_window_command(const std::wstring& executable,const std::wstring& core,const AppTarget& target,bool classic) {
     if(executable.empty() || core.empty() || target.slot.empty() || target.uuid.empty())throw std::invalid_argument("explicit executable, core, slot and UUID required");

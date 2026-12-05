@@ -13,6 +13,16 @@ the separate window moves the shared editor there until it closes. Changing
 presentation never opens another GPU or applies a draft. The fixture shell remains available with
 `--preview`.
 
+An interactive native launch requests UAC elevation before it opens the GPU.
+Declining the prompt keeps monitoring available; **Restart as administrator**
+retries from the header or File menu. The core DLL and native child processes
+then run under the elevated UI token. Independent Python experiment scripts
+do not inherit that token and must be started separately with the required
+rights. Scheduled sign-in loading skips the interactive prompt and uses a
+Task Scheduler task registered at the highest available run level.
+If that task runs without an active administrator token, it exits before opening
+the GPU or applying its profile.
+
 This is an implemented development milestone in
 [the UI/UX plan](../DESIGN-NATIVE-UI.md), with Windows 10 evidence below.
 Version 1.9.1 is the reference for ports of existing UI behavior. Future frontend work targets

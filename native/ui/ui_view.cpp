@@ -1775,7 +1775,8 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         ImGui::EndDisabled(); ImGui::SameLine(); ImGui::Checkbox("Hold headroom",&state.hold_headroom);
         ImGui::SameLine(); ImGui::SetNextItemWidth(u(85));
         if (ImGui::InputDouble("Margin (mV)",&state.headroom_margin_mv,0,0,"%.3f")) state.headroom_margin_mv = clamp_headroom_margin_mv(state.headroom_margin_mv);
-        if (!embedded) ImGui::Checkbox("Unlock tuning controls", &state.controls_unlocked);
+        if (!embedded) {ImGui::BeginDisabled(!state.app_actions.administrator);
+            ImGui::Checkbox("Unlock tuning controls", &state.controls_unlocked);ImGui::EndDisabled();}
         ImGui::TextWrapped("Set MHz floors onto the captured point's clock phase. Drag snaps half up; voltage stays fixed. Empty left-drag pans; wheel zooms. Ctrl+Shift+Z also redoes local edits (64 deep). Closing keeps the draft. Apply and hardware Undo are separate explicit commands.");
         ImGui::TextWrapped("Request grid %.9g MHz. Request divisor %u. Draft frequency predicts the requested clock.",
             data.curve_step_khz / 1000.0, editor.freq_div());
@@ -1988,7 +1989,9 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
     ImGui::EndDisabled();
     if (!state.curve_profile_status.empty()) ImGui::TextWrapped("%s", state.curve_profile_status.c_str());
     if (!embedded) {
+        ImGui::BeginDisabled(!state.app_actions.administrator);
         ImGui::Checkbox("Unlock tuning controls", &state.controls_unlocked);
+        ImGui::EndDisabled();
         ImGui::SameLine();
     }
     const bool ready = snapshot.data.connected && !snapshot.busy && !snapshot.opening
@@ -3716,6 +3719,13 @@ void draw(ViewState& state) {
     ImGui::Begin("Druta workspace", nullptr, flags);
     state.limited_deflatten_ready = classic && !state.preview && state.live && curve_plan_possible(state);
     if (classic) classic_header(state); else top_bar(state);
+    if (!state.preview && !state.app_actions.administrator) {
+        ImGui::PushStyleColor(ImGuiCol_Text,amber);
+        ImGui::TextWrapped("Druta is not elevated. Administrator approval is needed for GPU writes and device recovery.");
+        ImGui::PopStyleColor();
+        if (ImGui::Button("Restart as administrator##elevation"))state.app_actions.elevation_requested=true;
+        if (!state.app_actions.status.empty())ImGui::TextWrapped("%s",state.app_actions.status.c_str());
+    }
     // Clocks > Limited de-flatten stages the same local plan as the editor's
     // button; nothing is written until Apply.
     if (state.limited_deflatten_requested) {
@@ -3770,7 +3780,8 @@ void draw(ViewState& state) {
             }
         }
         if (classic) draw_classic_profile_bar(state);
-        draw_mode_bar(*state.live, state.controls_unlocked, state.commands, classic, [&] { draw_i2c_gate(state); }, &state.advanced_view);
+        draw_mode_bar(*state.live, state.controls_unlocked, state.app_actions.administrator, state.commands,
+            classic, [&] { draw_i2c_gate(state); }, &state.advanced_view);
         {
             const auto& s=*state.live;
             // 1.9.1 gate row: horizontal-group spacing round 16 / 12 px spacers,

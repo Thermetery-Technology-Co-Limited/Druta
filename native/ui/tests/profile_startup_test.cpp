@@ -128,7 +128,7 @@ static void validate_task_xml() {
     IPrincipal* principal = nullptr;
     CHECK(SUCCEEDED(definition->get_Principal(&principal)));
     TASK_RUNLEVEL_TYPE level;
-    CHECK(SUCCEEDED(principal->get_RunLevel(&level)) && level == TASK_RUNLEVEL_LUA);
+    CHECK(SUCCEEDED(principal->get_RunLevel(&level)) && level == TASK_RUNLEVEL_HIGHEST);
     principal->Release();
     definition->Release();
     scheduler->Release();

@@ -107,6 +107,18 @@ void quoting() {
     check(parsed.size()==8 && parsed[7]==L"--focused","a second Focused window keeps its skin");
     bool refused=false;try{second_window_command(exe,L"core",{9,"slot",""},false);}catch(...){refused=true;}
     check(refused,"launch builder refuses an absent target UUID");
+    parsed=arguments(quote_windows_argument(exe)+L" "+elevated_relaunch_parameters(values));
+    check(parsed.size()==values.size()+2 && parsed.back()==L"--elevation-attempted",
+        "administrator relaunch carries one loop-prevention marker");
+    if(parsed.size()==values.size()+2)for(size_t i=0;i<values.size();++i)
+        check(parsed[i+1]==values[i],"administrator relaunch preserves exact original arguments");
+    check(interactive_elevation_needed(false,false,false,false,false),"standard interactive launch requests UAC");
+    check(!interactive_elevation_needed(true,false,false,false,false)
+        &&!interactive_elevation_needed(false,true,false,false,false)
+        &&!interactive_elevation_needed(false,false,true,false,false)
+        &&!interactive_elevation_needed(false,false,false,true,false)
+        &&!interactive_elevation_needed(false,false,false,false,true),
+        "elevated, retried, preview, sign-in and headless modes cannot prompt recursively");
 }
 std::string frame(ViewState& v) {
     ImGui::GetIO().DisplaySize={1700,1100};ImGui::NewFrame();ImGui::LogToBuffer(0);draw(v);

@@ -17,7 +17,7 @@ struct DeviceReport { AppTarget target; std::string text; };
 struct BugReport { AppTarget target; std::vector<std::pair<std::string,std::string>> files; };
 struct BundledNotice { std::string title, source, text; bool available = false; };
 struct AppActionsState {
-    bool administrator=false,recovery_preparing=false;
+    bool administrator=false,recovery_preparing=false,elevation_requested=false;
     bool report_open = false, about_open = false, licences_open = false, shortcuts_open = false;
     bool save_report_requested = false, save_bug_report_requested = false, exit_requested = false;
     std::optional<AppTarget> second_window,restart_device;
@@ -50,6 +50,8 @@ std::optional<AppTarget> second_window_card_target(const SessionSnapshot& snapsh
 bool second_window_launchable(const AppTarget& target, const SessionSnapshot& snapshot, std::string& why);
 DeviceReport selected_device_report(const SessionSnapshot& snapshot);
 std::wstring quote_windows_argument(const std::wstring& argument);
+bool interactive_elevation_needed(bool administrator, bool attempted, bool preview, bool startup_profile, bool headless);
+std::wstring elevated_relaunch_parameters(const std::vector<std::wstring>& arguments);
 std::wstring second_window_command(const std::wstring& executable, const std::wstring& core,
     const AppTarget& target, bool classic);
 std::vector<BundledNotice> load_bundled_notices(const std::wstring& directory);

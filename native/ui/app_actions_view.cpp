@@ -107,6 +107,9 @@ void classic_file_menu(ViewState& state){
         ? "Pause rendering and telemetry. Restore from the taskbar or Ctrl+Shift+F11."
         : "Pause rendering and telemetry. Restore from the taskbar; the shortcut is unavailable.");
     ImGui::Separator();
+    if(!state.preview&&!actions.administrator && ImGui::MenuItem("Restart as administrator"))actions.elevation_requested=true;
+    if(!state.preview&&!actions.administrator)
+        classic_menu_hint("Request Windows administrator approval, then reopen this GPU in an elevated Druta process.");
     if(ImGui::MenuItem("Exit"))actions.exit_requested=true;
     ImGui::EndMenu();
 }
@@ -684,6 +687,7 @@ void draw_app_actions_menu(ViewState& state) {
         if(ImGui::MenuItem("Rail / power profiles..."))state.scoped_profile_view.open=true;
         ImGui::EndDisabled();
         ImGui::Separator();
+        if(!state.preview&&!actions.administrator && ImGui::MenuItem("Restart as administrator"))actions.elevation_requested=true;
         if(ImGui::MenuItem("Exit"))actions.exit_requested=true;
         ImGui::EndMenu();
     }

@@ -1710,7 +1710,7 @@ void i2c_panel_wiring(Presentation presentation) {
         ImGui::GetIO().DisplaySize = {1200, 900}; ImGui::NewFrame();
         ImGui::SetNextWindowPos({0, 0}); ImGui::SetNextWindowSize({1200, 900});
         ImGui::Begin(panel_name, nullptr, ImGuiWindowFlags_NoSavedSettings);
-        draw_mode_bar(*live, state.controls_unlocked, state.commands, presentation == Presentation::classic,
+        draw_mode_bar(*live, state.controls_unlocked, true, state.commands, presentation == Presentation::classic,
             [&] { draw_i2c_gate(state); });
         auto* body = ImGui::GetCurrentWindow();
         body->StateStorage.SetInt(ImHashStr("Advanced routing", 0, body->GetID("i2c-controller")), 1);
@@ -2515,6 +2515,7 @@ void draft_behavior() {
     ViewState state;
     state.presentation = Presentation::focused;
     state.preview = false;
+    state.app_actions.administrator = true;
     auto live = snapshot();
     state.live = live;
     auto& memory = live->data.controls[static_cast<size_t>(ControlId::memory)];
@@ -2580,6 +2581,23 @@ void draft_behavior() {
     check(state.commands.empty() && !state.select_slot && !state.refresh_requested && !state.reconnect_requested
         && !state.save_profile_requested && !state.load_profile_requested,
         "rendering and readback never create requests implicitly");
+}
+
+void nonadministrator_elevation_action() {
+    for (const auto presentation : {Presentation::focused, Presentation::classic}) {
+        ViewState state;
+        state.presentation=presentation;state.preview=false;state.controls_unlocked=false;
+        state.live=snapshot();
+        const auto text=frame(state);
+        check(contains(text,"Druta is not elevated"),"an unelevated session explains why writes require approval");
+        ImGui::ActivateItemByID(header_button("Unlock controls"));
+        frame(state);
+        check(!state.controls_unlocked,"an unelevated session cannot unlock GPU writes");
+        ImGui::ActivateItemByID(header_button("Restart as administrator##elevation"));
+        frame(state);
+        check(state.app_actions.elevation_requested && state.commands.empty(),
+            "administrator action requests a new process without issuing a GPU command");
+    }
 }
 
 void explicit_profile_intents_and_stock() {
@@ -2783,6 +2801,7 @@ int main() {
     weighted_workspace_risk_tint();
     compact_curve_layout();
     draft_behavior();
+    nonadministrator_elevation_action();
     explicit_profile_intents_and_stock();
     curve_workspace(Presentation::focused);
     curve_workspace(Presentation::classic);

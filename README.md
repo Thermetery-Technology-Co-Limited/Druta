@@ -181,6 +181,14 @@ regulator recipes and license documents as package data.
 - `python -m druta` — launch an editable or regular installed package.
 - **Run as administrator** for every write path: clock lock, fan, power limit,
   V/F curve, memory timings.
+
+The native UI requests Windows administrator approval once on an interactive
+launch. If approval is declined, it stays open for monitoring and offers
+**Restart as administrator** in the header and File menu. The elevated UI loads
+`drutacore.dll` and launches its native workers under that process token.
+Python-format profiles are parsed by the native process; they do not launch a
+Python interpreter. Standalone Python experiment scripts are separate processes;
+start them from an elevated terminal if their write path needs administrator rights.
 ---
 # Picking a card
 
@@ -827,6 +835,14 @@ ordinary named profile does not silently update it. Only one startup profile
 is selected per user, bound to the saved card. **Disable startup loading**
 removes the selection and task. Moving a portable installation requires selecting
 the profile again from its new location so the task points to the new EXE.
+Tasks registered by older builds used the least-privileged run level; disable
+and re-enable startup loading with this build to register the highest available
+run level. An administrator account can run that task elevated at sign-in. A
+sign-in task without an active administrator token exits before opening the GPU
+or applying the profile (Task Scheduler result `0x2E4`).
+If a standard Windows account supplies another administrator account's UAC
+credentials, the elevated Druta session and its sign-in task belong to that
+administrator account, not the original standard account.
 
 Automatic loading requires positive evidence of a clean previous Windows
 shutdown/boot and a clean Druta session. A crash, forced termination, power loss,

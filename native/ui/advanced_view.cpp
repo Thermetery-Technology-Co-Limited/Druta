@@ -596,9 +596,11 @@ std::string rail_limit_diagnostics(const SessionSnapshot& s) {
     }
     return report.dump(2, ' ', false, RailJson::error_handler_t::replace);
 }
-void draw_mode_bar(const SessionSnapshot& s, bool& unlocked, std::vector<Command>& commands,
+void draw_mode_bar(const SessionSnapshot& s, bool& unlocked, bool administrator, std::vector<Command>& commands,
     bool classic, const std::function<void()>& i2c_gate, AdvancedViewState* view) {
+    ImGui::BeginDisabled(!administrator);
     ImGui::Checkbox("Unlock controls", &unlocked);
+    ImGui::EndDisabled();
     // Released 1.9.1 unlock tooltip.
     if (classic && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip("Writes are enabled while this is ticked; untick for read-only.\n"

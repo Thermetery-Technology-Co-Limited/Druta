@@ -49,7 +49,7 @@ std::string rail_limit_diagnostics(const SessionSnapshot& snapshot);
 // The risk score text. Focused draws it inside draw_mode_bar; Classic draws the
 // gate checkboxes there and this at the end of its gate row.
 void draw_mode_bar_risk(const SessionSnapshot& snapshot, bool unlocked);
-void draw_mode_bar(const SessionSnapshot& snapshot, bool& unlocked, std::vector<Command>& commands,
+void draw_mode_bar(const SessionSnapshot& snapshot, bool& unlocked, bool administrator, std::vector<Command>& commands,
     bool classic = false, const std::function<void()>& i2c_gate = {}, AdvancedViewState* view = nullptr);
 void draw_advanced_controls(const SessionSnapshot& snapshot, bool unlocked, bool verbose,
     AdvancedViewState& state, std::vector<Command>& commands, bool include_rails = true, bool include_offsets = true, const PolicyAnnotations* annotations = nullptr);
