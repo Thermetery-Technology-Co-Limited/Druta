@@ -57,7 +57,25 @@ int main(){
     s.data.tuning.owned=true;CHECK(!can_apply_scoped_profile(state,s,true)&&can_save_scoped_profile(state,s));
     s.data.tuning.owned=false;s.data.tuning.headroom=true;CHECK(!can_apply_scoped_profile(state,s,true));
     s.data.tuning.headroom=false;s.data.tuning.recovery=true;CHECK(!can_apply_scoped_profile(state,s,true));
+    // The hold refuses only a document that writes a rail step, and says so; board and
+    // policy steps cannot move the held point, and an unchanged rail entry is not written.
+    s.data.tuning={};s.data.tuning.owned=true;
+    text=frame(state,s,true,commands,"Apply loaded profile");
+    CHECK(commands.empty()&&text.find("Release the V/F hold before applying rail limits.")!=std::string::npos);
+    {ScopedProfileViewState held;held.open=true;sync_scoped_profile_view(held,s.generation);
+        auto policy_only=capture_scoped_profile(*current,{policy.key});policy_only["entries"][0]["value"]=150000;
+        CHECK(stage_scoped_profile(policy_only,*current,held)&&can_apply_scoped_profile(held,s,true));
+        text=frame(held,s,true,commands,"Apply loaded profile");
+        CHECK(commands.size()==1&&commands[0].operation==Command::Operation::apply_scoped_profile&&text.find("Release the V/F hold")==std::string::npos);
+        commands.clear();
+        ScopedProfileViewState kept;kept.open=true;sync_scoped_profile_view(kept,s.generation);
+        auto rail_kept=capture_scoped_profile(*current,{rail.key,policy.key});rail_kept["entries"][0]["value"]=150000;
+        CHECK(stage_scoped_profile(rail_kept,*current,kept)&&can_apply_scoped_profile(kept,s,true));
+        s.data.tuning={};CHECK(can_apply_scoped_profile(state,s,true));}
     s.data.tuning={};s.tuning_ownership_uncertain=true;CHECK(!can_apply_scoped_profile(state,s,true));s.tuning_ownership_uncertain=false;
+    // The worker refuses everything until a timing helper exit is confirmed; Apply says why.
+    s.timing_exit_pending=true;CHECK(!can_apply_scoped_profile(state,s,true));
+    text=frame(state,s,true,commands,"Apply loaded profile");CHECK(commands.empty()&&text.find("exit is unconfirmed")!=std::string::npos);s.timing_exit_pending=false;
     s.i2c_ownership_uncertain=true;CHECK(!can_apply_scoped_profile(state,s,true));s.i2c_ownership_uncertain=false;
     s.data.i2c.status.owned=true;CHECK(!can_apply_scoped_profile(state,s,true));s.data.i2c.status.owned=false;
     s.data.i2c.status.recovery_pending=true;CHECK(!can_apply_scoped_profile(state,s,true));s.data.i2c.status.recovery_pending=false;

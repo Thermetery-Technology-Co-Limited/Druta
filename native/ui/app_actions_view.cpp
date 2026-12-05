@@ -579,14 +579,17 @@ void draw_classic_profile_bar(ViewState& state) {
         ImGui::EndCombo();
     }
     ImGui::EndDisabled();
+    // During a V/F hold, a profile with a target that can move the held point waits for its release.
+    const char* hold = live ? hold_write_blocker(live->data.tuning) : nullptr;
     for (std::size_t i = 0; i < slots.size(); ++i) {
         if (i || inline_quick) same_line_if_fits(slot_width);
         const auto* entry = find_profile(slots[i]);
         const bool usable = selectable(entry) && !catalog.library_loading;
         const bool unlocked = usable && (state.controls_unlocked || metadata_only(*entry));
+        const bool held = hold && usable && !metadata_only(*entry) && !hold_compatible_targets(entry->description.targets);
         const bool empty_slot = slots[i].empty();
         const auto label = std::to_string(i + 1) + "##classic-profile-quick";
-        ImGui::BeginDisabled(empty_slot ? (!can_save || catalog.library_loading) : (!ready || !unlocked));
+        ImGui::BeginDisabled(empty_slot ? (!can_save || catalog.library_loading) : (!ready || !unlocked || held));
         if (ImGui::Button(label.c_str(), {slot_width, 0})) {
             if (empty_slot) open_profile_save(state, i);
             else { select(*entry); apply(); }
@@ -597,8 +600,8 @@ void draw_classic_profile_bar(ViewState& state) {
         } else {
             if (can_save && !catalog.library_loading && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)
                 && ImGui::IsMouseReleased(ImGuiMouseButton_Right)) open_profile_save(state, i);
-            std::string detail = !usable ? profile_hint(entry) : unlocked ? "Apply " + entry->name
-                : "Unlock controls to apply " + entry->name;
+            std::string detail = !usable ? profile_hint(entry) : !unlocked ? "Unlock controls to apply " + entry->name
+                : held ? std::string(hold) : "Apply " + entry->name;
             detail += "\nRight-click to save current settings to this slot";
             classic_menu_hint(detail.c_str());
         }
@@ -606,11 +609,13 @@ void draw_classic_profile_bar(ViewState& state) {
 
     same_line_if_fits(apply_width + save_width + spacing);
     const bool apply_allowed = bar.selected && (state.controls_unlocked || bar.selected->metadata_only);
-    ImGui::BeginDisabled(!ready || !apply_allowed || bar.apply == ApplyState::running);
+    const bool apply_held = hold && bar.selected && !bar.selected->metadata_only
+        && !hold_compatible_targets(inspect_profile(bar.selected->document).targets);
+    ImGui::BeginDisabled(!ready || !apply_allowed || apply_held || bar.apply == ApplyState::running);
     if (ImGui::Button("Apply##classic-profile-apply")) apply();
     ImGui::EndDisabled();
     classic_menu_hint(!bar.selected ? "Select a saved profile" : !apply_allowed ? "Unlock controls to apply this profile"
-        : "Check and apply the selected profile to this GPU");
+        : apply_held ? hold : "Check and apply the selected profile to this GPU");
     same_line_if_fits(save_width);
     ImGui::BeginDisabled(!can_save);
     if (ImGui::Button("Save...##classic-profile-save")) open_profile_save(state, std::nullopt);

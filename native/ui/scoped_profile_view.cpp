@@ -75,9 +75,12 @@ void observe_scoped_profile_action(ScopedProfileViewState& state,const SessionSn
         state.status_from_operation=true;state.pending_operation.reset();
     }
 }
-std::string scoped_profile_apply_blocker(const SessionSnapshot& s){
+std::string scoped_profile_apply_blocker(const SessionSnapshot& s,const ScopedPlan* plan){
     if(s.tuning_ownership_uncertain||s.i2c_ownership_uncertain)return "Control ownership is uncertain. Resolve recovery before applying.";
-    if(s.data.tuning.maintenance_needed())return "Release the V/F hold before applying.";
+    if(s.timing_exit_pending)return "A timing helper or CUDA worker exit is unconfirmed. Wait for it before applying.";
+    // A rail write can move the held V/F point; board and policy steps keep the hold.
+    if(plan&&hold_write_blocker(s.data.tuning)&&std::any_of(plan->steps.begin(),plan->steps.end(),[](const ScopedStep& step){
+        return step.execute_required&&step.key.kind==ScopedKey::Kind::rail;}))return "Release the V/F hold before applying rail limits.";
     const auto& i=s.data.i2c;
     if(i.status.owned||i.status.recovery_pending||i.clock_owned||i.controller.owned||i.controller.recovery)
         return "Release the I2C request and clock clamp before applying.";
@@ -95,8 +98,8 @@ bool can_save_scoped_profile(const ScopedProfileViewState& state,const SessionSn
     try{capture_scoped_profile(*snapshot.data.scoped_profiles,state.selection);return true;}catch(...){return false;}
 }
 bool can_apply_scoped_profile(const ScopedProfileViewState& state,const SessionSnapshot& snapshot,bool unlocked){
-    if(!state.initialized||state.generation!=snapshot.generation||state.pending_operation||!unlocked||!ready(snapshot)||!state.loaded_document||!snapshot.data.scoped_profiles||!scoped_profile_apply_blocker(snapshot).empty())return false;
-    try{plan_scoped_profile(*state.loaded_document,*snapshot.data.scoped_profiles);return true;}catch(...){return false;}
+    if(!state.initialized||state.generation!=snapshot.generation||state.pending_operation||!unlocked||!ready(snapshot)||!state.loaded_document||!snapshot.data.scoped_profiles)return false;
+    try{const auto plan=plan_scoped_profile(*state.loaded_document,*snapshot.data.scoped_profiles);return scoped_profile_apply_blocker(snapshot,&plan).empty();}catch(...){return false;}
 }
 void draw_scoped_profile_workspace(ScopedProfileViewState& state,const SessionSnapshot& s,bool unlocked,std::vector<Command>& commands){
     observe_scoped_profile_action(state,s);if(!state.open)return;refresh_preview(state,s);
@@ -173,7 +176,7 @@ void draw_scoped_profile_workspace(ScopedProfileViewState& state,const SessionSn
         commands.push_back(std::move(command));mark_scoped_profile_pending(state,s,Command::Operation::apply_scoped_profile);
     }ImGui::EndDisabled();
     if(!unlocked)ImGui::TextDisabled("Unlock controls to apply.");
-    const auto blocker=scoped_profile_apply_blocker(s);if(!blocker.empty())ImGui::TextWrapped("%s",blocker.c_str());
+    const auto blocker=scoped_profile_apply_blocker(s,state.plan?&*state.plan:nullptr);if(!blocker.empty())ImGui::TextWrapped("%s",blocker.c_str());
     ImGui::End();
 }
 }

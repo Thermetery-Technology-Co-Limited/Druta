@@ -448,6 +448,7 @@ class Client final : public IBackend {
     // stack cost for every local record.
     struct Undo { ControlId control; int32_t value = 0; uint32_t scale = 1; dc_vf_delta_snapshot curve{}; dc_vf_layout curve_layout{}; dc_fan_snapshot fan{}; std::optional<dc_fan_snapshot> fan_after; std::vector<dc_vf_point> curve_points; PowerSnapshot power; std::vector<Undo> group,completed; std::shared_ptr<const PolicyAnnotationPlan> annotation; bool curve_entry = false; bool core_curve_captured = false; bool advanced_entry = false; AdvancedId advanced{}; dc_clkdom_layout advanced_layout{}; bool rail_entry = false; RailUndo rail{}; std::optional<TimingBatchPlan> catalog_timing; std::optional<IcxProfileReceipt> catalog_icx; std::optional<I2cProfileReceipt> catalog_i2c; std::shared_ptr<const PowerIntegralPlan> catalog_integral; std::optional<VoltagePolicyReceipt> catalog_voltage_policy; std::optional<VoltageTablesReceipt> catalog_voltage_tables; std::optional<VoltageLimitsReceipt> catalog_voltage_limits; std::optional<PowerSavingReceipt> catalog_power_saving; std::optional<ClockGatingReceipt> catalog_clock_gating; std::optional<int32_t> attempted_memory; bool timing_memory_group=false;
         uint64_t max_hold_only=0;
+        bool manual_hold=false, takes_hold=false;
         int32_t clock_mode = 0;
     };
     std::vector<Undo> undo_;
@@ -647,7 +648,19 @@ class Client final : public IBackend {
         if(!result.ok)timing_data_.snapshot.ok=false;
         return out;
     }
-    void remember(const Undo& u) { if (suppress_undo_) return; if (!catalog_grouping_ && undo_.size() == 32) undo_.erase(undo_.begin()); undo_.push_back(u); }
+    // A hold-only entry whose hold is gone has nothing left to restore.
+    static bool hold_only_entry(const Undo& u) { return u.max_hold_only && u.group.empty() && u.completed.empty() && !u.annotation; }
+    bool released_hold_entry(const Undo& u) const { return hold_only_entry(u) && (u.max_hold_only!=hold_request_serial_ || !hold_owned()); }
+    // A catalog apply groups its entries by index, so nothing is dropped while it runs.
+    void drop_released_hold_entries() { if (catalog_grouping_) return; undo_.erase(std::remove_if(undo_.begin(),undo_.end(),[this](const Undo& u){ return released_hold_entry(u); }),undo_.end()); }
+    // Released hold entries go first. A hold's own entry never displaces a restorable one, so
+    // the stack may hold 33 until the hold's release removes it or the next write trims it.
+    // trim=false leaves the trim to a caller that learns only later whether its entry just holds.
+    void remember(const Undo& u, bool trim=true) {
+        if (suppress_undo_) return;
+        if (!catalog_grouping_) { drop_released_hold_entries(); while (trim && !hold_only_entry(u) && undo_.size() >= 32) undo_.erase(undo_.begin()); }
+        undo_.push_back(u);
+    }
     const char* label(ControlId c) const { switch (c) { case ControlId::core: return "core offset"; case ControlId::memory: return "memory offset"; case ControlId::fan: return "fan"; case ControlId::boost: return "voltage boost"; case ControlId::power: return "board power"; default: return "profile"; } }
     bool capture_fan(dc_fan_snapshot& snap) {
         dc_fan_state state{}; state.size = sizeof(state);
@@ -2193,6 +2206,8 @@ class Client final : public IBackend {
             if (std::none_of(plan.steps.begin(), plan.steps.end(), [](const auto& step) { return step.execute_required; })) {
                 result.ok = true; result.message = "Selected requests already match"; return result;
             }
+            if (hold_owned() && std::any_of(plan.steps.begin(), plan.steps.end(), [](const auto& step) { return step.execute_required && step.key.kind == ScopedKey::Kind::rail; }))
+                throw std::runtime_error("Release the owned V/F hold before applying rail limits");
             HistoryScope history(*this,"load-scoped",[this,&document]{return history_components({{"selected scope",document}});},true);
             before_history("load-scoped",[]{return ProfileJson();});
             Undo power_undo{}; power_undo.control = ControlId::power; power_undo.power = power;
@@ -2391,6 +2406,15 @@ class Client final : public IBackend {
             if(verify){result.ok=items.empty();result.message=result.ok?"Final selected Daily / Advanced requests verified":"A selected Daily / Advanced request changed after another component";return result;}
             if(preflight){result.ok=true;result.message="Daily / Advanced profile fresh preflight passed";return result;}
             if (items.empty()) { result.ok = true; result.message = python_profile ? "Python tuning action already matches current request" : "Profile already matches current requests; core curve is not saved"; return result; }
+            // Only changed items are written, so an unchanged gated control does not block.
+            if (hold_owned()) {
+                std::string gated;
+                for (const auto& item : items) if (!hold_compatible(item.command)) {
+                    const std::string name = item.command.advanced ? (item.command.advanced->kind == AdvancedKind::clock_domain ? "clock-domain offset" : "voltage offset") : label(item.command.control);
+                    if (gated.find(name) == std::string::npos) gated += (gated.empty() ? "" : ", ") + name;
+                }
+                if (!gated.empty()) { result.message = "Release the owned V/F hold before loading this profile; it changes " + gated + ". No writes issued"; return result; }
+            }
             HistoryScope history(*this,"load-daily",[this,&doc]{return history_components({{"selected Daily",doc}});},true);
             before_history("load-daily",[]{return ProfileJson();});
             Undo aggregate{}; aggregate.control = ControlId::count; remember(aggregate); aggregate_stored = true;
@@ -2698,7 +2722,10 @@ class Client final : public IBackend {
             const bool timing_memory=timing&&memory;const bool freeze_memory=timing_memory||has_voltage_controller;
             const bool hardware=std::any_of(components.begin(),components.end(),[](const auto& p){return !annotation_only(p.document);});
             if(hardware&&i2c_session_&&i2c_session_->owned())throw std::runtime_error("Release the owned I2C request and clock clamp before other catalog tuning");
-            if(hardware&&maintenance_needed())throw std::runtime_error("Release the owned V/F hold before catalog tuning");
+            // Board power, policies, fan and memory keep the hold; anything else needs it released first.
+            if(hardware&&hold_owned())for(const auto& component:components){if(annotation_only(component.document))continue;const auto info=inspect_profile(component.document);
+                const auto gated=std::find_if(info.targets.begin(),info.targets.end(),[](const std::string& t){return !hold_compatible_target(t);});
+                if(gated!=info.targets.end())throw std::runtime_error("Release the owned V/F hold before applying this profile; it includes "+*gated);}
             // Coalesce disjoint feedback bounds and VF flags before whole
             // preflight. A lower-only file may rely on another file's upper.
             std::vector<PowerIntegralRequest> integral_requests;std::optional<PowerIntegralData> integral_data;
@@ -2965,6 +2992,25 @@ class Client final : public IBackend {
         }return false;
     }
 
+    bool hold_owned() const { return tuning_ && tuning_->state().maintenance_needed(); }
+    // Board power, policies, fan and memory offset leave the held point and its headroom alone.
+    static bool hold_compatible_undo(const Undo& u) {
+        if (u.curve_entry || u.core_curve_captured || u.advanced_entry || u.rail_entry || u.catalog_timing || u.catalog_icx ||
+            u.catalog_i2c || u.catalog_integral || u.catalog_voltage_policy || u.catalog_voltage_tables || u.catalog_voltage_limits ||
+            u.catalog_power_saving || u.catalog_clock_gating || u.max_hold_only || u.takes_hold) return false;
+        if (u.control==ControlId::power || u.control==ControlId::fan || u.control==ControlId::memory) return true;
+        if (u.control!=ControlId::count || (u.group.empty() && u.completed.empty())) return false;
+        const auto all=[](const std::vector<Undo>& v){ return std::all_of(v.begin(),v.end(),[](const Undo& c){ return hold_compatible_undo(c); }); };
+        return all(u.group) && all(u.completed);
+    }
+    // Load, scoped and catalog applies classify their own items before any write.
+    bool hold_compatible(const Command& cmd) const {
+        using Op=Command::Operation;
+        if (cmd.operation==Op::apply || cmd.operation==Op::stock)
+            return !cmd.rail && !cmd.advanced && (cmd.power_policy || cmd.control==ControlId::power || cmd.control==ControlId::fan || cmd.control==ControlId::memory);
+        if (cmd.operation==Op::undo) return !undo_.empty() && hold_compatible_undo(undo_.back());
+        return cmd.operation==Op::load_profile || cmd.operation==Op::apply_scoped_profile || cmd.operation==Op::apply_catalog_profile;
+    }
     ActionResult release_hold() {
         ActionResult out; out.ok=true;
         if (!tuning_ || !maintenance_needed()) { out.message="No owned V/F hold"; return out; }
@@ -3039,7 +3085,7 @@ class Client final : public IBackend {
         if (i2c_session_ && i2c_session_->owned()) {
             out=i2c_session_->release(); last_.i2c=i2c_session_->data(); if (!out.ok) return out;
         }
-        if (tuning_ && tuning_->state().maintenance_needed()) { out=release_hold(); if (!out.ok) return out; }
+        if (tuning_ && tuning_->state().maintenance_needed()) { out=release_hold(); if (!out.ok) return out; drop_released_hold_entries(); }
         const bool retained_legacy=frequency_->data().ownership.mode==FrequencyLockMode::legacy_p0 &&
             frequency_->data().ownership.confirmed && !frequency_->data().ownership.recovery;
         const auto r=legacy ? frequency_->hold_legacy_p0() :
@@ -3059,7 +3105,8 @@ class Client final : public IBackend {
         }
         return out;
     }
-    bool locks_clear(std::string& why) {
+    // own_frequency: this window's confirmed NVML lock, which Max it releases first, does not count.
+    bool locks_clear(std::string& why, bool own_frequency=false) {
         dc_vf_lock_status vf{}; dc_clk_lock_status clock{};
         if (!api_.tuning.vf_status || !api_.tuning.clock_status) {
             why="Clock/V/F hold status interfaces unavailable"; return false;
@@ -3076,11 +3123,13 @@ class Client final : public IBackend {
             if (clock.error[0]) why+=": "+std::string(clock.error);
             return false;
         }
-        if (vf.locked || clock.locked) { why="A clock or V/F hold is already active; release its owner first"; return false; }
+        const auto owned_clock=[&]{ if (!own_frequency || !frequency_) return false; const auto& o=frequency_->data().ownership;
+            return o.mode==FrequencyLockMode::nvml && o.confirmed && !o.recovery && o.range && *o.range==FrequencyRange{clock.min_mhz,clock.max_mhz}; };
+        if (vf.locked || (clock.locked && !owned_clock())) { why="A clock or V/F hold is already active; release its owner first"; return false; }
         return true;
     }
-    bool max_hold_ready(std::string& why) {
-        if (!locks_clear(why)) return false;
+    bool max_hold_ready(std::string& why, bool own_frequency=false) {
+        if (!locks_clear(why, own_frequency)) return false;
         if (api_.tuning.recovery_pending(gpu_)) {
             why = "Resolve the pending V/F recovery before Max it.";
             return false;
@@ -3106,7 +3155,7 @@ class Client final : public IBackend {
         if (maintenance_needed()) { out=release_hold(); if (!out.ok) return out; }
         ++hold_request_serial_;
         const auto r=tuning_->hold(6,static_cast<uint32_t>(std::llround(point->volt_mv*1000)),cmd.hold_headroom,cmd.headroom_margin_mv,xoc,allow_skipped_headroom);
-        last_.tuning=tuning_->state(); out.ok=r.ok; out.may_have_changed=r.may_have_changed; out.message=r.message; return out;
+        last_.tuning=tuning_->state(); out.ok=r.ok; out.may_have_changed|=r.may_have_changed; out.message=r.message; return out;
     }
     std::optional<double> max_hold_ceiling_mv() {
         if (!api_.rails.limits || !api_.hold_ceiling) return std::nullopt;
@@ -3140,7 +3189,7 @@ class Client final : public IBackend {
         if (!fresh.max_it.ready()) { result.message="Max it preflight: "+fresh.max_it.reason; return result; }
         if (cmd.expected_max_it && (cmd.expected_max_it->fan_percent != fresh.max_it.fan_percent ||
                                     cmd.expected_max_it->board_mw != fresh.max_it.board_mw)) {
-            result.message = "The fan or normal power maximum changed. Review the updated Max it targets.";
+            result.message = "The fan or board power target changed. Review the updated Max it targets.";
             return result;
         }
         if (cmd.expected_curve_freq_div!=fresh.curve_freq_div ||
@@ -3174,10 +3223,21 @@ class Client final : public IBackend {
             const auto old=std::find_if(fresh.curve.begin(),fresh.curve.end(),[&](const auto& q){return q.idx==p.idx;});
             if (old==fresh.curve.end() || old->delta_khz!=p.delta_khz) { result.message="Curve changed since Max it was requested"; return result; }
         }
-        if (maintenance_needed()) { result=release_hold(); if (!result.ok) return result; }
-        if (!max_hold_ready(why)) { result.message=why; return result; }
+        // This window's frequency lock and V/F hold go only after the checks above, which write nothing.
+        std::string released;
+        if (frequency_ && frequency_->needs_cleanup()) {
+            const auto r=release_frequency(); result.may_have_changed|=r.may_have_changed; released=r.message;
+            if (!r.ok) { result.message=released; return result; }
+        }
+        if (maintenance_needed()) {
+            const auto r=release_hold(); result.may_have_changed|=r.may_have_changed;
+            released+=(released.empty() || r.message.empty() ? "" : "; ")+r.message;
+            if (!r.ok) { result.message=released; return result; }
+        }
+        result.message=released;
+        if (!max_hold_ready(why)) { result.message=released.empty() ? why : released+"; Max it stopped before other writes: "+why; return result; }
         HistoryScope history(*this,"max-it",[this]{Command request;request.annotation_snapshot=history_annotations_;return capture_full_document(request);},false);
-        Undo group{}; group.control=ControlId::count; remember(group); suppress_undo_=true;
+        Undo group{}; group.control=ControlId::count; remember(group,false); suppress_undo_=true;
         struct Unsuppress { bool& flag; ~Unsuppress(){flag=false;} } unsuppress{suppress_undo_};
         auto step=[&](const char* name,const Command& action,const Undo& before) {
             undo_.back().group.push_back(before); const auto r=execute(action);
@@ -3253,13 +3313,18 @@ class Client final : public IBackend {
                 hold.expected_curve_freq_div=updated.freq_div;
                 const auto r=hold_action(hold,true);
                 okay=r.ok; result.may_have_changed|=r.may_have_changed;
-                if (undo_.back().group.empty() && r.may_have_changed && tuning_->state().maintenance_needed())
-                    undo_.back().max_hold_only=hold_request_serial_;
+                // A group that took the hold is not hold-compatible, so its Undo releases the hold first.
+                if (r.may_have_changed && tuning_->state().maintenance_needed()) {
+                    if (undo_.back().group.empty()) undo_.back().max_hold_only=hold_request_serial_;
+                    else undo_.back().takes_hold=true;
+                }
                 const auto message=target_note.empty() ? r.message : target_note+". "+r.message;
                 result.message+="\n"+message; result.steps.push_back({"V/F point hold",r.ok,message});
             }
         }
         if (undo_.back().group.empty() && !undo_.back().max_hold_only) undo_.pop_back();
+        // Trimmed only now, so a group that only holds never displaces a restorable entry.
+        else if (!catalog_grouping_ && !hold_only_entry(undo_.back())) while (undo_.size() > 32) undo_.erase(undo_.begin());
         result.ok=okay; result.message=(okay?"Max it applied: ":"Max it incomplete; captured Undo retained: ")+result.message; return result;
     }
     static int32_t DC_CALL reset_statics(void* context,const dc_cl_statics*,dc_cl_statics* out) {
@@ -3272,8 +3337,8 @@ class Client final : public IBackend {
         dc_gpu_identity id{}; if (!identity(id)) { out.message="GPU identity unavailable"; return out; }
         if (i2c_session_ && i2c_session_->owned()) { out=i2c_session_->release(); last_.i2c=i2c_session_->data(); if (!out.ok) return out; }
         if (maintenance_needed()) { out=release_hold(); if (!out.ok) return out; }
-        if (!locks_clear(why)) { out.message=why; return out; }
-        bool xoc=false; if (!effective_xoc(xoc)) { out.message="XOC state unavailable"; return out; }
+        if (!locks_clear(why)) { out.ok=false; out.message=why; return out; }
+        bool xoc=false; if (!effective_xoc(xoc)) { out.ok=false; out.message="XOC state unavailable"; return out; }
         const auto fresh=read(true); Undo saved{}; saved.control=ControlId::count; std::string omitted;
         bool core_captured=false;
         for (auto c:{ControlId::core,ControlId::memory,ControlId::power,ControlId::fan,ControlId::boost}) {
@@ -3733,6 +3798,7 @@ public:
         if (!tuning_) return false;
         const auto s=tuning_->state(); return s.owned || s.headroom || s.recovery;
     }
+    bool timing_exit_pending() const override { return (timing_cuda_&&timing_cuda_->pending())||(timings_&&timings_->pending()); }
     std::optional<TuningState> tuning_state() const override { return tuning_ ? tuning_->state() : TuningState{}; }
     std::optional<FrequencyLockData> frequency_state() const override { return frequency_ ? frequency_->data() : FrequencyLockData{}; }
     ActionResult maintain() override {
@@ -4021,18 +4087,24 @@ public:
         if (details) {
             // Detailed reads capture the reversible power policies and curve. Reuse
             // their result between details refreshes and recapture on every action.
-            const auto nominal = bounds && bounds->xoc ? read_board_power_bounds(st, nullptr, PowerRange::nominal) : bounds;
-            last_.max_it = discover_max_it(last_, fs, fc, capabilities_read ? &caps : nullptr,
-                                           nominal ? static_cast<uint32_t>(nominal->high_mw) : 0,
+            // The active maximum (the XOC limit with XOC on), or a configured request above it: Max it never lowers one.
+            uint32_t board_target = 0; std::string board_note;
+            if (bounds) {
+                const int64_t configured = power.availability == Availability::available && power.current ? std::llround(*power.current * 1000) : 0;
+                board_target = static_cast<uint32_t>(std::max<int64_t>(bounds->high_mw, configured));
+                board_note = configured > bounds->high_mw ? "configured request kept" : bounds->xoc ? "XOC limit" : "normal maximum";
+            }
+            last_.max_it = discover_max_it(last_, fs, fc, capabilities_read ? &caps : nullptr, board_target,
                                            api_.planner.ramp && api_.planner.predict);
-            if (last_.max_it.ready() && !maintenance_needed()) max_hold_ready(last_.max_it.reason);
+            last_.max_it.board_note = board_note;
+            if (last_.max_it.ready() && !maintenance_needed()) max_hold_ready(last_.max_it.reason, true);
             last_.max_it_available = last_.max_it.ready();
         }
         clock_tick(last_.telemetry_valid ? &t : nullptr);
         // Only Classic's Clock offsets rows show the pairing: Focused makes no
         // such call and keeps the last pairing.
         if (live_readouts_) clock_domain_pairing();
-        last_.undo_available =!undo_.empty(); last_.undo_metadata_only=!undo_.empty()&&undo_.back().annotation&&undo_.back().group.empty()&&undo_.back().completed.empty(); last_.undo_label = last_.undo_metadata_only ? "Undo power labels" : undo_.empty() ? "" : std::string("Undo ") + (undo_.back().max_hold_only ? "Max it V/F hold" : undo_.back().curve_entry ? "V/F curve" : undo_.back().advanced_entry ? "advanced offset" : undo_.back().rail_entry ? "rail limit" : label(undo_.back().control)); return last_;
+        last_.undo_available =!undo_.empty(); last_.undo_metadata_only=!undo_.empty()&&undo_.back().annotation&&undo_.back().group.empty()&&undo_.back().completed.empty(); last_.undo_label = last_.undo_metadata_only ? "Undo power labels" : undo_.empty() ? "" : std::string("Undo ") + (undo_.back().max_hold_only ? (undo_.back().manual_hold ? "V/F hold" : "Max it V/F hold") : undo_.back().curve_entry ? "V/F curve" : undo_.back().advanced_entry ? "advanced offset" : undo_.back().rail_entry ? "rail limit" : label(undo_.back().control)); return last_;
     }
     ActionResult execute(const Command& cmd) override {
         const bool outer=history_depth_++==0;
@@ -4312,7 +4384,12 @@ public:
             bool actual = false; if (!current_xoc(actual) || actual != cmd.enabled) { last_.xoc_known = false; result.message = "XOC session gate readback unavailable or mismatched"; return result; }
             last_.xoc_known = true; last_.xoc_enabled = actual; result.ok = true; result.message = actual ? "XOC session mode enabled" : "XOC session mode disabled"; return result;
         }
-        if (cmd.operation==Command::Operation::release_hold) return release_hold();
+        if (cmd.operation==Command::Operation::release_hold) {
+            // The released hold's own entry goes with it. A failed release or a remaining
+            // recovery keeps the hold owned, and so its entry as the retry.
+            auto r=release_hold(); if (r.ok) drop_released_hold_entries();
+            return r;
+        }
         if (cmd.operation==Command::Operation::restore_raised_limits) return restore_raised_limits();
         if (cmd.operation == Command::Operation::prepare_scoped_profile || cmd.operation == Command::Operation::save_scoped_profile) return scoped_action(cmd);
         if(cmd.operation==Command::Operation::save_fan_profile)return fan_profile_action(nullptr,cmd.profile_path);
@@ -4327,11 +4404,15 @@ public:
             } catch (const std::exception& error) { result.message = std::string("V/F profile save failed: ") + error.what(); }
             return result;
         }
-        if ((cmd.operation==Command::Operation::reset_controls || cmd.operation==Command::Operation::max_it ||
-             cmd.operation==Command::Operation::hold_curve_point) && frequency_ && frequency_->needs_cleanup()) {
+        // A release before a refusal or a fresh result still reports that it may have changed requests.
+        const auto carry=[&result](ActionResult r){ r.may_have_changed|=result.may_have_changed; return r; };
+        // Max it releases this window's lock itself, after its own checks that write nothing.
+        if ((cmd.operation==Command::Operation::reset_controls || cmd.operation==Command::Operation::hold_curve_point)
+            && frequency_ && frequency_->needs_cleanup()) {
             result=release_frequency(); if (!result.ok) return result;
+            result.ok=false;
         }
-        if (cmd.operation==Command::Operation::reset_controls) return reset_action();
+        if (cmd.operation==Command::Operation::reset_controls) return carry(reset_action());
         if (i2c_session_ && i2c_session_->owned()) {
             // Only the current, fully preflighted catalog may follow its own
             // exact controller request with another selected typed writer.
@@ -4341,18 +4422,29 @@ public:
         }
         if (cmd.operation == Command::Operation::verify_clock_offset) return verify_clock_offset(cmd);
         if (cmd.operation == Command::Operation::verify_all_clock_offsets) return verify_all_clock_offsets();
-        if (cmd.operation==Command::Operation::max_it) return max_action(cmd);
-        if (cmd.operation==Command::Operation::hold_curve_point) return hold_action(cmd);
+        if (cmd.operation==Command::Operation::max_it) return carry(max_action(cmd));
+        if (cmd.operation==Command::Operation::hold_curve_point) {
+            const auto serial=hold_request_serial_; const auto r=hold_action(cmd);
+            // hold_action also runs inside Max it's group, so only this direct request records the hold.
+            if (hold_request_serial_!=serial && r.may_have_changed && tuning_ && tuning_->state().owned) {
+                auto held=std::make_unique<Undo>(); held->control=ControlId::count; held->max_hold_only=hold_request_serial_; held->manual_hold=true; remember(*held);
+            }
+            return carry(r);
+        }
         if (cmd.operation==Command::Operation::undo && !undo_.empty() && undo_.back().max_hold_only) {
             // A new manual hold may even use the same voltage as a released Max it hold.
             if (undo_.back().max_hold_only==hold_request_serial_ && maintenance_needed()) result=release_hold();
-            else { result.ok=true; result.message="Max it V/F hold already released"; }
+            else { result.ok=true; result.message=undo_.back().manual_hold ? "V/F hold already released" : "Max it V/F hold already released"; }
             if (result.ok) undo_.pop_back();
             return result;
         }
-        if (cmd.operation==Command::Operation::undo && maintenance_needed()) { result=release_hold(); if (!result.ok) return result; }
-        if (maintenance_needed() && cmd.operation!=Command::Operation::save_profile && !is_timing_operation(cmd.operation)) {
-            result.message="Release the owned V/F hold before changing tuning requests"; return result;
+        // Board power, policies, fan and memory keep the hold; other Undo entries release it first.
+        if (cmd.operation==Command::Operation::undo && hold_owned() && (undo_.empty() || !hold_compatible_undo(undo_.back()))) {
+            result=carry(release_hold()); if (!result.ok) return result;
+            result.ok=false; result.message.clear();
+        }
+        if (hold_owned() && cmd.operation!=Command::Operation::save_profile && !is_timing_operation(cmd.operation) && !hold_compatible(cmd)) {
+            result.ok=false; result.message="Release the owned V/F hold first; this write can move the held point or its voltage headroom"; return result;
         }
         if (is_timing_operation(cmd.operation)) return timing_action(cmd);
         if (cmd.operation>=Command::Operation::voltage_tables_read && cmd.operation<=Command::Operation::voltage_tables_save)
@@ -4363,43 +4455,43 @@ public:
         if (cmd.operation == Command::Operation::save_profile || cmd.operation == Command::Operation::load_profile) return profile_action(cmd);
         if (cmd.operation == Command::Operation::apply_scoped_profile) return scoped_action(cmd);
         if (cmd.operation == Command::Operation::apply_curve || cmd.operation == Command::Operation::reset_curve) return curve_action(cmd, false);
-        if (cmd.operation == Command::Operation::undo && !undo_.empty() && undo_.back().curve_entry) return curve_action(cmd, true);
-        if (cmd.operation == Command::Operation::undo && !undo_.empty() && undo_.back().rail_entry) return rail_action(cmd, true);
+        if (cmd.operation == Command::Operation::undo && !undo_.empty() && undo_.back().curve_entry) return carry(curve_action(cmd, true));
+        if (cmd.operation == Command::Operation::undo && !undo_.empty() && undo_.back().rail_entry) return carry(rail_action(cmd, true));
         if (cmd.rail && (cmd.operation == Command::Operation::apply || cmd.operation == Command::Operation::stock)) return rail_action(cmd, false);
-        if (cmd.operation == Command::Operation::undo && !undo_.empty() && undo_.back().advanced_entry) return advanced_action(cmd, true);
+        if (cmd.operation == Command::Operation::undo && !undo_.empty() && undo_.back().advanced_entry) return carry(advanced_action(cmd, true));
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_power_saving){
             if(!power_saving_){result.message="Power saving service unavailable; catalog Undo retained";return result;}
-            const auto restored=power_saving_->restore(*undo_.back().catalog_power_saving);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=power_saving_->restore(*undo_.back().catalog_power_saving);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();last_.power_saving=std::make_shared<PowerSavingData>(power_saving_->state());return result;
         }
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_clock_gating){
             if(!clock_gating_){result.message="Clock gating service unavailable; catalog Undo retained";return result;}
-            const auto restored=clock_gating_->restore(*undo_.back().catalog_clock_gating);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=clock_gating_->restore(*undo_.back().catalog_clock_gating);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();last_.clock_gating=std::make_shared<ClockGatingData>(clock_gating_->state());return result;
         }
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_voltage_tables){
             if(!voltage_tables_){result.message="Voltage request service unavailable; catalog Undo retained";return result;}
-            const auto restored=voltage_tables_->restore(*undo_.back().catalog_voltage_tables);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=voltage_tables_->restore(*undo_.back().catalog_voltage_tables);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();last_.voltage_tables=std::make_shared<VoltageTablesData>(voltage_tables_->state());return result;
         }
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_voltage_limits){
             if(!voltage_limits_){result.message="Voltage definitions/device delay service unavailable; catalog Undo retained";return result;}
-            const auto restored=voltage_limits_->restore(*undo_.back().catalog_voltage_limits);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=voltage_limits_->restore(*undo_.back().catalog_voltage_limits);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();last_.voltage_limits=std::make_shared<VoltageLimitsData>(voltage_limits_->state());return result;
         }
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_integral){
             if(!power_integral_){result.message="Power feedback service unavailable; catalog Undo retained";return result;}
-            const auto restored=power_integral_->restore(*undo_.back().catalog_integral);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=power_integral_->restore(*undo_.back().catalog_integral);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();last_.power_integral=std::make_shared<PowerIntegralData>(power_integral_->data());return result;
         }
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_voltage_policy){
             if(!voltage_policy_){result.message="Voltage-policy service unavailable; catalog Undo retained";return result;}
-            const auto restored=voltage_policy_->restore(*undo_.back().catalog_voltage_policy);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=voltage_policy_->restore(*undo_.back().catalog_voltage_policy);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();last_.voltage_policies=std::make_shared<VoltagePolicyData>(voltage_policy_->state());return result;
         }
         if(cmd.operation==Command::Operation::undo&&!undo_.empty()&&undo_.back().catalog_timing){
             if(!timings_){result.message="Timing helper unavailable; catalog Undo retained";return result;}
-            const auto restored=timings_->restore(*undo_.back().catalog_timing);result.ok=restored.ok;result.may_have_changed=restored.may_have_changed;result.message=restored.message;
+            const auto restored=timings_->restore(*undo_.back().catalog_timing);result.ok=restored.ok;result.may_have_changed|=restored.may_have_changed;result.message=restored.message;
             if(result.ok)undo_.pop_back();timing_data_.snapshot=timings_->capture();++timing_data_.capture_revision;timing_data_.message=result.message;timing_data_.message_ok=result.ok;
             timing_data_.message_source=TimingViewData::Source::other;timing_data_.capture_note.clear();last_.timings=std::make_shared<TimingViewData>(timing_data_);return result;
         }
@@ -4453,11 +4545,11 @@ public:
         // execute recurses for grouped profile Undo. Keep large typed
         // snapshots on the heap rather than multiplying per-call stack use.
         const bool undoing = cmd.operation == Command::Operation::undo;
-        if (undoing && undo_.empty()) { result.message = "Nothing to undo"; return result; }
+        if (undoing && undo_.empty()) { result.message = result.may_have_changed ? "Owned V/F hold released; nothing else to undo" : "Nothing to undo"; return result; }
         const ControlId control = undoing ? undo_.back().control : cmd.control;
         dc_gpu_identity id{}; if (!identity(id)) { result.message = "GPU identity read failed or changed; no write issued"; return result; }
         if (control == ControlId::power) {
-            result=execute_power(cmd,undoing);
+            result=carry(execute_power(cmd,undoing));
             // Explicit power operations refresh their coupled policies even without
             // ordinary telemetry polling (including paused/minimized sessions).
             if (result.may_have_changed || result.ok) read(true);
@@ -4488,7 +4580,7 @@ public:
             else if (undoing) status = api_.fan_restore(gpu_, rebased_fan_undo?&*rebased_fan_undo:&undo_.back().fan, &out);
             else if (auto_request) status = api_.fan_reset(gpu_, &out);
             else status = api_.fan_set(gpu_, static_cast<int32_t>(cmd.value), &out);
-            result.may_have_changed = !(undoing&&rebased_fan_undo&&fan_undo_noop); result.ok = status == DC_OK && out.ok;
+            result.may_have_changed |= !(undoing&&rebased_fan_undo&&fan_undo_noop); result.ok = status == DC_OK && out.ok;
             if(undoing&&rebased_fan_undo&&result.ok){
                 dc_gpu_identity verified_id{};dc_fan_state after{};after.size=sizeof(after);
                 if(!identity(verified_id)||retry(api_.fan_state,gpu_,&after)!=DC_OK||!identity(verified_id)||!fan_profile_matches(*rebased_fan_undo,after)){

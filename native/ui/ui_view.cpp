@@ -994,19 +994,24 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
             snapshot.log.empty() ? 0 : snapshot.log.back().id, requested_w};
     };
     const bool power_noop = power && control.current && draft.value == *control.current;
-    ImGui::BeginDisabled(!editable || !state.controls_unlocked || (!in_range && !power_noop));
+    // Core offset and boost move the held V/F point; power, memory and fan do not.
+    const char* hold = id == ControlId::core || id == ControlId::boost ? hold_write_blocker(snapshot.data.tuning) : nullptr;
+    ImGui::BeginDisabled(!editable || !state.controls_unlocked || (!in_range && !power_noop) || hold);
     if (ImGui::Button("Apply", ImVec2(classic ? -1.0f : 0.0f, 0))) {
         state.commands.push_back({Command::Operation::apply, id, draft.value});
         power_request(draft.value);
     }
-    ImGui::EndDisabled(); hint(control.detail.c_str());
+    ImGui::EndDisabled();
+    if (hold) hint((std::string(hold) + (control.detail.empty() ? "" : "\n") + control.detail).c_str());
+    else hint(control.detail.c_str());
     ImGui::TableNextColumn();
-    ImGui::BeginDisabled(!control.stock_writable || !snapshot.data.connected || snapshot.opening || snapshot.busy || !state.controls_unlocked);
+    ImGui::BeginDisabled(!control.stock_writable || !snapshot.data.connected || snapshot.opening || snapshot.busy || !state.controls_unlocked || hold);
     if (ImGui::Button(id == ControlId::fan ? "Auto" : "Stock", ImVec2(classic ? -1.0f : 0.0f, 0))) {
         state.commands.push_back({Command::Operation::stock, id, control.stock.value_or(0)});
         if (control.stock) power_request(*control.stock);
     }
     ImGui::EndDisabled();
+    hint(hold);
     ImGui::PopID(); ImGui::PopID();
 }
 
@@ -1033,7 +1038,7 @@ bool can_hold_selected(const ViewState& state) {
     const auto point = std::find_if(points.begin(), points.end(), [&](const auto& p) { return p.idx == state.selected_curve_point; });
     return state.controls_unlocked && s.data.connected && !s.busy && !s.opening && !s.curve_stale
         && s.curve_revision && s.data.curve_freq_div && s.data.hold_available && !s.data.tuning.maintenance_needed()
-        && !s.tuning_ownership_uncertain && !state.curve_draft.dirty() && !state.curve_entry_dirty
+        && !s.tuning_ownership_uncertain && !s.timing_exit_pending && !state.curve_draft.dirty() && !state.curve_entry_dirty
         && point != points.end() && std::isfinite(point->volt_mv) && point->volt_mv > 0 && !hold_queued(state);
 }
 void queue_selected_hold(ViewState& state) {
@@ -1055,6 +1060,8 @@ void hold_status(const SessionSnapshot& snapshot) {
         ImGui::TextColored(t.confirmed && !t.recovery ? secondary : amber, "Owned V/F hold %.3f mV%s%s%s",
             t.voltage_uv / 1000.0, t.confirmed ? "" : " / unconfirmed", t.recovery ? " / recovery pending" : "", t.headroom ? " + headroom" : "");
     else if (snapshot.tuning_ownership_uncertain) ImGui::TextColored(amber, "V/F hold ownership uncertain");
+    // The worker refuses every request until a timing helper or CUDA worker exit is confirmed.
+    if (snapshot.timing_exit_pending) ImGui::TextColored(amber, "Timing helper exit unconfirmed; a hold waits for it");
 }
 
 void nudge_selected_curve(ViewState& state, int bins) {
@@ -1593,16 +1600,22 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
     ImGui::SameLine();
     if (ImGui::Button("Fit view", ImVec2(classic_px(90), 0))) state.curve_fit_requested = true;
     ImGui::SameLine();
+    // Classic keeps the curve writes undimmed during a hold; a click logs why and sends nothing.
+    const char* hold = hold_write_blocker(data.tuning);
     ImGui::BeginDisabled(!ready || !data.curve_reset_writable || data.curve.empty() || data.curve.size() > DC_VFP_POINTS);
     if (ImGui::Button("Reset curve to stock", ImVec2(classic_px(170), 0))) {
-        // 1.9.1 vf_reset says what the reset discards before it writes.
-        classic_log_line(state, "zeroing all " + std::to_string(data.curve.size()) + " V/F deltas back to the factory curve, discarding "
-            + std::to_string(curve_pending_edits(editor.baseline(), points)) + " staged edit(s)", std::nullopt);
-        Command command;
-        command.operation = Command::Operation::reset_curve; command.expected_curve = data.curve;
-        command.expected_curve_freq_div = data.curve_freq_div; state.commands.push_back(std::move(command));
+        if (hold) classic_log_line(state, hold, false);
+        else {
+            // 1.9.1 vf_reset says what the reset discards before it writes.
+            classic_log_line(state, "zeroing all " + std::to_string(data.curve.size()) + " V/F deltas back to the factory curve, discarding "
+                + std::to_string(curve_pending_edits(editor.baseline(), points)) + " staged edit(s)", std::nullopt);
+            Command command;
+            command.operation = Command::Operation::reset_curve; command.expected_curve = data.curve;
+            command.expected_curve_freq_div = data.curve_freq_div; state.commands.push_back(std::move(command));
+        }
     }
     ImGui::EndDisabled();
+    if (hold) classic_tooltip(hold);
 
     ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ramp floor (mV)"); ImGui::SameLine();
     ImGui::SetNextItemWidth(classic_px(130));
@@ -1861,7 +1874,8 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         // nothing applicable writes nothing and says why.
         ImGui::BeginDisabled(!ready || !data.curve_writable);
         if (ImGui::Button(classic_apply_label, ImVec2(classic_px(300), 0))) {
-            if (editor.can_apply()) {
+            if (hold) classic_log_line(state, hold, false);
+            else if (editor.can_apply()) {
                 // 1.9.1 vf_apply: the log is the write's receipt, written at the click.
                 if (auto receipt = classic_apply_receipt(state)) classic_log_line(state, std::move(receipt->text), receipt->ok);
                 Command command;
@@ -1872,6 +1886,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
             else classic_log_line(state, "no edits to apply", std::nullopt); // 1.9.1 vf_apply, untagged
         }
         ImGui::EndDisabled();
+        if (hold) classic_tooltip(hold);
         ImGui::PopStyleColor(4);
         if (selected != points.end()) {
             // 1.9.1 vf_sel_info: mono in its TEXT colour.
@@ -1978,21 +1993,22 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
     }
     const bool ready = snapshot.data.connected && !snapshot.busy && !snapshot.opening
         && !snapshot.curve_stale && snapshot.curve_revision != 0 && snapshot.data.curve_freq_div != 0 && state.controls_unlocked;
-    ImGui::BeginDisabled(!ready || !snapshot.data.curve_writable || !editor.can_apply());
+    const char* hold = hold_write_blocker(snapshot.data.tuning);
+    ImGui::BeginDisabled(!ready || !snapshot.data.curve_writable || !editor.can_apply() || hold);
     if (ImGui::Button("Apply curve")) {
         Command command;
         command.operation = Command::Operation::apply_curve;
         command.expected_curve = editor.baseline(); command.expected_curve_freq_div = editor.freq_div();
         command.curve_deltas = editor.changes(); state.commands.push_back(std::move(command));
     }
-    ImGui::EndDisabled(); ImGui::SameLine();
-    ImGui::BeginDisabled(!ready || !snapshot.data.curve_reset_writable || snapshot.data.curve.empty() || snapshot.data.curve.size() > DC_VFP_POINTS);
+    ImGui::EndDisabled(); hint(hold); ImGui::SameLine();
+    ImGui::BeginDisabled(!ready || !snapshot.data.curve_reset_writable || snapshot.data.curve.empty() || snapshot.data.curve.size() > DC_VFP_POINTS || hold);
     if (ImGui::Button("Reset curve to stock")) {
         Command command;
         command.operation = Command::Operation::reset_curve; command.expected_curve = snapshot.data.curve;
         command.expected_curve_freq_div = snapshot.data.curve_freq_div; state.commands.push_back(std::move(command));
     }
-    ImGui::EndDisabled(); ImGui::SameLine();
+    ImGui::EndDisabled(); hint(hold); ImGui::SameLine();
     ImGui::BeginDisabled((!state.controls_unlocked&&!snapshot.data.undo_metadata_only) || (!snapshot.data.connected&&!snapshot.data.undo_metadata_only) || !snapshot.data.undo_available || snapshot.busy || snapshot.opening);
     if (ImGui::Button(snapshot.data.undo_metadata_only?"Undo label update":"Undo hardware write")) state.commands.push_back({Command::Operation::undo, ControlId::core, 0});
     ImGui::EndDisabled();
@@ -2576,28 +2592,28 @@ void clock_gating_shared_panel(ViewState& state) {
 void voltage_tables_panel(ViewState& state, bool classic, VoltageTablesPart part=VoltageTablesPart::all) {
     const auto& snapshot=*state.live;
     const bool busy=snapshot.busy||snapshot.opening||!snapshot.data.connected;
-    auto intents=draw_voltage_tables_controls(state.voltage_tables_view,snapshot.data.voltage_tables.get(),snapshot.generation,busy,state.controls_unlocked,classic,part);
+    auto intents=draw_voltage_tables_controls(state.voltage_tables_view,snapshot.data.voltage_tables.get(),snapshot.generation,busy,state.controls_unlocked,classic,part,hold_write_blocker(snapshot.data.tuning));
     state.voltage_tables_intents.insert(state.voltage_tables_intents.end(),intents.begin(),intents.end());
 }
 
 void voltage_tables_shared_panel(ViewState& state) {
     const auto& snapshot=*state.live;
     const bool busy=snapshot.busy||snapshot.opening||!snapshot.data.connected;
-    auto intents=draw_voltage_tables_shared_controls(state.voltage_tables_view,snapshot.data.voltage_tables.get(),snapshot.generation,busy,state.controls_unlocked);
+    auto intents=draw_voltage_tables_shared_controls(state.voltage_tables_view,snapshot.data.voltage_tables.get(),snapshot.generation,busy,state.controls_unlocked,hold_write_blocker(snapshot.data.tuning));
     state.voltage_tables_intents.insert(state.voltage_tables_intents.end(),intents.begin(),intents.end());
 }
 
 void voltage_limits_panel(ViewState& state, bool classic, VoltageLimitsPart part=VoltageLimitsPart::all) {
     const auto& snapshot=*state.live;
     const bool busy=snapshot.busy||snapshot.opening||!snapshot.data.connected;
-    auto intents=draw_voltage_limits_controls(state.voltage_limits_view,snapshot.data.voltage_limits.get(),snapshot.generation,busy,state.controls_unlocked,classic,part);
+    auto intents=draw_voltage_limits_controls(state.voltage_limits_view,snapshot.data.voltage_limits.get(),snapshot.generation,busy,state.controls_unlocked,classic,part,hold_write_blocker(snapshot.data.tuning));
     state.voltage_limits_intents.insert(state.voltage_limits_intents.end(),intents.begin(),intents.end());
 }
 
 void voltage_limits_shared_panel(ViewState& state) {
     const auto& snapshot=*state.live;
     const bool busy=snapshot.busy||snapshot.opening||!snapshot.data.connected;
-    auto intents=draw_voltage_limits_shared_controls(state.voltage_limits_view,snapshot.data.voltage_limits.get(),snapshot.generation,busy,state.controls_unlocked);
+    auto intents=draw_voltage_limits_shared_controls(state.voltage_limits_view,snapshot.data.voltage_limits.get(),snapshot.generation,busy,state.controls_unlocked,hold_write_blocker(snapshot.data.tuning));
     state.voltage_limits_intents.insert(state.voltage_limits_intents.end(),intents.begin(),intents.end());
 }
 
@@ -3235,6 +3251,8 @@ ClassicHoldInfo classic_hold_line(const SessionSnapshot& s) {
     }
     // Native: the session lost track of whether it still owns a hold.
     if (s.tuning_ownership_uncertain) return {"V/F hold ownership uncertain"};
+    // Hold stays greyed until the worker confirms a timing helper or CUDA worker exit.
+    if (s.timing_exit_pending) return {"Timing helper exit unconfirmed; a hold waits for it"};
     return {};
 }
 ClassicHoldInfo classic_hold_info(const SessionSnapshot& s) {
@@ -3818,17 +3836,20 @@ void draw(ViewState& state) {
             // 1.9.1's Max it tooltip, with the undo, hold and step-order lines
             // stated as this build does them: Undo releases the hold first and
             // the steps stop at the first refusal.
-            char targets[160]{};
-            if (s.data.max_it.ready())
-                std::snprintf(targets, sizeof(targets), "Max it requests %u%% manual fan, %.7g W normal board power and 100%% voltage boost.\n",
-                              s.data.max_it.fan_percent, s.data.max_it.board_mw / 1000.0);
-            const std::string plan_note = s.data.max_it.ready() ? std::string(targets) + s.data.max_it.fan_range_note + "\n\n" :
+            std::string targets;
+            if (s.data.max_it.ready()) {
+                char board[48]{};
+                std::snprintf(board, sizeof(board), "%.7g W", s.data.max_it.board_mw / 1000.0);
+                targets = "Max it requests " + std::to_string(s.data.max_it.fan_percent) + "% manual fan, " + board + " board power"
+                    + (s.data.max_it.board_note.empty() ? "" : " (" + s.data.max_it.board_note + ")") + " and 100% voltage boost.\n";
+            }
+            const std::string plan_note = s.data.max_it.ready() ? targets + s.data.max_it.fan_range_note + "\n\n" :
                 s.data.max_it.reason.empty() ? "" : s.data.max_it.reason + "\n\n";
             if (classic) classic_tooltip((plan_note +
                 "The four things done by hand at the start of every\n"
                 "session, in one click and in a safe order:\n\n"
                 "  1. fan            -> highest common manual request\n"
-                "  2. power limit    -> normal board maximum\n"
+                "  2. power limit    -> XOC limit with XOC on, else normal max\n"
                 "  3. voltage boost  -> 100%\n"
                 "  4. V/F curve      -> de-flatten, apply, then hold\n"
                 "                       the selected voltage point\n\n"
@@ -3998,7 +4019,8 @@ void draw(ViewState& state) {
     }
     {
         auto output=draw_profile_catalog_workspace(state.profile_catalog_view,state.live ? state.live->generation : 0,
-            !state.live || state.live->busy || state.live->opening || !state.live->data.connected,state.controls_unlocked);
+            !state.live || state.live->busy || state.live->opening || !state.live->data.connected,state.controls_unlocked,
+            state.live ? hold_write_blocker(state.live->data.tuning) : nullptr);
         state.profile_catalog_intents.insert(state.profile_catalog_intents.end(),output.intents.begin(),output.intents.end());
     }
     if (classic) classic_floating_pages(state);

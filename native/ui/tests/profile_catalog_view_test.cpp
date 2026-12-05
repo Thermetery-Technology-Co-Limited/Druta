@@ -9,6 +9,7 @@
 using namespace druta::ui;
 static unsigned checks=0;
 #define CHECK(x) do{++checks;if(!(x)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x);std::abort();}}while(false)
+static const char* test_hold_blocker=nullptr; // the host's owned V/F hold reason, or null
 static ProfileCatalogViewOutput frame(ProfileCatalogViewState& state, bool unlocked, bool busy = false,
     const char* activate = nullptr, const char* library_entry = nullptr, std::string* rendered = nullptr) {
     ImGui::NewFrame();
@@ -36,7 +37,7 @@ static ProfileCatalogViewOutput frame(ProfileCatalogViewState& state, bool unloc
         ctx.NavActivateId = ctx.NavActivateDownId = ctx.NavActivatePressedId = ImHashStr("Stage###Stage profile", 0, scope);
     }
     if (rendered) ImGui::LogToBuffer(0);
-    auto out = draw_profile_catalog_workspace(state, 1, busy, unlocked);
+    auto out = draw_profile_catalog_workspace(state, 1, busy, unlocked, test_hold_blocker);
     if (rendered) {
         *rendered = ctx.LogBuffer.c_str();
         ImGui::LogFinish();
@@ -99,5 +100,17 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
  record_profile_library(state,{named,automatic});CHECK(stage_newest_profile_history(state)&&state.staged&&!state.preflight_ok&&inspect_profile(*state.staged).uuid==std::optional<std::string>("GPU-alternate"));CHECK(frame(state,true,false,"Apply staged profile").intents.empty());
  out=frame(state,true,false,"Stage latest Undo###Undo from history...");CHECK(out.intents.size()==1&&out.intents[0].operation==ProfileCatalogIntent::Operation::stage_newest_history&&!state.staged&&!state.preflight_ok);
  state.open=false;CHECK(frame(state,false).intents.empty());state.open=true;out=frame(state,false);CHECK(out.intents.size()==1&&out.intents[0].operation==ProfileCatalogIntent::Operation::refresh_library);CHECK(frame(state,false).intents.empty());
+ // During a V/F hold, Apply waits only for a profile with a target that can move the held
+ // point (here the core offset); board power and memory offset apply with the hold kept.
+ ProfileJson core_doc=daily;core_doc["controls"]={{"core",{{"value",30},{"unit","MHz"}}}};
+ ProfileJson power_doc=daily;power_doc["controls"]={{"power",{{"value",300000},{"unit","mW"}}}};
+ const auto preflighted_apply=[&](const ProfileJson& document){
+  state.items.clear();state.staged.reset();add_profile_catalog_item(state,"held.json","Held",document);state.items[0].included=true;
+  CHECK(stage_profile_catalog_selection(state));record_profile_catalog_preflight(state,1,*state.staged,true,"Whole preflight passed");CHECK(state.preflight_ok);
+  return frame(state,true,false,"Apply staged profile").intents.size();};
+ test_hold_blocker="Fixture hold reason";
+ CHECK(preflighted_apply(core_doc)==0&&state.preflight_ok);
+ CHECK(preflighted_apply(power_doc)==1&&preflighted_apply(daily)==1);
+ test_hold_blocker=nullptr;CHECK(preflighted_apply(core_doc)==1);
  ImGui::DestroyContext();std::printf("Profile catalog view: %u checks\n",checks);return 0;
 }

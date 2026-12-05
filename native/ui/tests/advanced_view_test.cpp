@@ -834,6 +834,61 @@ void classic_rail_labels_and_soft_gate() {
     activate(1204, "Zero");
     check(h.commands.size() == 1 && h.commands[0].operation == Command::Operation::stock, "MSVDD Zero stays available without XOC");
 }
+// While this window owns a V/F hold, offset and rail-limit rows refuse Apply and Stock /
+// Initial; power-policy rows cannot move the held point and stay writable.
+void hold_refuses_offsets_and_rails(bool verbose) {
+    Harness h; h.unlocked = true;
+    h.frame(verbose);
+    const auto clock = h.key_with_value(11.25);
+    const auto current = h.key_with_value(126.125);
+    const auto rail = h.key_with_value(2000.125);
+    h.state.drafts[clock].value = 42.375; h.state.drafts[clock].dirty = true;
+    h.state.drafts[rail].value = 1250.5; h.state.drafts[rail].dirty = true;
+    h.state.drafts[current].value = 129.375; h.state.drafts[current].dirty = true;
+    h.s.data.tuning.owned = h.s.data.tuning.confirmed = true;
+    h.activate_row("advanced-offsets", clock, "Apply", verbose);
+    h.activate_row("advanced-offsets", clock, "Stock", verbose);
+    h.activate_row("rail-limits", rail, "Apply", verbose);
+    h.activate_row("rail-limits", rail, "Initial", verbose);
+    check(h.commands.empty(), "a V/F hold refuses offset and rail-limit Apply and Stock / Initial");
+    h.activate_row("power-policies", current, "Apply", verbose);
+    check(h.commands.size() == 1 && h.commands[0].power_policy && *h.commands[0].power_policy == 9
+        && near(h.commands[0].value, 129.375), "a power-policy Apply stays available during a hold");
+    h.commands.clear();
+    h.s.data.tuning = {}; h.s.data.tuning.recovery = true;
+    h.activate_row("advanced-offsets", clock, "Apply", verbose);
+    check(h.commands.empty(), "hold recovery still pending refuses an offset Apply");
+    h.s.data.tuning = {};
+    h.activate_row("advanced-offsets", clock, "Apply", verbose);
+    h.activate_row("rail-limits", rail, "Apply", verbose);
+    check(h.commands.size() == 2 && h.commands[0].advanced && h.commands[1].rail,
+        "with no hold, the same offset and rail-limit Apply send");
+}
+// Classic soft gate: during a hold a rail-limit Apply is refused outright, without the
+// Rail limits flash that a gate-only refusal gives; Initial is refused too.
+void classic_rail_hold_refuses_without_flash() {
+    Harness h; h.unlocked = true;
+    h.s.data.power_policies.clear(); h.s.data.advanced_controls.clear(); h.s.data.rail_controls.clear();
+    for (uint32_t field = 0; field < 4; ++field) h.s.data.rail_controls.push_back({{0, field}, control(field, "mV"), 1000.0 + field, "nv-" + std::to_string(field)});
+    h.s.data.rail_mode_enabled = false;
+    for (auto& r : h.s.data.rail_controls) r.state.writable = false;
+    classic_rails(h);
+    auto* body = h.body_window(); check(body != nullptr, "classic rails body exists"); if (!body) return;
+    const auto activate = [&](int key, const char* label) {
+        const auto seed = ImHashData(&key, sizeof(key), body->GetID("daily-rail-controls"));
+        ImGui::ActivateItemByID(ImHashStr(label, 0, seed)); classic_rails(h);
+    };
+    h.s.data.tuning.owned = h.s.data.tuning.confirmed = true;
+    h.state.drafts[3000].value = 1001; h.state.drafts[3000].dirty = true;
+    activate(3000, "Apply"); activate(3001, "Initial");
+    check(h.commands.empty() && h.state.rail_gate_flash_until == 0, "a hold refuses rail Apply and Initial without flashing Rail limits");
+    h.s.data.tuning = {};
+    activate(3000, "Apply");
+    check(h.commands.empty() && h.state.rail_gate_flash_until > ImGui::GetTime(), "with no hold, Apply with Rail limits off flashes the gate again");
+    activate(3001, "Initial");
+    check(h.commands.size() == 1 && h.commands[0].operation == Command::Operation::stock && h.commands[0].rail,
+        "with no hold, Initial restores with Rail limits off");
+}
 size_t text_colour_vertices() {
     const ImU32 text = IM_COL32(230, 232, 236, 255);
     size_t n = 0; const auto* data = ImGui::GetDrawData();
@@ -1038,6 +1093,9 @@ int main() {
         known_clock_slider(false);
         known_clock_slider(true);
         classic_rail_labels_and_soft_gate();
+        hold_refuses_offsets_and_rails(false);
+        hold_refuses_offsets_and_rails(true);
+        classic_rail_hold_refuses_without_flash();
         classic_knob_text_colour();
         power_request_status_sentences();
         power_policy_reasons_and_live();

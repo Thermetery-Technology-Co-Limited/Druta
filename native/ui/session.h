@@ -59,6 +59,8 @@ struct SessionSnapshot {
     bool tuning_ownership_uncertain = false;
     bool frequency_ownership_uncertain = false;
     bool auxiliary_cleanup_pending = false;
+    // IBackend::timing_exit_pending as last sampled: not V/F hold ownership, but it blocks a GPU switch.
+    bool timing_exit_pending = false;
     std::uint64_t telemetry_stale_mask = 0;
     bool curve_stale = false;
     std::uint64_t curve_revision = 0;

@@ -124,8 +124,9 @@ restarting Druta does not reset driver-held GPU settings.
   session pins if the driver changed them. The v40 client-power path verifies
   that peer control bytes stayed unchanged.
   Max it captures
-  Undo before applying the normal board maximum, fan/boost targets, a planned
-  ramp and an owned V/F hold. With hold headroom enabled, Max it checks the
+  Undo before applying its board target (the XOC range high with XOC on,
+  otherwise the normal maximum, and never below the configured request),
+  fan/boost targets, a planned ramp and an owned V/F hold. With hold headroom enabled, Max it checks the
   NVVDD ceiling after voltage boost. If the requested point exceeds that
   ceiling, it uses the highest reachable curve point for both the ramp and
   the hold. The log identifies a confirmed hold whose optional headroom
@@ -157,7 +158,17 @@ restarting Druta does not reset driver-held GPU settings.
   Release restores owned state; uncertain restoration retains recovery. Release
   stays reachable while locked or disconnected, and required maintenance runs
   independently of ordinary drawing/telemetry Pause. Draft edits are not applied
-  by Hold or Max it.
+  by Hold or Max it. A manual hold records its own Undo entry; an explicit
+  release removes it. During an owned hold, headroom or recovery, board power,
+  power policies, fan, memory offset and profiles limited to them still apply
+  and undo with the hold kept (Load profile and Saved requests judge the items
+  they change; catalog profiles and Classic slots judge every target they
+  contain). Voltage boost, core, clock-domain and voltage offsets, rail
+  limits, V/F curve writes and voltage tables or limits can move the held
+  point or its headroom: their controls are disabled with the reason (Classic
+  curve Apply and Reset stay undimmed and only log it), the core refuses them
+  before any write, and their global Undo releases the hold first. Max it releases this window's own
+  frequency lock and hold only after its checks that write nothing.
 - Global **Save profile...** and **Load profile...** use explicit Windows file
   dialogs. Save reads qualified Daily settings and reports omissions. Load
   requires unlock, validates target/units/current capabilities, captures aggregate

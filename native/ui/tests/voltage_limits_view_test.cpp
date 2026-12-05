@@ -11,8 +11,9 @@
 using namespace druta::ui;
 static unsigned checks=0;
 #define CHECK(x) do{++checks;if(!(x)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x);std::abort();}}while(false)
+static const char* limits_hold=nullptr; // the host's owned V/F hold reason, or null
 static std::vector<VoltageLimitsIntent> frame(VoltageLimitsViewState& state,const VoltageLimitsData* data,bool unlocked,bool busy=false,const char* activate=nullptr,int row=-1){
- ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1500});ImGui::Begin("limits-test");ImGui::PushID("voltage-limits");if(row>=0)ImGui::PushID(row);if(activate){auto& c=*ImGui::GetCurrentContext();const auto id=ImGui::GetCurrentWindow()->GetID(activate);c.NavActivateId=c.NavActivateDownId=c.NavActivatePressedId=id;}if(row>=0)ImGui::PopID();ImGui::PopID();auto out=draw_voltage_limits_controls(state,data,1,busy,unlocked);ImGui::End();ImGui::Render();return out;
+ ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1500});ImGui::Begin("limits-test");ImGui::PushID("voltage-limits");if(row>=0)ImGui::PushID(row);if(activate){auto& c=*ImGui::GetCurrentContext();const auto id=ImGui::GetCurrentWindow()->GetID(activate);c.NavActivateId=c.NavActivateDownId=c.NavActivatePressedId=id;}if(row>=0)ImGui::PopID();ImGui::PopID();auto out=draw_voltage_limits_controls(state,data,1,busy,unlocked,false,VoltageLimitsPart::all,limits_hold);ImGui::End();ImGui::Render();return out;
 }
 int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.f/60;io.DisplaySize={1600,1700};unsigned char* pixels;int w,h;io.Fonts->GetTexDataAsRGBA32(&pixels,&w,&h);
  VoltageLimitsViewState state;VoltageLimitsData data;data.identity.size=sizeof(data.identity);std::strcpy(data.identity.uuid,"GPU-other");std::strcpy(data.identity.slot,"0000:07:00.0");
@@ -25,6 +26,20 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
  auto doc=capture_voltage_limits_profile(data,{device.key});doc["entries"][0]["value"]=35;CHECK(stage_voltage_limits_document(state,doc,data)&&state.staged.size()==1);CHECK(frame(state,&data,false,false,"Apply staged voltage profile").empty());out=frame(state,&data,true,false,"Apply staged voltage profile");CHECK(out.size()==1&&out[0].requests[0].value==35&&out[0].requests[0].expected_value==12);
  data.recovery_pending=true;data.undo_available=true;CHECK(frame(state,&data,true,false,"Apply selected",0).empty());CHECK(frame(state,&data,true,false,"Undo voltage limits").empty());out=frame(state,&data,true,false,"Recover selected voltage limit");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::recover);
  data.recovery_pending=false;out=frame(state,&data,true,false,"Restore captured initial",0);CHECK(out.size()==1&&out[0].selection[0]==device.key);
+ {// An owned V/F hold refuses every write (Apply, Restore initial, the staged Apply, Undo, Recover);
+  // Read, Load and Use current stay.
+  limits_hold="Fixture hold reason";
+  CHECK(frame(state,&data,true,false,"Apply selected",0).empty()&&frame(state,&data,true,false,"Restore captured initial",0).empty());
+  CHECK(frame(state,&data,true,false,"Apply staged voltage profile").empty()&&frame(state,&data,true,false,"Undo voltage limits").empty());
+  data.recovery_pending=true;CHECK(frame(state,&data,true,false,"Recover selected voltage limit").empty());data.recovery_pending=false;
+  out=frame(state,&data,true,false,"Read voltage definitions");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::read);
+  out=frame(state,&data,true,false,"Load voltage profile...");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::load_profile);
+  state.drafts[0].dirty=true;state.drafts[0].value=99;out=frame(state,&data,true,false,"Use current",0);CHECK(out.empty()&&!state.drafts[0].dirty&&state.drafts[0].value==12);
+  limits_hold=nullptr; // released, each refused write sends: the refusals were the hold's
+  CHECK(frame(state,&data,true,false,"Apply selected",0).size()==1&&frame(state,&data,true,false,"Restore captured initial",0).size()==1);
+  CHECK(frame(state,&data,true,false,"Apply staged voltage profile").size()==1&&frame(state,&data,true,false,"Undo voltage limits").size()==1);
+  data.recovery_pending=true;CHECK(frame(state,&data,true,false,"Recover selected voltage limit").size()==1);data.recovery_pending=false;
+ }
  data.rows[0].stale=true;CHECK(!stage_voltage_limits_document(state,doc,data)&&state.staged.empty());sync_voltage_limits_view(state,&data,2);CHECK(state.staged.empty()&&state.generation==2);
  {// Classic's released 1.9.1 subsections: REL bounds, constants and switch delays draw and save apart.
   VoltageLimitsData parts=data;parts.recovery_pending=false;
@@ -34,7 +49,7 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   VoltageLimitsViewState part;std::string text;
   const auto frame_part=[&](VoltageLimitsPart which,const char* activate,bool busy=false,bool unlocked=true){ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1500});ImGui::Begin("limits-part");
    if(activate){ImGui::PushID("voltage-limits");ImGui::PushID(static_cast<int>(which));auto& c=*ImGui::GetCurrentContext();const auto id=ImGui::GetCurrentWindow()->GetID(activate);c.NavActivateId=c.NavActivateDownId=c.NavActivatePressedId=id;ImGui::PopID();ImGui::PopID();}
-   ImGui::LogToBuffer();auto result=draw_voltage_limits_controls(part,&parts,1,busy,unlocked,true,which);text=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return result;};
+   ImGui::LogToBuffer();auto result=draw_voltage_limits_controls(part,&parts,1,busy,unlocked,true,which,limits_hold);text=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return result;};
   const auto has=[&](const char* s){return text.find(s)!=std::string::npos;};
   CHECK(voltage_limits_mv_text(900000)=="900"&&voltage_limits_mv_text(912345)=="912.345"&&voltage_limits_mv_text(-12500)=="-12.5"&&voltage_limits_mv_text(0)=="0");
   // registry_panel.py: Read, Save ... profile, a selector and one mV input, Apply / Restore, framed inventory.
@@ -115,6 +130,16 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
     parts.recovery_pending=true;CHECK(frame_part(c.part,c.label).empty());parts.recovery_pending=false;
     parts.rows[c.row].writable=false;CHECK(frame_part(c.part,c.label).empty());parts.rows[c.row].writable=true;
    }
+   // An owned V/F hold refuses each of these and the BIOS restores; Read and Save stay.
+   parts.rows[0].stored_value=parts.rows[0].value;parts.rows[1].stored_value=parts.rows[1].value;
+   const Case roms[]{{VoltageLimitsPart::rel,"Restore BIOS bounds",0},{VoltageLimitsPart::constants,"Restore BIOS value",1}};
+   limits_hold="Fixture hold reason";
+   for(const auto& c:cases)CHECK(frame_part(c.part,c.label).empty());
+   for(const auto& c:roms)CHECK(frame_part(c.part,c.label).empty());
+   CHECK(frame_part(VoltageLimitsPart::rel,"Read").size()==1&&frame_part(VoltageLimitsPart::rel,"Save bounds profile").size()==1);
+   limits_hold=nullptr;
+   for(const auto& c:roms)CHECK(frame_part(c.part,c.label).size()==1);  // released, the BIOS restores send
+   parts.rows[0].stored_value.reset();parts.rows[1].stored_value.reset();
    parts.rows[0].initial_value.reset();parts.rows[1].initial_value.reset();
   }
   out=frame_part(VoltageLimitsPart::rel,"Restore BIOS bounds");CHECK(out.empty()); // no stored ROM value read
@@ -128,7 +153,9 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   parts.recovery_pending=true;frame_part(VoltageLimitsPart::switch_delay,nullptr);CHECK(text.find("Recover it under Undo, recovery and profiles")!=std::string::npos);
   const auto frame_shared=[&](const char* activate){ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1500});ImGui::Begin("limits-shared");
    if(activate){ImGui::PushID("voltage-limits");ImGui::PushID(200);auto& c=*ImGui::GetCurrentContext();const auto id=ImGui::GetCurrentWindow()->GetID(activate);c.NavActivateId=c.NavActivateDownId=c.NavActivatePressedId=id;ImGui::PopID();ImGui::PopID();}
-   ImGui::LogToBuffer();auto result=draw_voltage_limits_shared_controls(part,&parts,1,false,true);text=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return result;};
+   ImGui::LogToBuffer();auto result=draw_voltage_limits_shared_controls(part,&parts,1,false,true,limits_hold);text=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();return result;};
+  limits_hold="Fixture hold reason";CHECK(frame_shared("Recover selected voltage limit").empty());  // the shared Recover is a write
+  out=frame_shared("Load voltage profile...");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::load_profile);limits_hold=nullptr;
   out=frame_shared("Recover selected voltage limit");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::recover);
   // Rows appear only as names in the folded saved selection (logging expands tree nodes).
   CHECK(text.find("Load voltage profile...")!=std::string::npos&&text.find("Apply staged")==std::string::npos&&text.find("Bound value (mV)")==std::string::npos

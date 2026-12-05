@@ -11,11 +11,13 @@ namespace druta::ui {
 struct LiveData;
 struct MaxItPlan {
     uint32_t fan_percent = 0, board_mw = 0;
-    std::string reason, fan_range_note;
+    // board_note names where board_mw came from: the XOC limit, the normal
+    // maximum, or a configured request kept because it is already higher.
+    std::string reason, fan_range_note, board_note;
     bool ready() const { return fan_percent && board_mw && reason.empty(); }
 };
 MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const dc_fan_capabilities& fan_caps,
-                          const dc_capabilities* static_caps, uint32_t nominal_power_mw, bool curve_planner_available);
+                          const dc_capabilities* static_caps, uint32_t board_target_mw, bool curve_planner_available);
 struct TuningApi {
     decltype(&dc_gpu_lock) lock = nullptr;
     decltype(&dc_gpu_unlock) unlock = nullptr;
@@ -48,6 +50,15 @@ struct TuningState {
     std::shared_ptr<const HeadroomApplyEvidence> last_headroom_apply;
     bool maintenance_needed() const { return owned || headroom || recovery; }
 };
+// Writes that can move a held V/F point or its voltage headroom (boost, core and
+// clock-domain offsets, voltage offsets, rail limits, the V/F curve, voltage
+// tables and limits) wait until the hold is released. Board power, power
+// policies, fan and memory offset do not, and stay available during a hold.
+inline const char* hold_write_blocker(const TuningState& tuning) {
+    return tuning.maintenance_needed()
+        ? "Release the V/F hold first. This write can move the held point or its voltage headroom."
+        : nullptr;
+}
 // One instance per opened handle. The caller must serialize calls and keep this object
 // alive while state().owned, state().headroom or state().recovery is true.
 class TuningActions {

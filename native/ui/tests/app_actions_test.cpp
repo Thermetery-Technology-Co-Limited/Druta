@@ -774,6 +774,48 @@ void classic_quick_profiles(){
     check(v.startup_profile_request==false&&v.profile_catalog_intents.empty()&&v.commands.empty(),
         "startup can be disabled when the configured profile and its adapter are unavailable");
 }
+// During a V/F hold, the bar's Apply and quick slots refuse a profile with a target that
+// can move the held point (a core offset here); a memory-offset profile still applies.
+void classic_profile_bar_hold(){
+    auto live=std::make_shared<SessionSnapshot>(fixture());
+    ViewState v;v.preview=false;v.live=live;v.controls_unlocked=true;
+    frame(v);v.profile_catalog_intents.clear();
+    const auto profile=[&](const char* id,const char* name,const ProfileJson& controls) {
+        ProfileLibraryEntry entry;entry.id=id;entry.name=name;
+        entry.document=ProfileJson{{"format","druta-native-daily"},{"version",1},
+            {"target",{{"uuid",live->data.identity.uuid},{"slot",live->selected_slot}}},{"controls",controls}};
+        return entry;
+    };
+    const auto core=profile("core.json","Core quick profile",ProfileJson{{"core",{{"value",30},{"unit","MHz"}}}});
+    const auto memory=profile("memory.json","Memory quick profile",ProfileJson{{"memory",{{"value",400},{"unit","MHz"},{"scale",2}}}});
+    v.quick_profiles.ids={core.id,memory.id,{},{},{}};
+    record_profile_library(v.profile_catalog_view,{core,memory});
+    frame(v);
+    auto* workspace=ImGui::FindWindowByName("Druta workspace");
+    if(!workspace){check(false,"profile bar belongs to the workspace");return;}
+    const auto applies=[&](const char* label) {
+        ImGui::ActivateItemByID(workspace->GetID(label));frame(v);
+        const auto sent=std::count_if(v.profile_catalog_intents.begin(),v.profile_catalog_intents.end(),
+            [](const auto& intent){return intent.operation==ProfileCatalogIntent::Operation::apply;});
+        v.profile_catalog_intents.clear();v.classic_profile_bar.apply=ViewState::ClassicProfileBar::ApplyState::idle;
+        return sent;
+    };
+    const auto select=[&](const ProfileLibraryEntry& entry) {
+        v.classic_profile_bar.selected=ViewState::ClassicProfileBar::Selection{live->generation,entry.id,entry.name,*entry.document,false};
+    };
+    live->data.tuning.owned=live->data.tuning.confirmed=true;
+    check(applies("1##classic-profile-quick")==0,"a V/F hold refuses a quick core-offset profile");
+    check(applies("2##classic-profile-quick")==1,"a quick memory-offset profile applies with the hold kept");
+    select(core);
+    check(applies("Apply##classic-profile-apply")==0,"a V/F hold refuses the bar's Apply for a core-offset profile");
+    select(memory);
+    check(applies("Apply##classic-profile-apply")==1,"the bar's Apply sends a memory-offset profile during a hold");
+    live->data.tuning={};
+    select(core);
+    check(applies("Apply##classic-profile-apply")==1&&applies("1##classic-profile-quick")==1,
+        "with no hold, the core-offset profile applies from the bar and its quick slot");
+    check(v.commands.empty(),"profile Apply goes through the catalog's checked Apply, not a direct command");
+}
 
 void classic_profile_save() {
     auto live=std::make_shared<SessionSnapshot>(fixture());
@@ -942,6 +984,6 @@ int main(int argc,char** argv) {
     ImGui::CreateContext();ImPlot::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.0f/60;
     ImFontConfig config;config.SizePixels=18;io.Fonts->AddFontDefault(&config);
     unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);apply_theme(1);
-    rendering();bug_report_menu();history_menu();clock_verification_menu();classic_menus();classic_device_and_help_menus();classic_header_and_profile_wording();classic_profile_selector();classic_quick_profiles();classic_profile_save();ImPlot::DestroyContext();ImGui::DestroyContext();
+    rendering();bug_report_menu();history_menu();clock_verification_menu();classic_menus();classic_device_and_help_menus();classic_header_and_profile_wording();classic_profile_selector();classic_quick_profiles();classic_profile_bar_hold();classic_profile_save();ImPlot::DestroyContext();ImGui::DestroyContext();
     std::printf("App actions: %d failures\n",failures);return failures?1:0;
 }

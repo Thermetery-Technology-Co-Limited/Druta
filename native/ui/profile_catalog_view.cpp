@@ -52,7 +52,7 @@ void record_profile_catalog_preflight(ProfileCatalogViewState& state,uint64_t ge
  if(state.generation!=generation||!state.staged||*state.staged!=document)return;
  state.preflight_ok=ok;state.status=message;
 }
-ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState& state,uint64_t generation,bool busy,bool unlocked){
+ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState& state,uint64_t generation,bool busy,bool unlocked,const char* hold_blocker){
     sync_profile_catalog_generation(state, generation);
     ProfileCatalogViewOutput out;
     if (!state.open) {
@@ -251,7 +251,9 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
         ImGui::EndDisabled();
         same_line_if_fits("Apply staged profile");
         const bool metadata_only = staged_info.valid && staged_info.targets == std::vector<std::string>{"annotation:power"};
-        ImGui::BeginDisabled(busy || (!unlocked && !metadata_only) || !state.preflight_ok);
+        // During a V/F hold only targets that cannot move the held point may apply.
+        const bool hold_gated = hold_blocker && !metadata_only && !hold_compatible_targets(staged_info.targets);
+        ImGui::BeginDisabled(busy || (!unlocked && !metadata_only) || !state.preflight_ok || hold_gated);
         if (ImGui::Button("Apply staged profile")) {
             out.intents.push_back({ProfileCatalogIntent::Operation::apply, ProfileScope::combined, *state.staged});
             state.preflight_ok = false;
@@ -260,6 +262,7 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !busy) {
             if (!unlocked && !metadata_only) ImGui::SetTooltip("Unlock controls to apply this profile.");
+            else if (hold_gated) ImGui::SetTooltip("%s", hold_blocker);
             else if (!state.preflight_ok) ImGui::SetTooltip("Run preflight before applying this profile.");
         }
         same_line_if_fits("Save composed profile...");

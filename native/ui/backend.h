@@ -344,6 +344,9 @@ public:
     virtual ActionResult prepare_close() { ActionResult r; r.ok = true; return r; }
     virtual std::optional<I2cViewData> i2c_state() const { return {}; } // worker state only, no hardware reads
     virtual bool maintenance_needed() const { return false; }
+    // A timing helper or CUDA worker exit is still unconfirmed. maintenance_needed()
+    // includes it, but it is not V/F hold ownership.
+    virtual bool timing_exit_pending() const { return false; }
     virtual std::optional<TuningState> tuning_state() const { return {}; }
     virtual std::optional<FrequencyLockData> frequency_state() const { return {}; }
     virtual ActionResult maintain() { ActionResult r; r.ok = true; return r; }

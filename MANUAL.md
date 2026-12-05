@@ -368,6 +368,8 @@ For a hold owned by this Druta window, explicitly applying or restoring a value
 equal to its temporary raise makes that value your chosen request. Profile
 capture retains the choice, and releasing the hold restores only the other
 temporary values. Failed readback does not change the recorded user choice.
+The native GUI does not yet write rail limits during its own hold; release the
+hold first.
 
 An unchanged Apply creates no Undo point. If saving fails, Apply stops; an
 explicit Stock/reset remains available and logs that Undo could not be saved.
@@ -559,7 +561,7 @@ This mode is actually the opposite of deflatten. It flattens everything after 80
 
 ## 3. (my favorite function) `Max it`: 
 
-Hover over **Max it** to see the fan duty and board power it would request for the selected card. Druta chooses the highest common manual duty across its fans and the maximum of its normal board-power range. The tooltip identifies the source of the fan limits. XOC leaves the Max it power target at the normal maximum.
+Hover over **Max it** to see the fan duty and board power it would request for the selected card. Druta chooses the highest common manual duty across its fans. The board power target is the top of the XOC range when XOC is on, and the maximum of the normal board-power range otherwise. Max it never lowers a configured board request that is already higher; it keeps that request and writes no board power. The tooltip names the board target's source and the source of the fan limits.
 
 Click **Max it** to apply those targets, request 100% voltage boost, shape the V/F curve, and hold its cap point. Druta checks the target and the settings needed for Undo again at Apply. When hold headroom is enabled and the card reports a lower NVVDD ceiling after boost, Max it uses the highest curve point at or below that ceiling. The operation log shows the chosen point when it changes.
 
@@ -572,6 +574,19 @@ back correctly, the native Max it log reports the skipped headroom separately.
 The 1200 mV normal limit (1500 mV with XOC) applies before adding headroom,
 so a 1200 mV hold can temporarily raise the rail ceiling to 1225 mV without
 XOC. The held voltage must already be at or below the current rail ceiling.
+
+While the native GUI owns a V/F hold, its headroom or a V/F recovery, board
+power, power policies (including Core current), fan and the memory offset can
+still be applied, stocked and undone. **Load profile...** and **Saved
+requests** check only the controls they would change. The numbered **Profile**
+buttons and the **Profile catalog** need a profile that contains nothing else,
+apart from power labels. Voltage boost, core and clock-domain offsets, voltage
+offsets, rail limits, V/F curve writes and voltage tables or limits wait until
+the hold is released, because they can move the held point or its headroom;
+their controls say so. Undo of such a write releases the hold first; the
+voltage table and limit panels' own Undo and Recover wait for the release. A
+hold taken with **Hold selected point** or Ctrl+H has its own Undo entry, which
+releases only the hold; releasing the hold removes that entry.
 
 Kepler and Maxwell cards with the legacy P0 API instead have a yellow
 **Lock P0 and max fan** button here. Availability is based on generation and API support, without device, subsystem,
