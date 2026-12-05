@@ -277,7 +277,7 @@ std::wstring startup_task_xml(const StartupProfile& profile,const std::wstring& 
     return LR"(<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Description>Apply the selected Druta profile at sign-in</Description><Documentation>)" +
         xml_escape(std::wstring(json.begin(),json.end())) + L"</Documentation></RegistrationInfo><Triggers><LogonTrigger><UserId>" + sid +
         L"</UserId><Delay>PT30S</Delay></LogonTrigger></Triggers><Principals><Principal id=\"User\"><UserId>" + sid +
-        L"</UserId><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>"
+        L"</UserId><LogonType>InteractiveToken</LogonType><RunLevel>HighestAvailable</RunLevel></Principal></Principals>"
         L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
         L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings>"
         L"<Actions Context=\"User\"><Exec><Command>" + xml_escape(exe) +
