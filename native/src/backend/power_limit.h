@@ -107,6 +107,8 @@ public:
 
     // _read_power_limit_nvml: Telemetry::read_power_limit_nvml (status 0 and a nonzero value).
     std::optional<std::uint32_t> read_nvml();
+    PowerBoundsResult direct_nvml_bounds();
+    bool nominal_nvml_available();
     // read_live_power_request on the sticky controller. On success the caller's absent or None
     // pl_* keys (st, when given) take the handle store's values after its back-fill: the keys the
     // binding re-syncs from capabilities() after the call (A6's contract).
@@ -118,6 +120,8 @@ public:
     PowerBoundsResult bounds(StaticTriState& st, bool xoc);
     // Validate exact milliwatts against the selected route before dispatch. The caller holds
     // the handle lock and provides the policy writer for the client controller's compensation.
+    // A coupled (v30) live SET, after its pin re-application, and a fresh match on that route end
+    // with CurrentLimits::repair_derived_currents (unnamed current peers only).
     PowerLimitSet set(std::int64_t mw, bool xoc, StaticTriState& st, const CpPeerWriter& peer);
     // Apply the selected route's validated rated value within its ordinary range.
     PowerLimitSet set_default(StaticTriState& st, const CpPeerWriter& peer);

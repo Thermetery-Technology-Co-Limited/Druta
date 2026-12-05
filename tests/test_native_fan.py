@@ -157,6 +157,56 @@ class FanParityTests(unittest.TestCase):
 
     # ---- set_fan / reset_fan through the NVAPI coolers -----------------------------------------------
 
+    def test_native_mixed_exports_keep_policy_and_writer_on_one_controller(self):
+        for cooler, source, manual, automatic in (
+            ("classic", "nvapi_cooler", "CoolerLevelsSet", "CoolerRestore"),
+            ("client", "nvapi_client", "FanCoolersSetControl", "FanCoolersSetControl"),
+            ("none", "nvml", "nvmlDeviceSetFanSpeed_v2", "nvmlDeviceSetDefaultFanSpeed_v2"),
+        ):
+            with self.subTest(cooler=cooler):
+                rig = FanRig(nvml_policy=False, cooler=cooler, nvml_setters=True)
+                gpu = rig.native_gpu()
+                try:
+                    self.assertEqual(gpu.fan_capabilities()["source"], source)
+                    self.assertTrue(gpu.set_fan(65)[0])
+                    count = 2 if cooler == "none" else 1
+                    self.assertEqual([call[0] for call in rig.calls], [manual] * count)
+                    if cooler != "none":
+                        self.assertTrue(all(fan["manual"] and fan["level"] == 65
+                                            for fan in gpu.read_fan_control_state()["fans"]))
+                    self.assertTrue(gpu.reset_fan()[0])
+                    self.assertEqual([call[0] for call in rig.calls], [manual] * count + [automatic] * count)
+                    if cooler != "none":
+                        self.assertTrue(all(not fan["manual"] and fan["policy"] == fan["default_policy"]
+                                            for fan in gpu.read_fan_control_state()["fans"]))
+                finally:
+                    gpu.close()
+
+    def test_native_mixed_exports_readback_failure_does_not_retry_the_write(self):
+        rig = FanRig(nvml_policy=False, cooler="classic", nvml_setters=True, settle_after=1000)
+        gpu = rig.native_gpu()
+        try:
+            native.set_sleep_hook(lambda ms: None)
+            self.assertFalse(gpu.set_fan(65)[0])
+            self.assertEqual([call[0] for call in rig.calls], ["CoolerLevelsSet"])
+        finally:
+            gpu.close()
+
+    def test_native_readable_classic_without_writer_preserves_nvml_fallback(self):
+        rig = FanRig(nvml_policy=False, cooler="classic", nvml_setters=True)
+        for interface in (0x891FA0AE, 0x8F6ED0FB):
+            del rig.nvapi.interfaces[interface]
+        gpu = rig.native_gpu()
+        try:
+            self.assertEqual(gpu.read_fan_control_state()["source"], "nvapi_cooler")
+            self.assertEqual(gpu.fan_capabilities()["source"], "nvml")
+            self.assertTrue(gpu.set_fan(65)[0])
+            self.assertTrue(gpu.reset_fan()[0])
+            self.assertEqual([call[0] for call in rig.calls],
+                             ["nvmlDeviceSetFanSpeed_v2"] * 2 + ["nvmlDeviceSetDefaultFanSpeed_v2"] * 2)
+        finally:
+            gpu.close()
+
     def test_set_fan_through_client_coolers(self):
         rig = FanRig(nvml_setters=False)
         result, calls, (_, _, client), waits = self.both(rig, lambda g: g.set_fan(65))

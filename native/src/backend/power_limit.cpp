@@ -36,6 +36,12 @@ bool client_is_extended(const CpReading& reading) {
     return range && !range->contains(reading.observation.requested_mw);
 }
 
+// ROLE_INFO byte 4 0x30: a v30 definition, whose board SET makes the driver re-derive its peers.
+bool coupled(const CpReading& reading) {
+    const std::vector<std::uint8_t>& role = reading.observation.metadata.role_info;
+    return role.size() > 4 && role[4] == 0x30;
+}
+
 PowerBounds xoc_bounds(PowerBounds nominal) {
     return {1, std::min(kMissingClient - 1, std::max(nominal.high, kPowerLimitXocMaxMw))};
 }
@@ -73,6 +79,26 @@ std::string watts_g(std::int64_t mw) {
 }
 
 std::optional<std::uint32_t> PowerLimit::read_nvml() { return telemetry_.read_power_limit_nvml(); }
+
+PowerBoundsResult PowerLimit::direct_nvml_bounds() {
+    if (!gpu_.nvml.ok || !gpu_.nvml.has(kSetExport))
+        return {std::nullopt, RmErrorKind::unsupported};
+    bool transient = false;
+    const auto bounds = telemetry_.read_power_bounds_nvml(transient, true);
+    const auto request = read_nvml();
+    if (!bounds || !request)
+        return {std::nullopt, transient || (bounds && !request) ? RmErrorKind::transient : RmErrorKind::unsupported};
+    if (!bounds->contains(*request)) return {std::nullopt, RmErrorKind::unsupported};
+    return {bounds};
+}
+
+bool PowerLimit::nominal_nvml_available() {
+    if (live_owns_request() || !gpu_.nvml.ok || !gpu_.nvml.has(kSetExport)) return false;
+    bool transient = false;
+    const auto bounds = telemetry_.read_power_bounds_nvml(transient);
+    const auto request = read_nvml();
+    return bounds && request && bounds->contains(*request);
+}
 
 CpRead<CpReading> PowerLimit::live_read(StaticTriState* st) {
     StaticCapabilities& store = statics_();
@@ -208,8 +234,16 @@ PowerLimitSet PowerLimit::set_request(std::optional<std::int64_t> requested, boo
         const auto current = state.use_live
             ? (state.live.value ? std::optional<std::uint32_t>(state.live.value->observation.requested_mw) : std::nullopt)
             : state.nvml_current;
-        if (current && *current == mw)
-            return done(true, "power request already configured to " + watts_g(mw) + " W");
+        if (current && *current == mw) {
+            // A fresh match on a coupled live route re-applies no pin but still returns unnamed
+            // currents a previous board SET left above their own maximum to it (policy writes, no
+            // board SET).
+            PolicyWriteResult repaired;
+            repaired.ok = true;
+            if (state.use_live && coupled(*state.live.value)) repaired = cl_.repair_derived_currents();
+            return done(repaired.ok, "power request already configured to " + watts_g(mw) + " W" +
+                            (repaired.message.empty() ? std::string() : "; " + repaired.message));
+        }
         if (xoc && !state.live_range)
             return done(false, "live power request not available; no write issued: " + state.live.error.message);
         const PowerBounds range = xoc ? xoc_bounds(*state.live_range) : *state.nominal;
@@ -229,17 +263,20 @@ PowerLimitSet PowerLimit::set_request(std::optional<std::int64_t> requested, boo
         const CpReading& after = *result.after;
         cp_.set_live_last(after);
         cp_.set_board_policy(after.observation.metadata.native_index);
-        const std::vector<std::uint8_t>& role = after.observation.metadata.role_info;
-        if (role.size() > 4 && role[4] == 0x30) {
+        if (coupled(after)) {
             const PolicyWriteResult pins = reapply(mw);
             if (!pins.in_bounds) {
                 out.in_bounds = false;
                 return out;
             }
-            return done(pins.ok, "power request configured to " + watts_g(mw) +
-                                     " W; the driver may recalculate other policies; downstream power/current "
-                                     "limits can be lower" +
-                                     (pins.message.empty() ? std::string() : "; " + pins.message));
+            // After the pins: any unnamed current still above its own maximum, a pinned one included.
+            const PolicyWriteResult repaired = cl_.repair_derived_currents();
+            return done(pins.ok && repaired.ok,
+                        "power request configured to " + watts_g(mw) +
+                            " W; the driver may recalculate other policies; downstream power/current "
+                            "limits can be lower" +
+                            (pins.message.empty() ? std::string() : "; " + pins.message) +
+                            (repaired.message.empty() ? std::string() : "; " + repaired.message));
         }
         // E633 verifies every peer CONTROL byte unchanged. Reapplying session pins here would add
         // unrelated writes from old bookkeeping.
@@ -323,7 +360,7 @@ constexpr const char* kIndexError = "list index out of range";  // str() of Pyth
 
 bool PowerLimit::confirm_clamp(void* context, std::uint32_t, std::uint32_t, std::uint32_t,
                                const std::vector<std::uint32_t>& info, const std::vector<std::uint32_t>& control) {
-    // CurrentLimits::state has already checked the generation, the range and the effective value;
+    // CurrentLimits::state has already checked the descriptor, the range and the effective value;
     // this is the fresh paired FE observation nvbackend reads there (read_live_power_request, with
     // its bookkeeping and the static back-fill into the caller's keys).
     const Session& s = *static_cast<const Session*>(context);

@@ -74,15 +74,15 @@ struct ClockGatingService::Impl {
   if(!a.architecture_supported(target.architecture))fail("Clock control architecture unsupported",A::unsupported);
   if(sticky&&(sticky->architecture!=target.architecture||sticky->handle!=target.handle||sticky->device_id!=target.device_id||sticky->subsystem_id!=target.subsystem_id||std::strcmp(sticky->slot,target.slot)))fail("Sticky clock target changed");sticky=target;data.target=target;return target;
  }
- dc_rm_transport transport(bool pascal_timing=false){bind();dc_rm_transport t{};t.size=sizeof(t);dc_error error{};error.size=sizeof(error);
+ dc_rm_transport transport(bool pascal_timing=false,bool pcie_inspection=false){const auto target=bind();dc_rm_transport t{};t.size=sizeof(t);dc_error error{};error.size=sizeof(error);
   if(api.transport.transport(gpu,&t,&error)!=DC_OK){
-   // PERF has stricter command-family requirements than Pascal's READ32.
-   // Keep transient failures transient and use the alternate envelope only for
-   // the timing read, never for profiler, PCIe, or other clock controls.
-   if(!pascal_timing||!api.timing_power_transport||error.kind!=DC_ERR_UNSUPPORTED)fail("Clock RM transport unavailable",api_kind(error));
+   // These read-only inspections share the validated RM control envelope.
+   // Profiler ownership and PCIe SET still require the PERF transport.
+   const bool readonly_pcie=pcie_inspection&&(target.architecture==4||target.architecture==7);
+   if((!pascal_timing&&!readonly_pcie)||!api.timing_power_transport||error.kind!=DC_ERR_UNSUPPORTED)fail("Clock RM transport unavailable",api_kind(error));
    t={};t.size=sizeof(t);error={};error.size=sizeof(error);
-   if(api.timing_power_transport(gpu,&t,&error)!=DC_OK)fail("Clock timing RM transport unavailable",api_kind(error));
-   if((t.header[14]!=0x20802612&&t.header[14]!=0x2080A612)||!t.header[12]||!t.header[13])fail("Clock timing RM transport route is not understood");
+   if(api.timing_power_transport(gpu,&t,&error)!=DC_OK)fail("Clock read-only RM transport unavailable",api_kind(error));
+   if((t.header[14]!=0x20802612&&t.header[14]!=0x2080A612)||!t.header[12]||!t.header[13])fail("Clock read-only RM transport route is not understood");
   }
   if(t.size!=sizeof(t)||t.captured!=1||t.header_count!=17||uint64_t(t.header[2])!=68+uint64_t(t.header[15])||t.header[0]!=0x4E564441||t.header[1]!=0x10002||t.header[3]!=0x4E562A2A||t.header[4]!=0x0500002B)fail("Clock RM transport envelope is not understood");bind();return t;
  }
@@ -101,11 +101,11 @@ struct ClockGatingService::Impl {
    qualified=true;if(accepted)accepted();if(mutation&&catalog_finish)catalog_finish(true,false);return {packet,packet+words.size()};
   }catch(...){if(mutation&&catalog_finish)catalog_finish(status!=DC_E_UNAVAILABLE,allocation&&status!=DC_E_UNAVAILABLE&&!qualified);throw;}
  }
- Bytes control(uint32_t command,const Bytes& request,bool* dispatched=nullptr,Owner* owner=nullptr,bool pascal_timing=false){const auto t=transport(pascal_timing);if(owner)anchor(*owner);std::vector<uint32_t> words(17+request.size()/4);std::copy(t.header,t.header+17,words.begin());words[2]=uint32_t(words.size()*4);words[14]=command;words[15]=uint32_t(request.size());words[16]=0;words[5]=words[11]=0;std::memcpy(words.data()+17,request.data(),request.size());std::vector<size_t> outputs;for(size_t i=17;i<words.size();++i)outputs.push_back(i);const auto reply=send(words,t.fields,16,outputs,dispatched);const auto* p=reinterpret_cast<const uint8_t*>(reply.data()+17);return {p,p+request.size()};}
- std::vector<ClockGatingRegister> registers(const std::map<uint32_t,uint32_t>& addresses,bool partial,Owner* owner=nullptr,bool pascal_timing=false){std::vector<uint32_t> guarded(addresses.size()*8+32,0xA5A5A5A5);auto* raw=reinterpret_cast<uint8_t*>(guarded.data()+16);std::memset(raw,0,addresses.size()*32);Bytes expected(addresses.size()*32);size_t i=0;for(const auto& pair:addresses){std::memcpy(raw+i*32+12,&pair.first,4);++i;}std::memcpy(expected.data(),raw,expected.size());
+ Bytes control(uint32_t command,const Bytes& request,bool* dispatched=nullptr,Owner* owner=nullptr,bool pascal_timing=false,bool pcie_inspection=false){if(pcie_inspection&&(owner||!((command==0x20801701&&request.size()==16)||(command==0x20801823&&request.size()==420)||(command==0x20800122&&request.size()==48))))fail("PCIe inspection command is not read-only");const auto t=transport(pascal_timing,pcie_inspection);if(owner)anchor(*owner);std::vector<uint32_t> words(17+request.size()/4);std::copy(t.header,t.header+17,words.begin());words[2]=uint32_t(words.size()*4);words[14]=command;words[15]=uint32_t(request.size());words[16]=0;words[5]=words[11]=0;std::memcpy(words.data()+17,request.data(),request.size());std::vector<size_t> outputs;for(size_t i=17;i<words.size();++i)outputs.push_back(i);const auto reply=send(words,t.fields,16,outputs,dispatched);const auto* p=reinterpret_cast<const uint8_t*>(reply.data()+17);return {p,p+request.size()};}
+ std::vector<ClockGatingRegister> registers(const std::map<uint32_t,uint32_t>& addresses,bool partial,Owner* owner=nullptr,bool pascal_timing=false,bool pcie_inspection=false){if(pcie_inspection&&(owner||partial||addresses.size()!=1||addresses.begin()->first!=0x8c040u))fail("PCIe inspection register is not qualified");std::vector<uint32_t> guarded(addresses.size()*8+32,0xA5A5A5A5);auto* raw=reinterpret_cast<uint8_t*>(guarded.data()+16);std::memset(raw,0,addresses.size()*32);Bytes expected(addresses.size()*32);size_t i=0;for(const auto& pair:addresses){std::memcpy(raw+i*32+12,&pair.first,4);++i;}std::memcpy(expected.data(),raw,expected.size());
   Bytes params(48,uint8_t{0});put(params,20,uint32_t(addresses.size()));const auto pointer=reinterpret_cast<uintptr_t>(raw);const uint64_t address=uint64_t(pointer);std::memcpy(params.data()+24,&address,8);
   const auto check_bounds=[&]{if(!std::all_of(guarded.begin(),guarded.begin()+16,[](uint32_t v){return v==0xA5A5A5A5;})||!std::all_of(guarded.end()-16,guarded.end(),[](uint32_t v){return v==0xA5A5A5A5;}))fail("READ32 exceeded guarded operation bounds");};
-  Bytes reply;try{reply=control(0x20800122,params,nullptr,owner,pascal_timing);}catch(...){check_bounds();throw;}check_bounds();if(reply!=params)fail("READ32 changed pointer, route or parameter geometry");
+  Bytes reply;try{reply=control(0x20800122,params,nullptr,owner,pascal_timing,pcie_inspection);}catch(...){check_bounds();throw;}check_bounds();if(reply!=params)fail("READ32 changed pointer, route or parameter geometry");
   std::vector<ClockGatingRegister> out;i=0;for(const auto& pair:addresses){const size_t at=i*32;ClockGatingRegister row;row.address=pair.first;row.disabled_value=pair.second;row.status=raw[at+2];std::memcpy(&row.value,raw+at+20,4);const bool poison=row.value==UINT32_MAX||(row.value&0xFFF00000)==0xBAD00000;
    row.available=!row.status&&!poison;row.qualification=row.status?(row.status&8?"unsupported_operation":row.status&23?"invalid_operation":row.status&32?"access_denied":"unknown_operation_status"):poison?"poison":"available";
    if(!partial&&!row.available)fail("READ32 source witness unavailable: "+row.qualification,row.status&8?A::unsupported:A::invalid);
@@ -116,16 +116,52 @@ struct ClockGatingService::Impl {
   if(family==Family::engine){Bytes request(0x404,uint8_t{0});put(request,0,4);for(uint32_t i=0;i<4;++i){const auto at=4+16*i;short_word(request,at,10);short_word(request,at+4,uint16_t(i<2?1:0x801));put(request,at+12,i%2);}const auto reply=control(0x2080A801,request,nullptr,owner);auto clean=reply;std::array<bool,4> available{};std::array<uint32_t,4> chunks{};
    for(size_t i=0;i<4;++i){const auto at=4+16*i;uint16_t flags;std::memcpy(&flags,reply.data()+at+6,2);if(flags>1)fail("ELCG availability flags are not canonical");available[i]=flags!=0;chunks[i]=word(reply,at+8);std::copy(request.begin()+at+6,request.begin()+at+12,clean.begin()+at+6);}if(clean!=request)fail("ELCG attribute reply changed routing or unknown bytes");
    if(available[0]&&available[1])state.supported_engines=uint64_t(chunks[0])|(uint64_t(chunks[1])<<32);if(available[2]&&available[3])state.eligible_engines=uint64_t(chunks[2])|(uint64_t(chunks[3])<<32);if(state.supported_engines&&state.eligible_engines&&(*state.eligible_engines&~*state.supported_engines))fail("ELCG eligible bitmap exceeds supported engines");state.support=state.supported_engines&&state.eligible_engines&&*state.supported_engines;state.layout="A801 type10 64-bit engine predicates";
-  }else{const auto raw=control(0x20801701,Bytes(16,uint8_t{0}),nullptr,owner);for(size_t i=0;i<4;++i)state.native[i]=word(raw,i*4);
-   if(family==Family::pcie){if(state.native[0]!=0x1B0||!has(state.native[1],{2,3,5,6,7}))fail("PCIe target register layout is not source-qualified",A::unsupported);state.layout="gb20x-pcie";Bytes request(420,uint8_t{0});put(request,0,4);const uint32_t selectors[]={3,4,7,8};for(size_t i=0;i<4;++i)put(request,4+8*i,selectors[i]);const auto reply=control(0x20801823,request);auto clean=reply;std::array<uint32_t,4> values{};for(size_t i=0;i<4;++i){values[i]=word(reply,8+8*i);std::copy(request.begin()+8+8*i,request.begin()+12+8*i,clean.begin()+8+8*i);}if(clean!=request)fail("PCIe INFO changed selector or unknown bytes");const auto target=registers({{0x85008,0}},false);state.target_register=target[0].value;state.gpu_max=values[0]&15;state.root_max=values[1]&15;state.generation=(values[2]>>16)&15;state.root_generation=(values[3]>>16)&15;state.width=(values[2]>>20)&63;state.root_width=(values[3]>>20)&63;state.target_generation=(state.target_register>>16)&15;
+  }else{const auto raw=control(0x20801701,Bytes(16,uint8_t{0}),nullptr,owner,false,family==Family::pcie);for(size_t i=0;i<4;++i)state.native[i]=word(raw,i*4);
+   if(family==Family::pcie){
+    const bool blackwell=state.native[0]==0x1B0&&has(state.native[1],{2,3,5,6,7});
+    const bool gp102=state.native[0]==0x130&&state.native[1]==2;
+    const bool ga102=state.native[0]==0x170&&state.native[1]==2;
+    if(!blackwell&&!gp102&&!ga102)fail("PCIe target register layout is not source-qualified",A::unsupported);
+    if((gp102&&sticky->architecture!=4)||(ga102&&sticky->architecture!=7))fail("PCIe native chip differs from the paired architecture");
+    state.layout=blackwell?"gb20x-pcie":gp102?"gp102-pcie":"ga102-pcie";
+    Bytes request(420,uint8_t{0});put(request,0,4);const uint32_t selectors[]={3,4,7,8};
+    for(size_t i=0;i<4;++i)put(request,4+8*i,selectors[i]);
+    const auto reply=control(0x20801823,request,nullptr,nullptr,false,!blackwell);auto clean=reply;std::array<uint32_t,4> values{};
+    for(size_t i=0;i<4;++i){
+     values[i]=word(reply,8+8*i);
+     std::copy(request.begin()+8+8*i,request.begin()+12+8*i,clean.begin()+8+8*i);
+    }
+    if(clean!=request)fail("PCIe INFO changed selector or unknown bytes");
+    // A strict READ32 rejects unavailable operations before a valid zero encoding can be decoded.
+    const auto target=registers({{blackwell?0x85008u:0x8c040u,0}},false,nullptr,false,!blackwell);
+    state.target_register=target.front().value;
+    state.gpu_max=values[0]&15;state.root_max=values[1]&15;
+    state.generation=(values[2]>>16)&15;state.root_generation=(values[3]>>16)&15;
+    state.width=(values[2]>>20)&63;state.root_width=(values[3]>>20)&63;
+    if(blackwell)state.target_generation=(state.target_register>>16)&15;
+    else{
+     const uint32_t rate=(state.target_register>>18)&3;
+     state.target_generation=(gp102?3u:4u)-rate;
+    }
     if(*state.gpu_max<1||*state.gpu_max>6||*state.root_max<1||*state.root_max>6||*state.generation<1||*state.generation>6||*state.root_generation<1||*state.root_generation>6||!has(*state.width,{1,2,4,8,16,32})||!has(*state.root_width,{1,2,4,8,16,32})||*state.target_generation<1||*state.target_generation>5||(state.target_register&31))fail("PCIe target/link state is busy or has unknown geometry",A::transient);
-    for(uint32_t generation=1;generation<=std::min({*state.gpu_max,*state.root_max,5u});++generation)state.allowed_generations.push_back(generation);state.support=true;
+    if(blackwell){
+     for(uint32_t generation=1;generation<=std::min({*state.gpu_max,*state.root_max,5u});++generation)state.allowed_generations.push_back(generation);
+     state.support=true;
+    }else{
+     state.message="Read-only configured PCIe target Gen "+std::to_string(*state.target_generation)+
+         ", negotiated GPU/root Gen "+std::to_string(*state.generation)+"/"+std::to_string(*state.root_generation);
+    }
    }else{state.layout=layout_name(state.native);if(state.layout.empty())fail("Native clock-gating source layout is unsupported",A::unsupported);state.registers=registers(source_values(family,state.layout),family==Family::second_level,owner);for(auto& r:state.registers)r.release_value=family==Family::second_level&&state.layout=="tu10x"?1:0;state.support=std::any_of(state.registers.begin(),state.registers.end(),[](const auto& r){return r.available;});
     if(family==Family::second_level&&state.layout=="tu10x")state.unverified_source_peers={0x248018,0x246018,0x246218,0x246418,0x246618,0x246818,0x246A18,0x246C18,0x246E18,0x244018,0x244218,0x244418,0x244618,0x244818,0x244A18};}
   }
   std::ostringstream binding;binding<<int(family)<<':'<<state.layout;for(size_t i=0;i<(family==Family::pcie?2u:4u);++i)binding<<':'<<state.native[i];if(family==Family::engine)binding<<':'<<state.supported_engines.value_or(0);for(const auto& r:state.registers)binding<<':'<<r.address<<':'<<r.available<<':'<<r.status<<':'<<r.qualification;if(family==Family::pcie)binding<<':'<<*state.gpu_max<<':'<<*state.root_max;state.binding=binding.str();return state;
  }
- ClockGatingState fresh(Family f){for(int attempt=0;attempt<2;++attempt)try{const auto first=once(f);if(f==Family::pcie)return first;const auto second=once(f);if(!same_sample(f,first,second))fail("Clock-gating witness changed between fresh captures",A::transient);return second;}catch(const Error& e){if(e.kind!=A::transient||attempt)throw;}catch(const std::exception& e){if(attempt)fail(e.what(),A::transient);}fail("Bounded clock witness read failed",A::transient);}
+ ClockGatingState fresh(Family f){for(int attempt=0;attempt<2;++attempt)try{const auto first=once(f);if(f==Family::pcie){
+   if(first.support)return first;
+   const auto second=once(f);
+   if(first.binding!=second.binding||first.target_generation!=second.target_generation)fail("PCIe configured target changed between reads",A::transient);
+   return second;
+  }const auto second=once(f);if(!same_sample(f,first,second))fail("Clock-gating witness changed between fresh captures",A::transient);return second;}catch(const Error& e){if(e.kind!=A::transient||attempt)throw;}catch(const std::exception& e){if(attempt)fail(e.what(),A::transient);}fail("Bounded clock witness read failed",A::transient);}
  bool allowed(Family family,Mode mode,const ClockGatingState& s){if(!s.support)return false;if(mode==Mode::released)return true;
   if(family==Family::engine){if(!s.supported_engines||!s.eligible_engines)return false;return mode==Mode::enabled?*s.supported_engines&&s.supported_engines==s.eligible_engines:*s.eligible_engines!=0;}
   if(family==Family::block){if(mode!=Mode::disabled)return false;bool transition=false;for(const auto& r:s.registers){if(!r.available)return false;if(s.layout!="gb20x"&&(r.value&~r.disabled_value))return false;transition=transition||(r.value&r.disabled_value)!=0;}return transition;}
@@ -138,7 +174,7 @@ struct ClockGatingService::Impl {
     s.can_enable=!s.stale&&!s.uncertain&&(s.can_release?(transition&&o.mode!=Mode::enabled&&allowed(Family(i),Mode::enabled,o.baseline)):allowed(Family(i),Mode::enabled,s));}
   data.families[3].uncertain=pcie_pending.has_value();data.undo_available=!undo.empty()||!completed.empty()||pcie_pending.has_value();++data.revision;
  }
- void publish(Family family,ClockGatingState state){auto& old=data.families[index(family)];if(family==Family::pcie)state.initial_generation=old.binding==state.binding?old.initial_generation:state.target_generation;
+ void publish(Family family,ClockGatingState state){auto& old=data.families[index(family)];if(family==Family::pcie&&state.support)state.initial_generation=old.binding==state.binding?old.initial_generation:state.target_generation;
   state.verification_scope=family==Family::pcie?"Configured target and both negotiated links; no throughput claim":family==Family::engine?"Partial independent engine eligibility witness; not physical gating":family==Family::block?"Partial source-bound BLCG READ32 witness; no raw register writes":"Partial source-bound SLCG READ32 witness; unknown peers remain unverified";
   if(state.message.empty())state.message=state.support?"Fresh source-qualified inspection":"Capability currently unavailable";old=std::move(state);flags();
  }

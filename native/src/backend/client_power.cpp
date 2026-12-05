@@ -43,9 +43,17 @@ constexpr CpSizes kRm26ExtendedSizes = {{900, 388, 388, 136, 5520, 2124, 69148}}
 // way, with a 128-byte native INFO record of its own. Selected by read-only
 // INFO acceptance like every other group.
 constexpr CpSizes kA612CompactSizes = {{900, 388, 388, 132, 5392, 2124, 70684}};
+// 560.94's signed kernel dispatch uses a 204-byte role GET (selector plus
+// one 200-byte INFO record). The same dispatch family uses 116-byte CONTROL rows.
+constexpr CpSizes kInfo200Sizes = {{1160, 392, 392, 204, 7724, 4172, 149928}};
+// Same modern client INFO/CONTROL group, with a 252-byte native policy
+// definition. The role GET and all three native GET sizes were accepted on a
+// live Turing adapter; the role definition matched one occupied native row.
+constexpr CpSizes kModern252Sizes = {{0x924, 0x328, 0x328, 256, 20000, 13840, 396024}};
 
 constexpr const CpSizes* kGroups[kCpSizeGroupCount] = {
     &kSizes, &kLegacySizes, &kTuringSizes, &kInfo216Sizes, &kRm26Sizes, &kRm26ExtendedSizes, &kA612CompactSizes,
+    &kInfo200Sizes, &kModern252Sizes,
 };
 
 // Generations whose client power-policy semantics have been validated against
@@ -53,8 +61,11 @@ constexpr const CpSizes* kGroups[kCpSizeGroupCount] = {
 // smaller one. Generation decides whether the semantics are understood at all;
 // WHICH group a card speaks is still decided by read-only INFO acceptance
 // below, never by a device, board or driver version.
-//   4 Pascal, 6 Turing, 7 Ampere
-constexpr std::uint32_t kLegacyGroupArchitectures[] = {4, 6, 7};
+//   4 Pascal, 6 Turing, 7 Ampere, 10 Blackwell. Blackwell's A612
+// legacy32 group carries a V40 definition; capacity and firmware-table
+// version are independent. Its role/INFO/CONTROL binding is validated by
+// the controller before a request is exposed.
+constexpr std::uint32_t kLegacyGroupArchitectures[] = {4, 6, 7, 10};
 // Pascal and Turing are qualified on both RM26 layouts. Ampere is qualified
 // on the extended layout, with a matching v30 role and CONTROL readback.
 constexpr std::uint32_t kRm26Architectures[] = {4, 6};
@@ -265,11 +276,12 @@ CpU32List cp_rm26_architectures(bool extended) {
 // Native control size/stride selected by the accepted INFO geometry.
 CpSmallGeometry small_native_geometry(const CpBinding& binding) {
     if (binding.native_layout == CpNativeLayout::policy124) return {kTuringSizes[kCpIdxNativeControl], 124};
+    if (binding.native_layout == CpNativeLayout::policy116) return {kInfo200Sizes[kCpIdxNativeControl], 116};
     return {kLegacySizes[kCpIdxNativeControl], 184};
 }
 
 // The native policy INFO record stride this role GET implies: a 4-byte semantic selector followed
-// by exactly one native policy INFO record (264/260, 232/228, 220/216, 136/132 and 120/116 so far).
+// by exactly one native policy INFO record (264/260, 232/228, 220/216, 204/200, 136/132 and 120/116).
 // The derived value is not trusted blindly: the controller still has to bind it to exactly one
 // occupied native policy before anything uses it.
 std::optional<std::int64_t> definition_stride(std::int64_t role_info_size) {
@@ -287,8 +299,12 @@ CpGeometry native_geometry(const CpBinding& binding) {
     }
     if (binding.layout == CpLayout::legacy32) {
         const CpSmallGeometry small = small_native_geometry(binding);
-        return {88, stride_or(binding, 228), 20, small.control_stride, small.control_size};
+        const std::int64_t info_stride = binding.native_layout == CpNativeLayout::policy116 ? 200 : 228;
+        return {88, stride_or(binding, info_stride), 20, small.control_stride, small.control_size};
     }
+    if (binding.native_layout == CpNativeLayout::modern252)
+        return {kCpNativeInfoBase, stride_or(binding, 252), kCpNativeControlBase, kCpNativeControlStride,
+                kModern252Sizes[kCpIdxNativeControl]};
     return {kCpNativeInfoBase, stride_or(binding, kCpNativeInfoStride), kCpNativeControlBase, kCpNativeControlStride,
             kSizes[kCpIdxNativeControl]};
 }

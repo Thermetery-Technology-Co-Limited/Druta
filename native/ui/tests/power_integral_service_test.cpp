@@ -115,6 +115,93 @@ void status_readback(){
     check(pd.current && plain.status_reads==0 && !pd.rows[0].effective,"without a decoder no STATUS GET is made");
     check(f.sets==1 && plain.sets==0,"the STATUS read writes nothing");
 }
+void legacy_defaults(){
+    Fake f;
+    auto callbacks=api();
+    callbacks.abi=[](dc_gpu*,dc_power_layout*,uint32_t*,dc_error* e)->dc_status{
+        e->kind=DC_ERR_UNSUPPORTED;return DC_E_FAILED;
+    };
+    callbacks.legacy_board_info=[](dc_gpu* gpu,dc_legacy_board_info* out,dc_error*)->dc_status{
+        auto& f=fake(gpu);++f.reads;
+        *out={sizeof(*out),11,90000,150000,180000,12,3,3500,4400};
+        if(f.foreign_after_set)++f.id.nvapi_handle;
+        return DC_OK;
+    };
+    PowerIntegralService service(callbacks,f.gpu(),f.id);
+    const auto data=service.read_with_status();
+    check(data.current && data.rows.size()==1 && data.rows[0].policy==11 &&
+        data.rows[0].compact_defaults && !data.rows[0].available && !data.rows[0].effective &&
+        data.rows[0].reported_lower==3500 && data.rows[0].reported_upper==4400 &&
+        data.rows[0].default_past_samples==12 && data.rows[0].default_next_samples==3,
+        "Legacy passive INFO exposes the paired board's defaults only");
+    check(!service.apply(11,PowerIntegralField::upper,4300).ok && f.reads==1 &&
+        f.status_reads==0 && f.sets==0,"Legacy defaults do not provide a write or STATUS transport");
+    f.foreign_after_set=true;
+    check(!service.read().current,"Identity is checked after the passive getter");
+}
+void compact_defaults(uint32_t info_bytes,bool r581=false,bool recovery=false){
+    Fake f;PowerIntegralService service(api(),f.gpu(),f.id);
+    if(recovery){
+        check(service.apply(0,PowerIntegralField::upper,5000).ok && service.apply(1,PowerIntegralField::upper,6000).ok,"Own two feedback policies before compact transition");
+    }
+    f.layout.sizes[0]=7724;f.layout.sizes[1]=149928;f.layout.sizes[2]=f.layout.sizes[3]=4172;
+    f.layout.info_base=88;f.layout.info_stride=200;f.layout.status_base=104;f.layout.status_stride=4520;f.layout.control_stride=116;
+    if(info_bytes!=7724){
+        f.layout.sizes[0]=info_bytes;f.layout.sizes[1]=171048;f.layout.sizes[2]=f.layout.sizes[3]=4432;
+        f.layout.info_stride=info_bytes==8620?228:216;f.layout.status_stride=5172;f.layout.control_stride=124;
+    }
+    if(info_bytes==5392 || info_bytes==5520){f.layout.sizes[1]=69148;f.layout.sizes[2]=f.layout.sizes[3]=2124;
+        f.layout.info_base=60;f.layout.info_stride=132;f.layout.status_base=100;f.layout.status_stride=2088;
+        f.layout.control_stride=52;f.layout.has_status_mask_word=1;f.layout.status_mask_word=0;}
+    if(info_bytes==5392){f.layout.sizes[1]=70684;f.layout.info_stride=128;f.layout.status_stride=2136;}
+    if(info_bytes==5520){
+        f.layout.has_commands=1;
+        f.layout.has_control_mask_word=0;
+        for(uint32_t role=0;role<4;++role)f.layout.commands[role]=0x20802618u+role;
+    }
+    if(r581){f.layout.sizes[1]=172080;f.layout.status_base=112;f.layout.status_stride=5204;}
+    if(info_bytes==8632){f.layout.sizes[1]=190272;f.layout.sizes[2]=f.layout.sizes[3]=6356;
+        f.layout.info_stride=228;f.layout.status_base=128;f.layout.status_stride=5772;f.layout.control_stride=184;}
+    f.info.assign(f.layout.sizes[0]/4,0);f.control.assign(f.layout.sizes[2]/4,0);
+    const uint32_t policy=recovery?0:17;const size_t a=f.layout.info_base+policy*f.layout.info_stride,b=20+policy*f.layout.control_stride;
+    f.info[1]=1u<<policy;f.control[3]=255;f.control[4]=f.info[1];f.info[a/4]=0x30;
+    put8(f.info,a+4,12);f.control[b/4]=12;put8(f.info,a+32,9);put8(f.info,a+33,5);
+    put16(f.info,a+34,3072);put16(f.info,a+36,4520);
+    auto d=service.read_with_status();
+    if(recovery){
+        check(d.current && d.rows.size()==2 && d.rows[0].compact_defaults && d.rows[0].policy==0 &&
+            d.rows[1].policy==1 && !d.rows[1].compact_defaults,"Compact read retains present and absent owned policies");
+        for(const auto& row:d.rows)check(!row.available && row.undo[1].owned && row.undo[1].recovery &&
+            !row.undo[1].confirmed && row.undo[1].initial==4096 && row.undo[1].requested==(row.policy?6000:5000),
+            "Compact read preserves initial and requested bounds while marking recovery");
+        check(service.has_undo() && f.sets==2,"Compact transition retains ownership without writing");
+        return;
+    }
+    check(d.current && d.rows.size()==1 && d.rows[0].compact_defaults && !d.rows[0].available
+        && d.rows[0].policy==policy && d.rows[0].reported_lower==3072 && d.rows[0].reported_upper==4520
+        && d.rows[0].default_past_samples==9 && d.rows[0].default_next_samples==5,"compact INFO defaults are independently readable");
+    check(!service.apply(policy,PowerIntegralField::upper,4400).ok && !f.sets,"compact defaults cannot authorize an active SET");
+    f.control[b/4]=13;check(service.read().rows.empty(),"cross-packet type mismatch withholds compact defaults");
+    if(info_bytes==5520){
+        const auto reads=f.reads;
+        for(auto& command:f.layout.commands){
+            ++command;
+            check(!service.read().current && f.reads==reads,"RM26 requires every traced command role before GET");
+            --command;
+        }
+        f.layout.has_commands=0;
+        check(!service.read().current && f.reads==reads,"RM26 requires an explicit command mapping");
+        f.layout.has_commands=1;
+        const auto uuid_initial=f.id.uuid[0];
+        f.id.uuid[0]='X';
+        check(!service.read().current && f.reads==reads,"A changed UUID blocks RM26 defaults before GET");
+        f.id.uuid[0]=uuid_initial;
+        ++f.target.handle;
+        check(!service.read().current && f.reads==reads,"A changed target blocks RM26 defaults before GET");
+        --f.target.handle;
+    }
+    ++f.layout.control_stride;check(!service.read().current,"untraced compact stride refused");
+}
 void normal(){
     Fake f;PowerIntegralService s(api(),f.gpu(),f.id);check(f.bind_calls==0,"construction performs no privileged probe");
     auto d=s.read();check(d.current && d.rows.size()==2 && d.rows[0].available && d.rows[1].available,"alternate identity and independent mW/mA rows qualify");
@@ -275,4 +362,4 @@ void history_boundary(){
     refused=service.apply(one);check(!refused.ok&&!refused.may_have_changed&&f.sets==8&&!service.has_undo(),"batch history failure precedes ownership and SET");
     int journals=0;check(service.apply(one,[&](const auto&){++journals;}).ok&&journals==1&&f.sets==9,"external profile journal retains its own capture boundary");
 }
-int main(){normal();status_readback();qualification();bounds();failures_and_recovery();profiles();verification();preview_recovery_gates();batch_failure();history_boundary();std::printf("Power integral service: %d failures\n",failures);return failures?1:0;}
+int main(){legacy_defaults();compact_defaults(5392);compact_defaults(5520);compact_defaults(7724,false,true);compact_defaults(7724);compact_defaults(8236);compact_defaults(8620);compact_defaults(8620,true);compact_defaults(8632);normal();status_readback();qualification();bounds();failures_and_recovery();profiles();verification();preview_recovery_gates();batch_failure();history_boundary();std::printf("Power integral service: %d failures\n",failures);return failures?1:0;}

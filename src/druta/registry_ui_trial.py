@@ -4,7 +4,6 @@
 
 import hashlib
 import os
-import struct
 from dataclasses import asdict
 from pathlib import Path
 
@@ -229,29 +228,27 @@ class RegistryUiTrial(UiCapture):
         initial = startup.read_json(self.root / "power-initial.json")["client"]
         if client["requested_mw"] != initial["requested_mw"]:
             raise RuntimeError("Client power request changed")
-        legacy = self.trial["binding"].get("layout") == "legacy32"
-        positions = {
-            "info_hex": (8 if legacy else client_power_runtime.INFO_BASE)
-                        + self.trial["binding"]["client_index"] * client_power_runtime.INFO_STRIDE + 12,
-            "role_info_hex": 20,
-            "native_info_hex": (88 if legacy else client_power_runtime.NATIVE_INFO_BASE)
-                               + self.trial["native_index"] * (228 if legacy else client_power_runtime.NATIVE_INFO_STRIDE) + 16,
-        }
-        for name, offset in positions.items():
-            expected = bytearray.fromhex(initial[name])
-            if offset + 4 > len(expected):
-                raise RuntimeError("Client power INFO geometry is not understood")
-            if phase == "active":
-                struct.pack_into("<I", expected, offset, self.trial["wanted"])
-            if client[name] != expected.hex() or metadata[name] != expected.hex():
-                raise RuntimeError("Client power INFO changed beyond the selected maximum")
-        binding = metadata["binding"]
         baseline = self.trial["binding"]
-        if any(binding.get(k) != baseline.get(k) for k in ("client_index", "native_index", "semantic_role", "client", "units", "minimum_mw", "rated_mw")):
-            raise RuntimeError("Client power role or policy binding changed")
         expected_max = self.trial["wanted"] if phase == "active" else self.trial["original"]
-        if binding.get("maximum_mw") != expected_max or metadata.get("identity") != self.trial["metadata_identity"]:
+        if (metadata["binding"] != dict(baseline, maximum_mw=expected_max)
+                or metadata["identity"] != self.trial["metadata_identity"]):
             raise RuntimeError("Client power metadata differs from the expected maximum or adapter")
+        for name in ("info_hex", "role_info_hex", "native_info_hex"):
+            before = bytes.fromhex(initial[name])
+            after = bytes.fromhex(metadata[name])
+            if client[name] != metadata[name] or len(before) != len(after):
+                raise RuntimeError("Client power INFO changed beyond the selected maximum")
+            if phase == "active":
+                # The metadata reader already binds and verifies this maximum in all
+                # three packets. Check that its word is the only change anywhere.
+                changes_in_packet = [(before[i:i + 4], after[i:i + 4])
+                                     for i in range(0, len(before), 4)
+                                     if before[i:i + 4] != after[i:i + 4]]
+                if changes_in_packet != [(self.trial["original"].to_bytes(4, "little"),
+                                          expected_max.to_bytes(4, "little"))]:
+                    raise RuntimeError("Client power INFO changed beyond the selected maximum")
+            elif before != after:
+                raise RuntimeError("Client power INFO changed beyond the selected maximum")
         startup.atomic_json(self.root / ("power-" + ("before" if phase == "prepared" else phase) + ".json"),
                             {"metadata": metadata, "client": client, "policies": rows, "image_sha256": digest})
         return receipt

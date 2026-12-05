@@ -7,6 +7,8 @@
 #include <cmath>
 #include <set>
 
+#include "core/slot.h"
+
 namespace druta::backend {
 namespace {
 
@@ -39,6 +41,9 @@ constexpr std::uint32_t VoltCtrlGet = 0x9DF23CA1;
 }  // namespace id
 
 constexpr std::uint32_t kPrivSlotCore = 0, kPrivSlotXbar = 2, kPrivSlotMem = 8, kPrivSlotVideo = 42;
+
+// NVML's memory offset is twice the NVAPI P0 delta expressed in MHz.
+std::int64_t offset_wire_scale(std::uint32_t ctype) { return ctype == 2 ? 2 : 1; }
 
 // nvbackend.PCIE_ERR_FIELDS, in sorted field-id order
 constexpr std::pair<std::uint32_t, const char*> kPcieErrFields[] = {
@@ -137,24 +142,46 @@ std::optional<AllClocksPriv> Telemetry::priv_clocks() {
     if (!fn) return std::nullopt;
     AllClocksPriv pc{};
     pc.version = nvapi_ver<AllClocksPriv>(2);
-    if (fn(a.gpu, &pc) != 0) return std::nullopt;
+    if (fn(a.gpu, &pc) != 0 || pc.version != nvapi_ver<AllClocksPriv>(2)) return std::nullopt;
     return pc;
 }
 
 void Telemetry::read_clocks(Snapshot& d, const AllClocksPriv* priv) {
     Nvapi& a = gpu_.nvapi;
     if (auto fn = a.ok ? a.get<HandlePtrFn>(id::AllClocks) : nullptr) {
-        ClkFreqs cf{};
-        cf.version = nvapi_ver<ClkFreqs>(2);
-        cf.clockType = 0;  // CURRENT
-        if (fn(a.gpu, &cf) == 0) {
+        // V3 can include domains absent from V2 on the same adapter. All
+        // three documented revisions share this layout for current clocks.
+        for (const auto revision : {3u, 2u, 1u}) {
+            ClkFreqs cf{};
+            const auto version = nvapi_ver<ClkFreqs>(revision);
+            cf.version = version;  // clockType = CURRENT (reserved zero in V1)
+            const int status = fn(a.gpu, &cf);
+            if (status == -9) continue;  // NVAPI_INCOMPATIBLE_STRUCT_VERSION
+            if (status != 0 || cf.version != version || cf.clockType != 0) break;
             for (std::uint32_t i : {0u, 4u, 8u}) {
-                if (!(cf.domain[i].present & 1)) continue;
-                std::uint32_t mhz = cf.domain[i].frequency / 1000;
+                const auto khz = cf.domain[i].frequency;
+                if (!(cf.domain[i].present & 1) || khz < 1000 || khz > 40000000) continue;
+                const auto mhz = khz / 1000;
                 if (i == 0) d.core = mhz;
                 if (i == 4) d.mem = mhz;
                 if (i == 8) d.video = mhz;
             }
+            break;
+        }
+    }
+    // NVML reports MHz for the paired device. Keep each successful public
+    // NVAPI reading and fill only domains missing from that sample.
+    auto& nv = gpu_.nvml;
+    if ((!d.core || !d.mem || !d.video) && nv.ok) {
+        if (auto fn = nv.get<HandleIdxU32Fn>("nvmlDeviceGetClockInfo")) {
+            auto fill = [&](unsigned type, std::optional<std::uint32_t>& field) {
+                if (field) return;
+                std::uint32_t mhz = 0;
+                if (fn(nv.dev, type, &mhz) == 0 && mhz && mhz <= 40000) field = mhz;
+            };
+            fill(0, d.core);  // NVML_CLOCK_GRAPHICS
+            fill(2, d.mem);   // NVML_CLOCK_MEM
+            fill(3, d.video); // NVML_CLOCK_VIDEO
         }
     }
     // XBAR (and a fallback for the domains above) via the private getter:
@@ -167,7 +194,7 @@ void Telemetry::read_clocks(Snapshot& d, const AllClocksPriv* priv) {
     if (priv) {
         auto take = [&](std::uint32_t slot, std::optional<std::uint32_t>& field, bool always) {
             std::uint32_t v = priv->w[slot] / 1000;
-            if (v && (always || !field)) field = v;
+            if (v && priv->w[slot] <= 40000000 && (always || !field)) field = v;
         };
         take(kPrivSlotCore, d.core, false);
         take(kPrivSlotXbar, d.xbar, true);
@@ -235,8 +262,28 @@ const Pstate20Clock* Telemetry::pstate20_clock(const Pstates20& info, std::uint3
     return clocks == 1 ? clock : nullptr;
 }
 
-std::optional<OffsetRange> Telemetry::offset_range(std::uint32_t ctype) {
-    if (ctype != 0 && ctype != 2) return std::nullopt;
+bool Telemetry::PairedOffset::same_layout(const PairedOffset& other) const {
+    return nvml_device == other.nvml_device && nvapi_gpu == other.nvapi_gpu && version == other.version &&
+           kind == other.kind && flags == other.flags && nvml.low == other.nvml.low && nvml.high == other.nvml.high;
+}
+
+bool Telemetry::PairedOffset::same_reading(const PairedOffset& other) const {
+    return same_layout(other) && nvml.current == other.nvml.current && delta_khz == other.delta_khz;
+}
+
+bool Telemetry::offset_handles_paired() const {
+    const Nvapi& a = gpu_.nvapi;
+    const Nvml& n = gpu_.nvml;
+    return a.ok && a.gpu && a.selected && a.gpu == a.selected->handle &&
+           n.ok && n.dev && n.selected && n.dev == n.selected->dev &&
+           gpu_.pairing_error.empty() && same_slot(a.selected->slot, n.selected->slot) &&
+           n.selected->devid == a.selected->devid && n.selected->subsys == a.selected->subsys;
+}
+
+Telemetry::OffsetReading Telemetry::read_offset(std::uint32_t ctype) {
+    if (ctype != 0 && ctype != 2) return {};
+    const auto& guarded = guarded_offsets_[ctype == 2];
+    std::optional<OffsetRange> nvml_range;
     Nvml& nv = gpu_.nvml;
     if (nv.ok) {
         if (auto fn = nv.get<HandlePtrFn>("nvmlDeviceGetClockOffsets")) {
@@ -244,27 +291,68 @@ std::optional<OffsetRange> Telemetry::offset_range(std::uint32_t ctype) {
             co.version = nvml_ver<ClockOffset>(1);
             co.type = ctype;
             co.pstate = 0;
-            if (fn(nv.dev, &co) == 0) return OffsetRange{co.mn, co.mx, co.off};
+            if (fn(nv.dev, &co) == 0) {
+                if (co.version != nvml_ver<ClockOffset>(1) || co.type != ctype || co.pstate != 0 ||
+                    co.off < co.mn || co.off > co.mx) return {{}, {}, true};
+                nvml_range = OffsetRange{co.mn, co.mx, co.off};
+            }
         }
     }
+    const bool paired = offset_handles_paired();
+    if (nvml_range && !paired && !guarded) return {nvml_range, {}, false};
+
     std::string error;
     auto info = read_pstates20(error);
-    if (!info) return std::nullopt;
-    const Pstate20Clock* clock = pstate20_clock(*info, ctype);
-    if (!clock || !(clock->flags & 1)) return std::nullopt;
+    const Pstate20Clock* clock = info ? pstate20_clock(*info, ctype) : nullptr;
+    if (!clock || !(clock->flags & 1) || clock->delta.minimum > clock->delta.maximum)
+        return {guarded ? std::nullopt : nvml_range, {}, guarded.has_value()};
     const Pstate20Delta& delta = clock->delta;
-    if (delta.minimum > delta.maximum) return std::nullopt;
-    // Round bounds inward, in integer MHz. NVML doubles memory offsets.
-    const std::int64_t scale = ctype == 2 ? 2 : 1;
+    const std::int64_t scale = offset_wire_scale(ctype);
     const std::int64_t min_scaled = static_cast<std::int64_t>(delta.minimum) * scale;
     const std::int64_t max_scaled = static_cast<std::int64_t>(delta.maximum) * scale;
+    const std::int64_t current_scaled = static_cast<std::int64_t>(delta.value) * scale;
+    if (paired && nvml_range && clock->kind <= 1 && min_scaled == std::int64_t{nvml_range->low} * 1000 &&
+        max_scaled == std::int64_t{nvml_range->high} * 1000) {
+        const PairedOffset pair{nv.dev, gpu_.nvapi.gpu, info->table.version, clock->kind, clock->flags,
+                                *nvml_range, delta.value};
+        if (guarded && !guarded->same_layout(pair)) return {{}, pair, true};
+        if (current_scaled == std::int64_t{nvml_range->current} * 1000) return {nvml_range, pair, false};
+        if (guarded && guarded->same_reading(pair))
+            return {OffsetRange{nvml_range->low, nvml_range->high, static_cast<std::int32_t>(current_scaled / 1000)},
+                    pair, false};
+        return {{}, pair, true};
+    }
+    if (guarded) return {{}, {}, true};
+    if (nvml_range) return {nvml_range, {}, false};
+
+    // The established single-reader legacy route rounds its bounds inward.
     auto floor_div = [](std::int64_t n, std::int64_t q) { return n >= 0 ? n / q : -((-n + q - 1) / q); };
     const std::int64_t low = -floor_div(-min_scaled, 1000);  // ceil(min/1000)
     const std::int64_t high = floor_div(max_scaled, 1000);   // floor(max/1000)
-    if (low > high) return std::nullopt;
-    // int(delta.value * scale / 1000): truncation toward zero of the float quotient
-    const std::int64_t current = static_cast<std::int64_t>(std::trunc(static_cast<double>(delta.value) * static_cast<double>(scale) / 1000.0));
-    return OffsetRange{static_cast<std::int32_t>(low), static_cast<std::int32_t>(high), static_cast<std::int32_t>(current)};
+    if (low > high) return {};
+    return {OffsetRange{static_cast<std::int32_t>(low), static_cast<std::int32_t>(high),
+                        static_cast<std::int32_t>(current_scaled / 1000)}, {}, false};
+}
+
+bool Telemetry::confirm_paired_offset(std::uint32_t ctype, const OffsetReading& before, const OffsetReading& after,
+                                     std::int32_t requested) {
+    if (!before.range || !before.pair) return false;
+    auto& guarded = guarded_offsets_[ctype == 2];
+    const bool exact = after.pair && before.pair->same_layout(*after.pair) &&
+        std::int64_t{after.pair->delta_khz} * offset_wire_scale(ctype) == std::int64_t{requested} * 1000;
+    if (!exact || (after.pair->nvml.current != requested && after.pair->nvml.current != before.pair->nvml.current)) {
+        // The write may have changed state. A later lone NVML read must not turn
+        // this into a false "already matches" for Undo.
+        if (!guarded) guarded = before.pair;
+        return false;
+    }
+    if (after.pair->nvml.current == requested) guarded.reset();
+    else guarded = after.pair;
+    return true;
+}
+
+std::optional<OffsetRange> Telemetry::offset_range(std::uint32_t ctype) {
+    return read_offset(ctype).range;
 }
 
 // ---- temperatures ---------------------------------------------------------------------------------
@@ -322,20 +410,26 @@ std::optional<std::uint32_t> Telemetry::read_power_limit_nvml() {
     return std::nullopt;
 }
 
-std::optional<PowerBounds> Telemetry::read_power_bounds_nvml(bool& transient) {
+std::optional<PowerBounds> Telemetry::query_power_bounds_nvml(bool& transient) {
     transient = false;
     Nvml& nv = gpu_.nvml;
     using ConstraintsFn = int(DRUTA_CDECL*)(void*, std::uint32_t*, std::uint32_t*);
     auto fn = nv.ok ? nv.get<ConstraintsFn>("nvmlDeviceGetPowerManagementLimitConstraints") : nullptr;
-    if (!fn || nvml_power_bounds_) return nvml_power_bounds_;
+    if (!fn) return std::nullopt;
 
     std::uint32_t low = 0, high = 0;
     const int status = fn(nv.dev, &low, &high);
     constexpr int not_supported = 3;  // NVML_ERROR_NOT_SUPPORTED
-    if (status == 0 && low <= high && high < UINT32_MAX)
-        nvml_power_bounds_ = PowerBounds{low, high};
-    else
-        transient = status != not_supported;
+    if (status == 0 && low <= high && high < UINT32_MAX) return PowerBounds{low, high};
+    transient = status != not_supported;
+    return std::nullopt;
+}
+
+std::optional<PowerBounds> Telemetry::read_power_bounds_nvml(bool& transient, bool fresh) {
+    transient = false;
+    if (nvml_power_bounds_ && !fresh) return nvml_power_bounds_;
+    if (auto bounds = query_power_bounds_nvml(transient)) nvml_power_bounds_ = bounds;
+    else if (fresh) return std::nullopt;
     return nvml_power_bounds_;
 }
 

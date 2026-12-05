@@ -547,6 +547,15 @@ std::string daily_rails(Harness& h, const RailReadouts* readouts, bool classic =
 bool contains(const std::string& text, const char* value) { return text.find(value) != std::string::npos; }
 void classic_rail_summary_and_link() {
     Harness h; h.unlocked = true;
+    h.s.data.firmware_rail_clamps = {{false, 1012375.0f, {}}, {true, {}, 805125.0f}};
+    for (bool classic : {true, false}) {
+        auto text = daily_rails(h, nullptr, classic);
+        check(contains(text, "Logic BIOS REL upper bound: 1012.375 mV") &&
+              contains(text, "SRAM BIOS ALT upper bound: 805.125 mV") &&
+              !contains(text, "Logic BIOS ALT") && h.commands.empty(),
+              "both skins display the available firmware bounds in millivolts without issuing requests");
+    }
+    h.s.data.firmware_rail_clamps.clear();
     h.s.data.advanced_controls.clear(); h.s.data.power_policies.clear(); h.s.data.rail_controls.clear();
     // Alternate adapter: each field has its own estimated base, not one board's constants.
     const double bases[4] = {1001.5, 1012.25, 990.0, 700.125};
@@ -572,18 +581,18 @@ void classic_rail_summary_and_link() {
     check(contains(text, "estimated cap 997.75"), "cap is min(rel + reported boost, alt, ov)");
     check(contains(text, "live 887.5 mV") && contains(text, "eff 997.75"), "live and effective come from the rail state read");
     check(summary_fits(2, 4), "the estimated cap, live reading and effective limit fit their Classic table cells");
-    check(contains(text, "Ceilings") && contains(text, "Link reliability + alt-reliability") && contains(text, "Reference")
-        && contains(text, "first stable driver reading"), "writable rails show the Link and Reference rows");
-    check(contains(text, "Driver reports NVVDD only"), "an NVVDD-only adapter shows the NVVDD note");
+    check(contains(text, "Ceilings") && contains(text, "Link reliability + alt-reliability") && !contains(text, "Reference")
+        && !contains(text, "first stable driver reading") && !contains(text, "Driver reports NVVDD only"),
+        "writable rails show Link and the readout without the two explanatory rows");
     check(!contains(text, "MSVDD estimated limits") && !contains(text, "MSVDD (read-only)"), "an absent rail gets no summary row");
     check(h.state.rail_link && h.commands.empty(), "Link defaults on and drawing writes nothing");
 
-    // MSVDD listed without a usable reference: Python's read-only row, no cap, no NVVDD-only note.
+    // MSVDD listed without a usable reference keeps its read-only row.
     readouts[1].listed = true; dc_rails_state_row msvdd{}; msvdd.live = 0; msvdd.reliability = 850; msvdd.alt_reliability = 860;
     msvdd.overvoltage = 870; msvdd.vmin = 600; readouts[1].state = msvdd;
     text = daily_rails(h, &readouts);
-    check(contains(text, "MSVDD (read-only)") && contains(text, "rel 850 / alt 860") && contains(text, "live --")
-        && !contains(text, "Driver reports NVVDD only"), "a listed rail without reference shows driver absolutes read-only");
+    check(contains(text, "MSVDD (read-only)") && contains(text, "rel 850 / alt 860") && contains(text, "live --"),
+        "a listed rail without reference shows driver absolutes read-only");
 
     // A failed read keeps the last reading, marked stale; the cap waits for a fresh read.
     readouts[0].stale = true; text = daily_rails(h, &readouts);
@@ -594,8 +603,6 @@ void classic_rail_summary_and_link() {
     text = daily_rails(h, nullptr);
     check(contains(text, "rel 991.5 / alt 1014.75") && contains(text, "live --") && !contains(text, "estimated cap"),
         "without readouts the summary keeps the request fields and reads live as unknown");
-    check(!contains(text, "Driver reports NVVDD only"),
-        "without readouts which rails the driver lists is unknown, so the NVVDD-only note is not claimed");
     readouts[0].stale = false;
     // A listed rail missing from the state read: the core's boost default is 0.0, as Python's.
     readouts[0].boost_mv = 0; text = daily_rails(h, &readouts);
@@ -656,9 +663,9 @@ void classic_rail_summary_and_link() {
     ImGui::ActivateItemByID(link_id); daily_rails(h, &readouts);
     check(h.state.rail_link && h.commands.empty() && h.state.log_notes.empty(), "Link cannot change while Rail limits is off, and nothing is logged");
     h.s.data.rail_mode_enabled = true;
-    // Not writable: no Ceilings or Reference rows, as Python returns before them.
+    // Non-writable blocks keep only the live summary.
     h.s.data.rail_writable = false; text = daily_rails(h, &readouts);
-    check(contains(text, "NVVDD estimated limits") && !contains(text, "Ceilings") && !contains(text, "Reference"),
+    check(contains(text, "NVVDD estimated limits") && !contains(text, "Ceilings"),
         "a non-writable block shows only the summary");
     // Without the Ceilings row Python has no vlim_link, so nothing is linked.
     h.state.drafts[3000].value = 1040.5; h.state.drafts[3000].dirty = true; apply(3000);
@@ -687,6 +694,25 @@ void classic_rail_summary_and_link() {
 }
 // Python domain_knob_label / DOMAIN_KNOBS: names and grades come from the
 // pairing and the Monitor's classified rows, never from one adapter's table.
+void known_clock_slider(bool verbose) {
+    Harness h;
+    auto& known = h.s.data.advanced_controls.front();
+    known.clock_check = ClockCheck::known_pattern;
+    known.known_clocks = "xbar, sys, video, private.5 (coupled)";
+    auto& candidate = h.s.data.advanced_controls[1];
+    candidate.clock_check = ClockCheck::candidate;
+    candidate.can_verify = true;
+    candidate.state.writable = false;
+    h.unlocked = true;
+    const auto shown = h.frame(verbose);
+    check(shown.find("Known pattern / " + known.known_clocks) != std::string::npos &&
+        shown.find("Observed ") == std::string::npos, "a known slider identifies the previously measured coupled clocks");
+    check(clock_domain_label(h.s, known, false).text == known.label + " [" + std::to_string(known.id.domain) + "]",
+        "the Classic row keeps its control name and domain ID without the diagnostic subtitle");
+    check(h.state.drafts.count(1000 + known.id.domain) == 1 && h.state.drafts.count(1000 + candidate.id.domain) == 0 &&
+        shown.find("Verify at P0") != std::string::npos && h.commands.empty(),
+        "only the known field gets an editor and neither field submits a test or write while rendering");
+}
 void classic_clock_domain_labels_and_order() {
     SessionSnapshot s = snapshot();
     // Adapter order differs from Python's knob order; control 7 is one Python does not list.
@@ -807,6 +833,61 @@ void classic_rail_labels_and_soft_gate() {
     check(h.commands.empty(), "MSVDD Apply stays XOC-gated");
     activate(1204, "Zero");
     check(h.commands.size() == 1 && h.commands[0].operation == Command::Operation::stock, "MSVDD Zero stays available without XOC");
+}
+// While this window owns a V/F hold, offset and rail-limit rows refuse Apply and Stock /
+// Initial; power-policy rows cannot move the held point and stay writable.
+void hold_refuses_offsets_and_rails(bool verbose) {
+    Harness h; h.unlocked = true;
+    h.frame(verbose);
+    const auto clock = h.key_with_value(11.25);
+    const auto current = h.key_with_value(126.125);
+    const auto rail = h.key_with_value(2000.125);
+    h.state.drafts[clock].value = 42.375; h.state.drafts[clock].dirty = true;
+    h.state.drafts[rail].value = 1250.5; h.state.drafts[rail].dirty = true;
+    h.state.drafts[current].value = 129.375; h.state.drafts[current].dirty = true;
+    h.s.data.tuning.owned = h.s.data.tuning.confirmed = true;
+    h.activate_row("advanced-offsets", clock, "Apply", verbose);
+    h.activate_row("advanced-offsets", clock, "Stock", verbose);
+    h.activate_row("rail-limits", rail, "Apply", verbose);
+    h.activate_row("rail-limits", rail, "Initial", verbose);
+    check(h.commands.empty(), "a V/F hold refuses offset and rail-limit Apply and Stock / Initial");
+    h.activate_row("power-policies", current, "Apply", verbose);
+    check(h.commands.size() == 1 && h.commands[0].power_policy && *h.commands[0].power_policy == 9
+        && near(h.commands[0].value, 129.375), "a power-policy Apply stays available during a hold");
+    h.commands.clear();
+    h.s.data.tuning = {}; h.s.data.tuning.recovery = true;
+    h.activate_row("advanced-offsets", clock, "Apply", verbose);
+    check(h.commands.empty(), "hold recovery still pending refuses an offset Apply");
+    h.s.data.tuning = {};
+    h.activate_row("advanced-offsets", clock, "Apply", verbose);
+    h.activate_row("rail-limits", rail, "Apply", verbose);
+    check(h.commands.size() == 2 && h.commands[0].advanced && h.commands[1].rail,
+        "with no hold, the same offset and rail-limit Apply send");
+}
+// Classic soft gate: during a hold a rail-limit Apply is refused outright, without the
+// Rail limits flash that a gate-only refusal gives; Initial is refused too.
+void classic_rail_hold_refuses_without_flash() {
+    Harness h; h.unlocked = true;
+    h.s.data.power_policies.clear(); h.s.data.advanced_controls.clear(); h.s.data.rail_controls.clear();
+    for (uint32_t field = 0; field < 4; ++field) h.s.data.rail_controls.push_back({{0, field}, control(field, "mV"), 1000.0 + field, "nv-" + std::to_string(field)});
+    h.s.data.rail_mode_enabled = false;
+    for (auto& r : h.s.data.rail_controls) r.state.writable = false;
+    classic_rails(h);
+    auto* body = h.body_window(); check(body != nullptr, "classic rails body exists"); if (!body) return;
+    const auto activate = [&](int key, const char* label) {
+        const auto seed = ImHashData(&key, sizeof(key), body->GetID("daily-rail-controls"));
+        ImGui::ActivateItemByID(ImHashStr(label, 0, seed)); classic_rails(h);
+    };
+    h.s.data.tuning.owned = h.s.data.tuning.confirmed = true;
+    h.state.drafts[3000].value = 1001; h.state.drafts[3000].dirty = true;
+    activate(3000, "Apply"); activate(3001, "Initial");
+    check(h.commands.empty() && h.state.rail_gate_flash_until == 0, "a hold refuses rail Apply and Initial without flashing Rail limits");
+    h.s.data.tuning = {};
+    activate(3000, "Apply");
+    check(h.commands.empty() && h.state.rail_gate_flash_until > ImGui::GetTime(), "with no hold, Apply with Rail limits off flashes the gate again");
+    activate(3001, "Initial");
+    check(h.commands.size() == 1 && h.commands[0].operation == Command::Operation::stock && h.commands[0].rail,
+        "with no hold, Initial restores with Rail limits off");
 }
 size_t text_colour_vertices() {
     const ImU32 text = IM_COL32(230, 232, 236, 255);
@@ -1009,7 +1090,12 @@ int main() {
         rail_sliders_use_whole_number_grid(true);
         classic_rail_summary_and_link();
         classic_clock_domain_labels_and_order();
+        known_clock_slider(false);
+        known_clock_slider(true);
         classic_rail_labels_and_soft_gate();
+        hold_refuses_offsets_and_rails(false);
+        hold_refuses_offsets_and_rails(true);
+        classic_rail_hold_refuses_without_flash();
         classic_knob_text_colour();
         power_request_status_sentences();
         power_policy_reasons_and_live();

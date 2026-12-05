@@ -25,6 +25,8 @@
 #include <string>
 #include <vector>
 
+#include "drutacore/drutacore.h"
+#include "backend/rm_error.h"
 #include "backend/gdi.h"
 #include "backend/gpu.h"
 #include "backend/telemetry.h"
@@ -72,17 +74,27 @@ struct Observed {
     std::uint32_t command_id = 0, packet_bytes = 0, parameter_bytes = 0;
 };
 
+struct LegacyBoardInfo {
+    std::uint32_t policy, minimum_mw, rated_mw, maximum_mw;
+    std::uint8_t past_samples, next_samples;
+    std::uint16_t lower_ratio, upper_ratio;
+};
+
 struct CaptureResult {
+    std::optional<LegacyBoardInfo> legacy_board;
+    bool legacy_get_failed = false;
     std::optional<CapturedTransport> transport;  // Python's return value (None = nullopt)
     Observed observed;                           // what this attempt saw (power capture only)
     bool hooked = false;                         // a hook was installed and the getter ran
     bool no_escape_path = false;                 // stopped because gdi32 lacks the escape path (D5)
+    bool legacy_power_pair = false;              // successful PowerPolInfo through the older dispatch envelope
 };
 
 // The captures. Each takes the process-wide hook mutex; the caller holds Gpu::lock().
 // Preconditions (checked before any hook): nvapi.ok, the getter interface, and for the
 // power capture a non-empty generation-policy table for telemetry.arch().
 CaptureResult capture_power_transport(Gpu& gpu, Telemetry& telemetry);
+RmError capture_legacy_feedback(Gpu& gpu, dc_legacy_feedback& result);
 CaptureResult capture_legacy_clk_transport(Gpu& gpu);
 
 // The rail splice: nvbackend.GPU._write_rail_records_locked after its Python preconditions
@@ -90,6 +102,11 @@ CaptureResult capture_legacy_clk_transport(Gpu& gpu);
 // SET with the prepared records is issued in its place. Never more than one SET.
 struct RailWriteResult {
     bool done = false;
+    // An uninterrupted, successful singleton GET with its header echoed
+    // emitted inspected traffic, but no recognized control packet.
+    bool no_matching_get = false;
+    bool v1_972_get = false;  // Qualified successful 972-byte GET matched the public V1 record.
+    bool direct_v1 = false;  // A direct NVAPI V1 SET was dispatched, with no RM splice.
     std::optional<std::uint32_t> status;  // RM status of the SET (NTSTATUS & 0xFFFFFFFF when it failed)
     std::string error;                    // _volt_rail_write_error; "" is Python's None
     struct Protocol {

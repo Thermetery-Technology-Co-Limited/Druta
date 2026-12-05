@@ -32,10 +32,12 @@ bool voltage_limits_part_has(VoltageLimitsPart,VoltageLimitKind);
 std::string voltage_limits_mv_text(int64_t microvolts);
 void sync_voltage_limits_view(VoltageLimitsViewState&,const VoltageLimitsData*,uint64_t generation);
 bool stage_voltage_limits_document(VoltageLimitsViewState&,const ProfileJson&,const VoltageLimitsData&);
-std::vector<VoltageLimitsIntent> draw_voltage_limits_controls(VoltageLimitsViewState&,const VoltageLimitsData*,uint64_t generation,bool busy,bool unlocked,bool classic=false,VoltageLimitsPart part=VoltageLimitsPart::all);
+// hold_blocker: the owned V/F hold's reason, or null. It refuses every write button
+// (Apply, Restore initial / ROM, Undo, Recover); Read, Save, Load and the inputs stay.
+std::vector<VoltageLimitsIntent> draw_voltage_limits_controls(VoltageLimitsViewState&,const VoltageLimitsData*,uint64_t generation,bool busy,bool unlocked,bool classic=false,VoltageLimitsPart part=VoltageLimitsPart::all,const char* hold_blocker=nullptr);
 // A part draws its rows, reads, save and staged rows only. Undo, Recover and Load
 // act on every part; classic draws them once with the shared controls.
-std::vector<VoltageLimitsIntent> draw_voltage_limits_shared_controls(VoltageLimitsViewState&,const VoltageLimitsData*,uint64_t generation,bool busy,bool unlocked);
+std::vector<VoltageLimitsIntent> draw_voltage_limits_shared_controls(VoltageLimitsViewState&,const VoltageLimitsData*,uint64_t generation,bool busy,bool unlocked,const char* hold_blocker=nullptr);
 // Classic inventory box and status line of one part, in registry_panel.py wording.
 // After a failed Read the status names it ("Live bound read unavailable: ..."); once a
 // row is picked after a transient failure that kept the rows, the row's status follows

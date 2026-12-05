@@ -47,7 +47,7 @@ std::string request_failed(const EscapeResult& r, std::uint32_t rm_status) {
 }
 
 // NVML's architecture enum, as _current_limit_state names the two legacy FE generations.
-constexpr std::uint32_t kArchTuring = 6, kArchAmpere = 7;
+constexpr std::uint32_t kArchFermi = 1, kArchMaxwell = 3, kArchTuring = 6, kArchAmpere = 7;
 
 // Python's format(value_ma / 1000, ".3f").rstrip("0").rstrip("."): three decimals of mA are exact.
 std::string amps(std::int64_t value_ma) {
@@ -108,6 +108,12 @@ bool mask_fits(std::uint32_t mask, std::uint32_t capacity) {
     return (static_cast<std::uint64_t>(mask) & ~allowed) == 0;
 }
 
+// Older RM implementations can report 0x3A for a GET with the wrong
+// parameter size. A SET refusal never selects a different layout.
+bool get_size_rejected(std::uint32_t status) {
+    return status == kRmCurrentPolicySizeRejected || status == 0x3A;
+}
+
 }  // namespace
 
 std::uint32_t CurrentLimits::capacity(const PowerLayout& layout) {
@@ -132,18 +138,29 @@ Words CurrentLimits::probe_info(const PowerLayout& layout) {
         return out;
     }
     const std::uint32_t size = layout.sizes[0];
-    Issued r = issue(gpu_, *rm_.power, kInfo, nullptr, size);
+    // Select the read-only INFO command from the captured power GET, even
+    // when the public probe receives a caller-supplied candidate layout.
+    const auto info_command = rm_.power->header[14] == 0x20802612 ? 0x20802618u : kInfo;
+    Issued r = issue(gpu_, *rm_.power, info_command, nullptr, size);
     if (r.result.outcome != EscapeOutcome::issued || r.result.ntstatus != 0) {
         rm_.power.reset();
         rm_.layout_choice.reset();
         out.error = transient(request_failed(r.result, r.packet[16]));
+        if (r.result.outcome == EscapeOutcome::issued) out.error.ntstatus = r.result.ntstatus;
+        out.error.rm_status = r.packet[16];
         return out;
     }
     // .fixed marks a rejection that is a property of this layout on this driver (its size, or a
     // mask it cannot hold), not of the moment
     if (r.packet[16] != 0) {
+        if (r.packet[16] == 0x23) {
+            rm_.power.reset();
+            rm_.layout_choice.reset();
+        }
         out.error = transient("policy info layout rejected (RM 0x" + hex_upper(r.packet[16]) + ")",
-                              r.packet[16] == kRmCurrentPolicySizeRejected);
+                              get_size_rejected(r.packet[16]));
+        out.error.ntstatus = r.result.ntstatus;
+        out.error.rm_status = r.packet[16];
         return out;
     }
     std::vector<std::uint32_t> info(r.packet.begin() + 17, r.packet.end());
@@ -334,7 +351,12 @@ Words CurrentLimits::rm(std::uint32_t command, const std::vector<std::uint32_t>*
         if (!issued_ok) {
             rm_.power.reset();
             rm_.layout_choice.reset();
-        } else if (command != kControlSet && r.packet[16] == kRmCurrentPolicySizeRejected) {
+        } else if (r.packet[16] == 0x23) {
+            // Discard the rejected client so a later read can capture a fresh
+            // envelope. The failed operation, especially a SET, is never replayed.
+            rm_.power.reset();
+            rm_.layout_choice.reset();
+        } else if (command != kControlSet && get_size_rejected(r.packet[16])) {
             // a GET refused for its size: this layout is not the driver's, which a retry will not
             // change (a SET refusal is about the request, and stays an ordinary failure)
             out.error = unsupported("policy GET " + hex08(command) + " size " + std::to_string(size) + " rejected (RM 0x" +
@@ -342,6 +364,8 @@ Words CurrentLimits::rm(std::uint32_t command, const std::vector<std::uint32_t>*
             return out;
         }
         out.error = transient(request_failed(r.result, r.packet[16]));
+        if (r.result.outcome == EscapeOutcome::issued) out.error.ntstatus = r.result.ntstatus;
+        out.error.rm_status = r.packet[16];
         return out;
     }
     out.words = std::vector<std::uint32_t>(r.packet.begin() + 17, r.packet.end());
@@ -467,11 +491,11 @@ StateResult CurrentLimits::state(ConfirmDerivedClamp confirm, void* context) {
             // current above that peer's advertised maximum. Accept this *observation* only when a
             // fresh paired FE snapshot confirms the same native table and the effective current
             // agrees or saturates at its reported maximum. The setter still bounds every new
-            // request by the current policy's own maximum.
+            // request by the current policy's own maximum. Every generation with a named-current
+            // descriptor (this loop's specs) is consulted: repair_derived_currents leaves these
+            // rows as the driver derived them. nvbackend consults on Turing and Ampere only.
             const std::uint32_t requested = control[record + 1], effective = dynamic[state + 1];
-            const std::optional<std::uint32_t> arch = telemetry_.arch();
-            if (arch && (*arch == kArchTuring || *arch == kArchAmpere) && maximum < requested && requested < 0xFFFFFFFF &&
-                (effective == requested || effective == maximum))
+            if (maximum < requested && requested < 0xFFFFFFFF && (effective == requested || effective == maximum))
                 in_range = confirm != nullptr && confirm(context, policy, requested, effective, info, control);
         }
         if (!(understood && in_range)) {
@@ -500,7 +524,7 @@ StateResult CurrentLimits::state(ConfirmDerivedClamp confirm, void* context) {
     return out;
 }
 
-std::vector<CurrentRow> CurrentLimits::get_current_limits(ConfirmDerivedClamp confirm, void* context) {
+std::vector<CurrentRow> CurrentLimits::get_current_limits(ConfirmDerivedClamp confirm, void* context, RmError* failure) {
     // `error` is every reason a policy is unavailable (shown in the UI and diagnostics).
     // `read_error` is the part that is a failed READ - what profiles and Reset all must not hide.
     // The rest is an interface this build does not understand, for which no control exists; it
@@ -515,6 +539,7 @@ std::vector<CurrentRow> CurrentLimits::get_current_limits(ConfirmDerivedClamp co
     }
     StateResult s = state(confirm, context);
     if (s.error.kind != RmErrorKind::none) {
+        if (failure) *failure = s.error;
         error = s.error.message;
         read_error = s.error.kind == RmErrorKind::unsupported && !established_before ? "" : s.error.message;
         last_rows.clear();
@@ -551,8 +576,7 @@ SetResult CurrentLimits::set_current_limit_ma(std::int64_t policy, std::int64_t 
 
 SetResult CurrentLimits::set_unpinned(std::int64_t policy, std::int64_t ma, ConfirmDerivedClamp confirm, void* context) {
     // Change one policy and verify stored AND effective limits. Preserve all other control bytes.
-    // If verification fails, replay only this policy's original record and report whether
-    // restoration verified.
+    // Verify recovery after a failure. Only a directly writable original request can be replayed.
     const GenerationPolicies specs = rm_.generation_policies();
     bool supported = false;
     for (std::size_t i = 0; i < specs.count; ++i)
@@ -615,22 +639,29 @@ SetResult CurrentLimits::set_unpinned(std::int64_t policy, std::int64_t ma, Conf
     }
     // This also runs when the SET itself failed: an uncertain write must not be mistaken for proof
     // that nothing changed.
-    std::vector<std::uint32_t> restore = original;
-    restore[mask_word] = std::uint32_t{1} << policy;
-    std::string note;
-    Words replay = rm(kControlSet, &restore, std::nullopt, false);
-    if (!replay.words) {
-        note = "restoration could not be verified: " + replay.error.message;
+    bool refused = refused_by_driver(set);
+    std::optional<std::string> replay_failed;
+    if (!derived_clamp) {
+        std::vector<std::uint32_t> restore = original;
+        restore[mask_word] = std::uint32_t{1} << policy;
+        Words replay = rm(kControlSet, &restore, std::nullopt, false);
+        refused = refused_by_driver(replay);
+        if (!replay.words) replay_failed = replay.error.message;
     } else {
-        StateResult restored = state(confirm, context);
-        if (restored.error.kind != RmErrorKind::none)
-            note = "restoration could not be verified: " + restored.error.message;
-        else if (!restored.control || *restored.control != original || limits_of(restored.rows) != before)
-            note = "restoration could not be verified: restoration read-back disagrees";
-        else
-            note = "original current limit restored and verified";
+        failure += "; direct restoration skipped: previous current exceeded its reported maximum";
     }
-    return {false, failure + "; " + note};
+    // before the read-back below, which then also covers this write
+    const std::string recovery = refused ? "; " + follow_refusal(static_cast<std::uint32_t>(policy)) : "";
+    if (replay_failed) return {false, failure + "; restoration could not be verified: " + *replay_failed + recovery};
+    std::string note;
+    StateResult restored = state(confirm, context);
+    if (restored.error.kind != RmErrorKind::none)
+        note = "restoration could not be verified: " + restored.error.message;
+    else if (!restored.control || *restored.control != original || limits_of(restored.rows) != before)
+        note = "restoration could not be verified: restoration read-back disagrees";
+    else
+        note = derived_clamp ? "original current limit unchanged and verified" : "original current limit restored and verified";
+    return {false, failure + "; " + note + recovery};
 }
 
 // ---- increment B2: every policy in the table ----------------------------------------------------- //
@@ -741,6 +772,12 @@ ReadPoliciesResult CurrentLimits::read_power_policies(ConfirmDerivedClamp confir
                                                       ReadPolicyInputs inputs, void* inputs_context) {
     ReadPoliciesResult out;
     if (!rm_.profile_supported()) {
+        // Pre-Pascal generations have no validated current-policy descriptors.
+        // The separate nominal NVML board-power route may still qualify on
+        // this adapter; do not invent a current-policy row.
+        const auto architecture = telemetry_.arch();
+        out.legacy_nominal_only = architecture && *architecture >= kArchFermi &&
+                                  *architecture <= kArchMaxwell && rm_.generation_policies().empty();
         out.error = "current policies are not validated for this GPU generation";
         return out;
     }
@@ -748,14 +785,20 @@ ReadPoliciesResult CurrentLimits::read_power_policies(ConfirmDerivedClamp confir
     // a named policy read correctly earlier this session keeps its slider through a failed read
     // (get_current_limits then returns nothing)
     std::uint32_t named = 0;
-    for (const CurrentRow& row : get_current_limits(confirm, context))
+    RmError first_failure;
+    for (const CurrentRow& row : get_current_limits(confirm, context, &first_failure))
         if (row.policy < 32) named |= std::uint32_t{1} << row.policy;
     named |= established;
     std::optional<PolicyTable> table = last_policy_table;
     if (!table) {
         PolicyTableResult read = policy_table();
         if (!read.table) {
-            out.error = read.error.message;
+            // If reacquiring the rejected transport did not reach a policy GET, retain the
+            // issued request's diagnostic. A completed retry or a fixed capability finding wins.
+            out.table_error = !rm_.power && read.error.kind == RmErrorKind::transient &&
+                              !read.error.ntstatus && first_failure.ntstatus ? first_failure : read.error;
+            out.error = out.table_error.message;
+            out.legacy_power_pair = out.table_error.legacy_power_pair;
             return out;
         }
         table = std::move(read.table);
@@ -809,6 +852,46 @@ const std::vector<std::uint32_t>& status_of(const PolicyTable& table) {
 
 }  // namespace
 
+bool CurrentLimits::refused_by_driver(const Words& set) const {
+    return !set.words && set.error.ntstatus && *set.error.ntstatus == 0 && set.error.rm_status != 0 &&
+           static_cast<bool>(rm_.power);
+}
+
+std::string CurrentLimits::follow_refusal(std::uint32_t refused) {
+    // A refused SET has been seen to hold the core clock down until the driver accepts a policy SET
+    // (experiments/titan-xp-refused-set-20261203). Re-send one other in-range mA policy's own
+    // request: never the refused policy, never a mW policy (the board limit cannot be told apart
+    // here). One attempt; it does not change the caller's result.
+    const std::string hold = "a refused request can hold the clock down until the driver accepts one";
+    PolicyTableResult read = policy_table();
+    if (!read.table) return "no policy re-sent (" + read.error.message + "); " + hold;
+    const PolicyTable& table = *read.table;
+    const std::uint32_t mask_word = mask_word_of(*table.layout);
+    PolicyRowsResult rows;
+    const PolicyRow* pick = nullptr;
+    if (table.control) {
+        rows = policy_rows(*table.layout, table.info, *table.control, status_of(table), 0, std::nullopt, {}, std::nullopt);
+        if (rows.in_bounds && mask_word < table.control->size())
+            for (const PolicyRow& row : rows.rows)
+                if (row.policy != refused && row.unit == kPolicyUnitMa && row.consistent && row.in_range &&
+                    row.minimum < row.maximum) {
+                    pick = &row;
+                    break;
+                }
+    }
+    if (!pick) return "no other in-range current policy to re-send; " + hold;
+    const std::string name = "policy " + std::to_string(pick->policy);
+    std::vector<std::uint32_t> request = *table.control;
+    request[mask_word] = std::uint32_t{1} << pick->policy;
+    Words set = rm(kControlSet, &request, std::nullopt, true);
+    if (!set.words) return "re-sending " + name + " unchanged failed (" + set.error.message + "); " + hold;
+    PolicyTableResult back = policy_table();
+    if (!back.table) return name + " re-sent unchanged; its read-back could not be verified: " + back.error.message;
+    if (back.table->info != table.info || back.table->control != table.control)
+        return name + " re-sent unchanged; its read-back disagrees";
+    return name + " re-sent unchanged and verified, since " + hold;
+}
+
 PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::int64_t value) {
     // set_current_limit_ma's method for ANY policy in the table. The driver may move OTHER
     // policies' limit words (it derives some from the board limit); those are reported, while any
@@ -844,7 +927,8 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
     std::map<std::uint32_t, std::size_t> words;  // ascending q, as Python's dict
     for (std::uint32_t q = 0; q < 32; ++q)
         if (mask >> q & 1) words[q] = static_cast<std::size_t>(limit_word(layout, q));
-    const std::int32_t unit = row_of(rows.rows, policy)->unit;
+    const PolicyRow& prior = *row_of(rows.rows, policy);
+    const std::int32_t unit = prior.unit;
     const std::size_t w = words[p];
     if (control[w] == value) {
         out.ok = true;
@@ -915,14 +999,43 @@ PolicyWriteResult CurrentLimits::write_policy_limit(std::int64_t policy, std::in
             }
         }
     }
-    // This also runs when the SET itself failed: replay the original record and say whether the
-    // limit word read back as it was.
+    // A board-derived request above a current's own maximum is not a legal direct SET.
+    // Check the original control and effective limits without replaying it.
+    if (unit == kPolicyUnitMa && prior.requested > prior.maximum) {
+        PolicyTableResult again = policy_table();
+        std::string note;
+        if (!again.table) {
+            note = "restoration could not be verified: " + again.error.message;
+        } else {
+            bool matches = again.table->layout == table.layout && again.table->info == table.info &&
+                           again.table->control == table.control;
+            if (matches) {
+                const auto after = policy_rows(layout, table.info, control, status_of(*again.table), 0,
+                                               std::nullopt, {}, std::nullopt);
+                matches = after.in_bounds && after.rows.size() == rows.rows.size() &&
+                          std::equal(rows.rows.begin(), rows.rows.end(), after.rows.begin(),
+                                     [](const PolicyRow& a, const PolicyRow& b) {
+                                         return a.limit == b.limit && a.consistent == b.consistent;
+                                     });
+            }
+            note = matches ? "original limit unchanged and verified" :
+                             "restoration could not be verified: restoration read-back disagrees";
+        }
+        // after that check, which compares effective limits the driver keeps moving; the re-send
+        // verifies its own read-back
+        const std::string recovery = refused_by_driver(set) ? "; " + follow_refusal(p) : "";
+        out.message = name + ": " + *failure + "; direct restoration skipped: previous current exceeded its reported maximum; " +
+                      note + recovery;
+        return out;
+    }
+    // For an ordinary request, replay the original record even when the SET itself failed.
     std::vector<std::uint32_t> restore = control;
     restore[static_cast<std::size_t>(mask_word)] = std::uint32_t{1} << p;
     std::string note;
     Words replay = rm(kControlSet, &restore, std::nullopt, true);
     if (!replay.words) {
         note = "restoration could not be verified: " + replay.error.message;
+        if (refused_by_driver(replay)) note += "; " + follow_refusal(p);
     } else {
         PolicyTableResult again = policy_table();
         if (!again.table)
@@ -1075,6 +1188,115 @@ PolicyWriteResult CurrentLimits::reapply_power_policy_pins(std::optional<std::in
     }
     out.ok = true;
     out.message = recalculated + "; re-applied your values";
+    return out;
+}
+
+bool CurrentLimits::repair_excluded_generation() {
+    const std::optional<std::uint32_t> arch = telemetry_.arch();
+    return arch && (*arch == kArchTuring || *arch == kArchAmpere);
+}
+
+PolicyWriteResult CurrentLimits::repair_derived_currents() {
+    // A coupled board request can make the driver re-derive its peers' requests from the board
+    // value without clamping each to its own range. On one Pascal adapter two unnamed current peers
+    // above their maxima collapsed a reported power limit under load; its named core current above
+    // its maximum did not. Only unnamed current peers are returned, by role: the generation's named
+    // currents keep the driver's value. Each table is judged as read; only the policy's own
+    // reported maximum is written back, never a guessed value.
+    PolicyWriteResult out;
+    out.ok = true;
+    if (!rm_.profile_supported() || repair_excluded_generation()) return out;
+    const GenerationPolicies specs = rm_.generation_policies();
+    constexpr const char* kThrottle = "; the card may throttle under load";
+    // One table read as rows, with bounded read-only recovery of a transient failure. Without
+    // rows, `reason` says why and `transient` whether the read was still transient after the
+    // retry. A table this layout cannot read or parse (unsupported, a rejected size, rows outside
+    // their blocks) or an empty mask is read once.
+    struct TableRows {
+        std::optional<std::vector<PolicyRow>> rows;
+        std::string reason;
+        bool transient = false;
+    };
+    auto read_rows = [&]() -> TableRows {
+        constexpr int kAttempts = 3;
+        TableRows got;
+        PolicyTableResult read;
+        for (int attempt = 0; attempt < kAttempts; ++attempt) {
+            read = policy_table();
+            if (read.table || (read.error.kind != RmErrorKind::transient && read.error.kind != RmErrorKind::unstable))
+                break;
+        }
+        if (!read.table) {
+            got.reason = read.error.message;
+            got.transient = read.error.kind == RmErrorKind::transient || read.error.kind == RmErrorKind::unstable;
+            return got;
+        }
+        const PolicyTable& table = *read.table;
+        if (!table.control) {
+            got.reason = "the policy mask is empty";
+            return got;
+        }
+        PolicyRowsResult rows =
+            policy_rows(*table.layout, table.info, *table.control, status_of(table), 0, std::nullopt, {}, std::nullopt);
+        if (!rows.in_bounds) {
+            got.reason = kIndexError;
+            return got;
+        }
+        got.rows = std::move(rows.rows);
+        return got;
+    };
+    // A named current, identified as state() does (the descriptor's index and type, in mA; a channel
+    // that differs only relabels it), is left as derived.
+    auto named = [&specs](const PolicyRow& row) {
+        for (std::size_t i = 0; i < specs.count; ++i)
+            if (specs.policies[i].policy == row.policy && specs.policies[i].type == row.type && row.unit == kPolicyUnitMa)
+                return true;
+        return false;
+    };
+    // a row whose blocks or range disagree is not understood well enough to correct
+    auto eligible = [&named](const PolicyRow& row) {
+        return row.unit == kPolicyUnitMa && row.consistent && row.maximum > 0 && row.minimum <= row.default_value &&
+               row.default_value <= row.maximum && row.requested != 0xFFFFFFFF && row.requested > row.maximum &&
+               !named(row);
+    };
+    // Why the table could not be checked, where that is a failure: a first read still transient
+    // after the retry (a first read that fails otherwise yields no candidates and is not one), or
+    // any failed re-read once a candidate was seen.
+    std::optional<std::string> unchecked;
+    TableRows table_rows = read_rows();
+    if (!table_rows.rows && table_rows.transient) unchecked = table_rows.reason;
+    std::vector<std::uint32_t> candidates;
+    if (table_rows.rows)
+        for (const PolicyRow& row : *table_rows.rows)
+            if (eligible(row)) candidates.push_back(row.policy);
+    std::vector<std::string> returned, failed;
+    for (std::size_t i = 0; i < candidates.size(); ++i) {
+        // A write may move another policy: before each write after the first, a fresh read judges
+        // the row again, and one no longer eligible is left as it is. One pass only.
+        if (i > 0) {
+            table_rows = read_rows();
+            if (!table_rows.rows) {
+                unchecked = table_rows.reason;
+                break;
+            }
+        }
+        const PolicyRow* row = row_of(*table_rows.rows, candidates[i]);
+        if (!row || !eligible(*row)) continue;
+        const std::string name = "policy " + std::to_string(row->policy);
+        const std::string amount = policy_amount(row->maximum, row->unit);
+        const PolicyWriteResult write = write_policy_limit(row->policy, row->maximum);
+        if (write.in_bounds && write.ok)
+            returned.push_back(name + " to " + amount);
+        else
+            failed.push_back("returning " + name + " to its maximum " + amount + " FAILED (" +
+                             (write.in_bounds ? write.message : name + ": " + kIndexError) + ")");
+    }
+    std::vector<std::string> notes;
+    if (!returned.empty()) notes.push_back("returned current policies above their own maximum to it: " + join(returned, ", "));
+    notes.insert(notes.end(), failed.begin(), failed.end());
+    if (unchecked) notes.push_back("current policies could not be checked against their own maximum (" + *unchecked + ")");
+    out.ok = failed.empty() && !unchecked;
+    out.message = join(notes, "; ") + (out.ok ? "" : kThrottle);
     return out;
 }
 

@@ -10,4 +10,5 @@ namespace druta::ui {
 using PowerWeightRegistryReader=std::function<PowerWeightRegistrySnapshot(const std::wstring&)>;
 // Explicit read only; returns two matching observations, no registry mutation.
 PowerWeightRegistrySnapshot read_power_weight_registry(const VoltageScaffoldWindowsTarget&,const PowerWeightRegistryReader& reader={});
+PowerWeightRegistrySnapshot read_legacy_power_registry(const VoltageScaffoldWindowsTarget&,const PowerWeightRegistryReader& reader={});
 }

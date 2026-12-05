@@ -316,17 +316,14 @@ void readback_contract() {
     check(count(text,"unavailable")==unavailable_before+1 && !has(text,"\xE2\x89\xA4" "612.5 A"),"missing current reading prints Python's unavailable");
     check(!has(text,"Estimated limits;") && !has(text,"Link reliability"),"a rail block that is not writable shows no Ceilings row");
     d.rail_writable_known=d.rail_writable=true;text=frame(v);
-    check(has(text,"Ceilings") && has(text,"Link reliability + alt-reliability") && has(text,"first stable driver reading")
+    check(has(text,"Ceilings") && has(text,"Link reliability + alt-reliability") && !has(text,"first stable driver reading")
         && !has(text,"NVVDD estimated limits"),
-        "Classic Rails column leads with Python's Ceilings and Reference rows; a partial rail gets no summary");
-    // Which rails the driver lists comes only from the rail readout; established
-    // controls alone do not prove MSVDD is absent, so the NVVDD-only note waits for it.
-    check(!has(text,"Driver reports NVVDD only"),"without a rail readout the NVVDD-only note is not claimed");
+        "Classic Rails shows Ceilings and skips the explanation and incomplete summary");
     // The backend's rail readout reaches the Classic Control page (Python refresh_rail_live).
     std::array<RailReadout,DC_RAILS_COUNT> rails{};rails[0].listed=true;dc_rails_state_row rail_state{};rail_state.live=917.5;rail_state.effective=1081.25;rails[0].state=rail_state;
     d.rail_readouts=rails;text=frame(v);
-    check(has(text,"live 917.5 mV") && has(text,"eff 1081.25") && has(text,"Driver reports NVVDD only"),
-        "the Classic Rails column shows the live and effective readout and the NVVDD-only note once the driver lists only NVVDD");
+    check(has(text,"live 917.5 mV") && has(text,"eff 1081.25") && !has(text,"Driver reports NVVDD only"),
+        "the Classic Rails column keeps the live and effective readout without the NVVDD paragraph");
     (*d.rail_readouts)[0].stale=true;text=frame(v);
     check(has(text,"live 917.5 mV (stale)"),"a failed rail read keeps the last reading, marked stale");
     d.rail_readouts.reset();
@@ -557,11 +554,58 @@ void gate_row_contract() {
     v.controls_unlocked=true; v.presentation=Presentation::focused; text=frame(v);
     check(has(text,"Max it (fan + power + volts + curve)") && !has(text,"Release P0"),"Focused keeps its gate row");
 }
+void power_extension_contract(Presentation skin) {
+    auto s=snapshot(); auto v=view(s); v.controls_unlocked=true;
+    v.presentation=skin;
+    const auto index=static_cast<size_t>(ControlId::power);
+    auto& control=s->data.controls[index]; control.low=100; control.high=500; control.current=290; control.unit="W";
+    const auto colour_count=[](ImU32 colour) {
+        size_t count=0;
+        for(auto* window:ImGui::GetCurrentContext()->Windows)
+            if(window->Active) for(const auto& vertex:window->DrawList->VtxBuffer) count+=vertex.col==colour;
+        return count;
+    };
+    const ImU32 track=IM_COL32(255,203,71,82), input=IM_COL32(255,203,71,255);
+    frame(v); frame(v);
+    const auto plain_track=colour_count(track), plain_input=colour_count(input);
+    s->data.original_board_power_range=OriginalBoardPowerRange{100000,290000}; frame(v);
+    check(colour_count(track)==plain_track+4 && colour_count(input)==plain_input,"upper extension tints one track rectangle; stock endpoint keeps normal text");
+    ImVec2 hover{-100,-100};
+    for(auto* window:ImGui::GetCurrentContext()->Windows)
+        if(window->Active) for(const auto& vertex:window->DrawList->VtxBuffer)
+            if(vertex.col==track) {hover={vertex.pos.x+2,vertex.pos.y+2};break;}
+    ImGui::GetIO().AddMousePosEvent(hover.x,hover.y); frame(v); frame(v);
+    const auto tooltip_visible=[] {
+        for(auto* window:ImGui::GetCurrentContext()->Windows)
+            if(window->Active && (window->Flags & ImGuiWindowFlags_Tooltip)) return true;
+        return false;
+    };
+    check(tooltip_visible(),"hovering the original range opens the board-power tooltip");
+    s->data.original_board_power_range.reset(); frame(v);
+    check(tooltip_visible(),"hovering an unavailable range still explains the missing tint");
+    ImGui::GetIO().AddMousePosEvent(-100,-100);
+    s->data.original_board_power_range=OriginalBoardPowerRange{125000,290000}; frame(v);
+    check(colour_count(track)==plain_track+8,"independent lower and upper track extensions are tinted");
+    v.drafts[index].dirty=true; v.drafts[index].value=291; frame(v);
+    const auto outside_text=colour_count(input);
+    s->data.original_board_power_range.reset(); frame(v);
+    check(outside_text>colour_count(input) && colour_count(track)==plain_track,"unknown baseline suppresses the outside request and track colours");
+    v.drafts[index].dirty=false;
+    s->data.original_board_power_range=OriginalBoardPowerRange{125000,300000};
+    control.current=300.000; frame(v);
+    const auto endpoint_text=colour_count(input);
+    control.current=300.001; frame(v);
+    check(colour_count(input)>endpoint_text,"a configured request one mW above 300 W tints the whole-watt editor");
+    s->data.original_board_power_range->maximum_mw=300002; frame(v);
+    check(colour_count(input)==endpoint_text,"a fractional request inside the original fractional endpoint keeps normal text");
+    check(v.commands.empty(),"range decoration does not issue a command");
+}
 int main() {
     ImGui::CreateContext(); ImPlot::CreateContext(); auto& io=ImGui::GetIO(); io.IniFilename=nullptr;io.DeltaTime=1.0f/60;
     ImFontConfig config;config.SizePixels=18;io.Fonts->AddFontDefault(&config);
     unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);apply_theme(1);
     reset_contract(); floating_contract(); i2c_contract(); discovery_contract();curve_parity_contract();readback_contract();knobs_low_contract();gate_row_contract();
     timing_log_contract();stale_header_contract();
+    power_extension_contract(Presentation::classic);power_extension_contract(Presentation::focused);
     ImPlot::DestroyContext();ImGui::DestroyContext();std::printf("Classic behavior: %d failures\n",failures);return failures?1:0;
 }

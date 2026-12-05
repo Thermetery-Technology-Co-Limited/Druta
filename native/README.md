@@ -23,7 +23,9 @@ results, driver refusals and remaining qualification scope.
   package](ui/README.md#standalone-compatibility-on-older-windows).
 - `src/probe/`: `druta-probe.exe`, a read-only capability report for one
   Windows installation (see the file header). Run it on a legacy machine and
-  send back `druta-probe-report.txt`.
+  send back `druta-probe-report.txt`. It includes complete returned V/F and
+  boost getter packets for each bounded mask width, so a future parser can
+  inspect unknown layouts instead of inferring them from summary counts.
 
 ## Build
 
@@ -187,12 +189,15 @@ a GET refused for its size is a fixed `CurrentLimitUnsupported`, and a failed
 escape drops the cached transport and layout choice. The layout choice is
 kept as an index into the candidate list rather than a copy of the layout.
 The rows, the getter's error bookkeeping and the setter's write, read-back
-and restoration are the Python ones line for line. The confirmation of a
-derived clamp on a Turing or Ampere FE board, which `_current_limit_state`
-takes from `read_live_power_request`, is a callback the core receives
+and restoration are the Python ones line for line, except that the core
+consults the derived-clamp confirmation for a named current on every
+generation with a descriptor, where Python does so on Turing and Ampere
+only: the board-request repair leaves named currents as the driver derived
+them. That confirmation, which `_current_limit_state` takes from
+`read_live_power_request`, is a callback the core receives
 (`dc_cl_confirm_fn`); since increment A6 the binding supplies the real native
 reader (`dc_cpc_live_read`), so a derived clamp is confirmed or refused from a
-fresh paired observation on both sides.
+fresh paired observation.
 
 The paired target binding is the first step of every PERF, client-power
 and clock-BIOS consumer. The core keeps one sticky identity per handle (the

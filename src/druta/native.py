@@ -1328,7 +1328,7 @@ class Gpu(FrontendSurface):
 
     # dc_cpc_state.sizes: the DC_CP_*_SIZES group, by its client_power_runtime name.
     _CP_SIZE_GROUPS = ("SIZES", "LEGACY_SIZES", "TURING_SIZES", "INFO216_SIZES", "RM26_SIZES",
-                       "RM26_EXTENDED_SIZES", "A612_COMPACT_SIZES")
+                       "RM26_EXTENDED_SIZES", "A612_COMPACT_SIZES", "INFO200_SIZES")
 
     def _cp_raise(self, error):
         """The ClientPowerError a dc_error stands for; DC_ERR_INVALID is the one bare ValueError."""
@@ -1452,7 +1452,7 @@ class Gpu(FrontendSurface):
 
     # dc_cpc_metadata.layout / native_layout: the DC_CP_LAYOUT_* / DC_CP_NATIVE_* values present.
     _CP_LAYOUTS = {2: "rm26", 3: "legacy32"}
-    _CP_NATIVE_LAYOUTS = {2: "policy124", 3: "rm26_extended"}
+    _CP_NATIVE_LAYOUTS = {2: "policy124", 3: "rm26_extended", 4: "policy116", 5: "modern252"}
 
     def _cp_read_metadata(self):
         """ClientPowerController.read_metadata: Python's dict, key order included, or ClientPowerError.
@@ -3015,7 +3015,7 @@ class Gpu(FrontendSurface):
             raise failure[0]
         if status == DC_E_FAILED and error.kind == DC_ERR_TRANSIENT:  # the core's guard: allocation
             raise MemoryError(_text(error.message))
-        if status == DC_E_FAILED:
+        if status == DC_E_FAILED or (status == DC_E_UNAVAILABLE and error.kind == DC_ERR_TRANSIENT):
             return [], _text(error.message)
         if status == DC_E_RANGE:
             raise IndexError("list index out of range")
@@ -3181,6 +3181,9 @@ class Gpu(FrontendSurface):
     #   export or a dead NVML is AttributeError, as Python's attribute access raises.
     # - an exception inside the live SET before its dispatch (only allocation can throw) reaches the
     #   ABI guard as MemoryError, where Python returns "live power request failed: {exc}".
+    # - issue 103: v30 SET/fresh match returns unnamed mA policies over max (pinned too) to it, not
+    #   Turing/Ampere; named currents keep the driver's value; board request kept, and ok is False on
+    #   a failed check or write
 
     _PL_KEYS = ("pl_min_mw", "pl_def_mw", "pl_max_mw")
     _PL_MESSAGE = 4096  # the first buffer; a longer text is fetched with dc_pl_message_get

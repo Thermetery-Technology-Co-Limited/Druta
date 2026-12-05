@@ -1,0 +1,29 @@
+8f80f6e3fda822f3... drutacore.dll
+index, pci.bus_id, name, pstate, clocks.current.sm [MHz], clocks.current.memory [MHz], power.draw [W]
+0, 00000000:01:00.0, NVIDIA GeForce RTX 3090 Ti, P0, 225 MHz, 10501 MHz, 66.84 W
+1, 00000000:02:00.0, NVIDIA TITAN Xp, P8, 139 MHz, 405 MHz, 9.48 W
+core: <repo>/native/build/legacy-x64/drutacore.dll (final fixed core, sha256 8f80f6e3...)
+load on 0000:02:00.0 NVIDIA TITAN Xp
+
+== none: write=None steady=True summary={'pre_core': [1911], 'post_core_min': 1898, 'post_core_last': 1898, 'low_samples': 0, 'samples': 40, 'first_low_after_s': None}
+   before {0: [5001000, 222190, 90237], 2: [1999000, 300000, 168047], 7: [17000, 17000, 3208], 8: [32700, 32700, 7840], 13: [669934, 669934, 71652]}
+   after  {0: [5001000, 221102, 94962], 2: [1999000, 300000, 173860], 7: [17000, 17000, 3376], 8: [32700, 32700, 8016], 13: [669934, 669934, 76089]}
+
+== lone:13=218001: write=[False, 'policy request failed (NTSTATUS 0, RM 0x1F)'] steady=True summary={'pre_core': [1898], 'post_core_min': 1404, 'post_core_last': 1404, 'low_samples': 119, 'samples': 119, 'first_low_after_s': 0.01}
+   before {0: [5001000, 221241, 96314], 2: [1999000, 300000, 175073], 7: [17000, 17000, 3424], 8: [32700, 32700, 8032], 13: [669934, 669934, 77090]}
+   after  {0: [5001000, 223198, 42587], 2: [1999000, 300000, 119389], 7: [17000, 17000, 1512], 8: [32700, 32700, 6696], 13: [669934, 669934, 54951]}
+
+== raw:13=218001: write=[False, 'policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; original limit unchanged and verified; policy 7 re-sent unchanged and verified, since a refused request can hold the clock down until the driver accepts one'] steady=True summary={'pre_core': [1898], 'post_core_min': 1430, 'post_core_last': 1885, 'low_samples': 1, 'samples': 40, 'first_low_after_s': 0.01}
+   before {0: [5001000, 220821, 97663], 2: [1999000, 300000, 176842], 7: [17000, 17000, 3472], 8: [32700, 32700, 8096], 13: [669934, 669934, 77897]}
+   after  {0: [5001000, 220310, 98788], 2: [1999000, 300000, 178478], 7: [17000, 17000, 3512], 8: [32700, 32700, 8168], 13: [669934, 669934, 80021]}
+
+== raw:13=218001: write=[False, 'policy 13: policy request failed (NTSTATUS 0, RM 0x1F); direct restoration skipped: previous current exceeded its reported maximum; original limit unchanged and verified; policy 7 re-sent unchanged and verified, since a refused request can hold the clock down until the driver accepts one'] steady=True summary={'pre_core': [1885], 'post_core_min': 1404, 'post_core_last': 1885, 'low_samples': 1, 'samples': 40, 'first_low_after_s': 0.01}
+   before {0: [5001000, 220312, 99914], 2: [1999000, 300000, 179602], 7: [17000, 17000, 3552], 8: [32700, 32700, 8184], 13: [669934, 669934, 80645]}
+   after  {0: [5001000, 220214, 103740], 2: [1999000, 300000, 183526], 7: [17000, 17000, 3688], 8: [32700, 32700, 8288], 13: [669934, 669934, 82668]}
+
+>>> restore: {'notes': [['board', "(True, 'power request configured to 250 W; the driver may recalculate other policies; downstream power/current limits can be lower')"]], 'requests_equal_baseline': True, 'board_mw': 250000, 'watch': {0: [5001000, 167479, 103064], 2: [250000, 257813, 183065], 7: [14000, 14000, 3664], 8: [27000, 27000, 8296], 13: [204700, 204700, 82750]}, 'tel': {'pstate': 2, 'power_w': 182.969, 'core': 1885, 'mem': 5508, 'event_mask': 0, 'perf_decrease': 10, 'vcore_mv': 1050.0, 'temp_edge': 68}, 'xoc': False}
+wrote <local path>
+index, pci.bus_id, name, pstate, clocks.current.sm [MHz], clocks.current.memory [MHz], power.draw [W], power.limit [W]
+0, 00000000:01:00.0, NVIDIA GeForce RTX 3090 Ti, P0, 225 MHz, 10501 MHz, 67.56 W, 900.00 W
+1, 00000000:02:00.0, NVIDIA TITAN Xp, P0, 1885 MHz, 5702 MHz, 101.07 W, 250.00 W
+probe rc=0

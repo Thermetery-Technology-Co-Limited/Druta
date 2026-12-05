@@ -1,0 +1,17 @@
+﻿run,driver,package,card,feedback,readers,reviews,proof,passed
+final-rc7-20261203,581.42,oem2.inf,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-feedback-trial/581-595-control-comparison.md,True
+final-rc7-20261203,581.42,oem2.inf,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-feedback-trial/581-595-control-comparison.md,True
+final-rc7-20261203,581.80,package,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-feedback-trial/581-595-control-comparison.md,True
+final-rc7-20261203,581.80,package,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-feedback-trial/581-595-control-comparison.md,True
+final-rc7-20261203,566.36,package,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/compact-feedback-control-provenance.json,True
+final-rc7-20261203,566.36,package,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/compact-feedback-control-provenance.json,True
+final-rc7-20261203,572.83,oem36.inf,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/compact-feedback-control-provenance.json,True
+final-rc7-20261203,572.83,oem36.inf,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/compact-feedback-control-provenance.json,True
+final-rc7-20261203,516.94,oem38.inf,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/516.94-feedback-control-get-trace.json,True
+final-rc7-20261203,516.94,oem38.inf,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/516.94-feedback-control-get-trace.json,True
+final-rc7-20261203,576.80,package,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/compact-feedback-control-provenance.json,True
+final-rc7-20261203,576.80,package,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-followup/compact-feedback-control-provenance.json,True
+final-rc7-20261203,617.42,oem27.inf,3090Ti,Active CONTROL policy 2 upper Q12 4424 to 4423 to 4424. All 14 rows matched and the session closed cleanly.,Passed,Passed,feedback-cycle/live-rc7-61742-3090Ti/receipt.json,True
+final-rc7-20261203,595.72,oem30.inf,3090Ti,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-feedback-trial/581-595-control-comparison.md,True
+final-rc7-20261203,472.12,oem37.inf,TitanXp,Firmware default W (active CONTROL field absent in traced classes 0/3),Passed,Passed,firmware-feedback-trial/472.12-control-comparison.md,True
+final-rc7-20261203,381.65,package,TitanXp,Firmware default W (active CONTROL field absent in traced board class 0),Configured PCIe target N (accepted unavailable); thermal passed,Passed,firmware-followup/381.65-post-ddu-read-binding.json,True

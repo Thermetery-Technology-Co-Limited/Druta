@@ -69,6 +69,7 @@ def legacy_packet(*, packet_bytes=716, size_word=716, command=LEGACY_CMD, parame
                   marks=(4455, 6677)):
     def make():
         words = (u32 * (packet_bytes // 4))()
+        words[0], words[3] = 0x4e564441, 0x4e562a2a
         words[2], words[14], words[15], words[17] = size_word, command, parameter_bytes, record
         words[12], words[13] = marks
         return words
@@ -84,6 +85,7 @@ def header(packet_bytes, parameter_bytes, *, command=A612, marks=(9988, 7766)):
 
 def legacy_header(marks=(4455, 6677)):
     words = [0] * 17
+    words[0], words[3] = 0x4e564441, 0x4e562a2a
     words[2], words[14], words[15] = 716, LEGACY_CMD, 648
     words[12], words[13] = marks
     return words
@@ -147,11 +149,13 @@ class HookRig(TransportRig):
     """
 
     def __init__(self, steps=(), *, rounds=None, status=0, arch=7, power=True, volt=True, fail_protect=False,
-                 python_nvapi_ok=True, **kw):
+                 python_nvapi_ok=True, power_info=False, **kw):
         self.rounds = [list(steps)] if rounds is None else [list(r) for r in rounds]
         self.getter_status = status
         self.fail_protect = fail_protect
         self.python_nvapi_ok = python_nvapi_ok
+        self.power_info = power_info
+        self.volt_v1_only = False
         self.errors = []
         self.probe = lambda: False
         self.enter = None
@@ -219,11 +223,18 @@ class HookRig(TransportRig):
                 if self.on_getter:
                     self.on_getter()
                 self.calls.append(armed(self.probe()))
+                if name == "VoltRailsCtlGet" and self.volt_v1_only and u32.from_address(block).value == 0x20AC8:
+                    return -9  # NVAPI_INCOMPATIBLE_STRUCT_VERSION; no driver escape is issued.
                 script = self.built[self.getter_calls] if self.getter_calls < len(self.built) else []
                 self.getter_calls += 1
                 for step, _, escape in script:
                     self._issue(step, escape)
                     self.calls.append(armed(self.probe()))
+                if self.power_info and name == "PowerPolInfo":
+                    info = NV._PwrPolInfo.from_address(block)
+                    info.valid = info.count = 1
+                    row = info.entries[0]
+                    row.min_pcm, row.def_pcm, row.max_pcm = 73333, 100000, 125556
             except BaseException as exc:
                 self.errors.append(repr(exc))
             return self.getter_status
@@ -520,9 +531,46 @@ class PythonPatchBytesTests(HookCase):
 # ---- the legacy capture -----------------------------------------------------------------------
 
 class LegacyCaptureTests(HookCase):
+    def v1_capture(self, rig):
+        # Shipped Python requests v1 directly. The native reader negotiates v2, then v1.
+        rig.volt_v1_only = True
+
+        def inspect(gpu):
+            result = outcome(lambda: capture_legacy(gpu))
+            return result, list(rig.calls), rig.state()
+
+        python, core = self.sides(rig, inspect)
+        result, calls, state = python
+        v2_probe = [("VoltRailsCtlGet", HANDLE, 0x20AC8, 1), armed(True)] if calls else []
+        self.assertEqual(core, (result, v2_probe + calls, state))
+        self.assertFalse(rig.after["installed"])
+        self.assertFalse(rig.after["patched"])
+        return python
+
+    def test_native_v2_success_does_not_probe_v1(self):
+        def response():
+            packet = legacy_packet(packet_bytes=976, size_word=976, parameter_bytes=908,
+                                   command=0x2080B213, record=0)()
+            packet[18] = 1
+            return packet
+
+        rig = HookRig([owner(response)])
+        rig.reset()
+        gpu = rig.native_gpu()
+        try:
+            gpu.capabilities()
+            rig.calls.clear()
+            self.assertEqual(capture_legacy(gpu), (list(response()[:17]), FIELDS))
+            self.assertEqual(rig.calls, [("VoltRailsCtlGet", HANDLE, 0x20AC8, 1), armed(True),
+                escape_log(976, 976, 0x2080B213, 908, (4455, 6677)), armed(False)])
+            self.assertEqual(rig.state(), [True])
+            self.assertFalse(native.hook_test_state()["installed"])
+        finally:
+            gpu.close()
+
     def test_the_716_byte_get_with_one_record(self):
         rig = HookRig([owner(legacy_packet())])
-        (_, transport), calls, unchanged = self.both(rig, capture_legacy)
+        (_, transport), calls, unchanged = self.v1_capture(rig)
         self.assertEqual(transport, (legacy_header(), FIELDS))
         self.assertEqual(calls, [LEGACY_GETTER_CALL, armed(True), legacy_log(), armed(False)])
         self.assertEqual(unchanged, [True])
@@ -539,46 +587,46 @@ class LegacyCaptureTests(HookCase):
         for label, make in shapes.items():
             with self.subTest(label):
                 rig = HookRig([owner(make)])
-                (_, transport), calls, unchanged = self.both(rig, capture_legacy)
+                (_, transport), calls, unchanged = self.v1_capture(rig)
                 self.assertIsNone(transport)
                 self.assertEqual(calls[-1], armed(False))  # never re-armed
                 self.assertEqual(unchanged, [True])
 
     def test_never_rearmed_so_a_second_get_is_not_inspected(self):
         rig = HookRig([owner(legacy_packet()), owner(legacy_packet(marks=(1, 2)))])
-        (_, transport), calls, _ = self.both(rig, capture_legacy)
+        (_, transport), calls, _ = self.v1_capture(rig)
         self.assertEqual(transport, (legacy_header(), FIELDS))
         self.assertEqual(calls, [LEGACY_GETTER_CALL, armed(True), legacy_log(), armed(False),
                                  legacy_log(marks=(1, 2)), armed(False)])
 
     def test_an_unrelated_escape_first_defeats_it(self):
         rig = HookRig([ARCH_STEP, owner(legacy_packet())])
-        (_, transport), calls, _ = self.both(rig, capture_legacy)
+        (_, transport), calls, _ = self.v1_capture(rig)
         self.assertIsNone(transport)
         self.assertEqual(calls[1:], [armed(True), ARCH_LOG, armed(False), legacy_log(), armed(False)])
 
     def test_a_foreign_thread_first_defeats_it(self):
         rig = HookRig([foreign(legacy_packet(marks=(1, 2))), owner(legacy_packet())])
-        (_, transport), calls, _ = self.both(rig, capture_legacy)
+        (_, transport), calls, _ = self.v1_capture(rig)
         self.assertIsNone(transport)
         self.assertEqual(calls[1:], [armed(True), legacy_log(marks=(1, 2), main=False), armed(False),
                                      legacy_log(), armed(False)])
 
     def test_two_found_gets_give_no_transport(self):
         rig = HookRig([owner(legacy_packet()), forced(legacy_packet(marks=(1, 2)))])
-        (_, transport), _, _ = self.both(rig, capture_legacy)
+        (_, transport), _, _ = self.v1_capture(rig)
         self.assertIsNone(transport)
 
     def test_nonzero_getter_status(self):
         rig = HookRig([owner(legacy_packet())], status=-5)
-        (_, transport), calls, _ = self.both(rig, capture_legacy)
+        (_, transport), calls, _ = self.v1_capture(rig)
         self.assertIsNone(transport)
         self.assertEqual(calls[2], legacy_log())
 
     def test_no_generation_gate(self):
         # Only nvapi.ok and VoltRailsCtlGet gate the legacy capture.
         rig = HookRig([owner(legacy_packet())], arch=NO_POLICY_ARCH, power=False)
-        (_, transport), _, _ = self.both(rig, capture_legacy)
+        (_, transport), _, _ = self.v1_capture(rig)
         self.assertEqual(transport, (legacy_header(), FIELDS))
 
     def test_preconditions_install_no_hook(self):
@@ -592,7 +640,7 @@ class LegacyCaptureTests(HookCase):
         for label, kw in cases.items():
             with self.subTest(label):
                 rig = HookRig([owner(legacy_packet())], **kw)
-                (_, transport), calls, _ = self.both(rig, capture_legacy)
+                (_, transport), calls, _ = self.v1_capture(rig)
                 self.assertIsNone(transport)
                 self.assertEqual(calls, [])
 
@@ -605,6 +653,100 @@ NOTHING_SEEN = ("raised", "ValueError", "unsupported current-policy transport: n
 
 
 class RmPowerTransportTests(HookCase):
+    def test_legacy_dispatch_needs_both_power_gets_on_the_same_object_and_a_valid_role(self):
+        def get(cmd, object_id=0x404):
+            def make():
+                words = (u32 * (13592 // 4))()
+                words[:5] = [0x4e564441, 0x10002, 13592, 0x4e562a2a, 0x07000047]
+                words[12:14] = [object_id, cmd]
+                return words
+            return owner(make)
+
+        role, info = get(0x20802612), get(0x20802618)
+        for steps, valid_role, status, qualified in [
+            ([role, info], True, 0, True),
+            ([role], True, 0, False),
+            ([info, role], True, 0, False),
+            ([role, get(0x20802618, 0x405)], True, 0, False),
+            ([role, info], False, 0, False),
+            ([role, info], True, -1, False),
+        ]:
+            rig = HookRig(steps, power_info=valid_role, status=status)
+            (_, (result, (stored, _, _))) = self.sides(rig, transport_then_cache)
+            self.assertIsNone(stored)
+            if qualified:
+                self.assertEqual(result[:2], ("raised", "CurrentLimitUnsupported"))
+                self.assertIn("legacy power-policy envelope", result[2])
+            else:
+                self.assertEqual(result, NOTHING_SEEN)
+
+    def test_passive_board_info_requires_returned_role_mask_definition_and_public_bounds(self):
+        class Board(ctypes.Structure):
+            _fields_ = [(k, u32) for k in ("size", "policy", "minimum", "rated", "maximum")] + [
+                ("past", ctypes.c_uint8), ("upcoming", ctypes.c_uint8),
+                ("lower", ctypes.c_uint16), ("upper", ctypes.c_uint16)]
+
+        def request(command):
+            def make():
+                words = (u32 * (0x3518 // 4))()
+                words[:5] = [0x4e564441, 0x10002, 0x3518, 0x4e562a2a, 0x07000047]
+                words[12:14] = [0x999, command]
+                return words
+            return owner(make)
+
+        class ReplyRig(HookRig):
+            def _fake_gdi(self):
+                handlers = super()._fake_gdi()
+                forward = handlers[ESCAPE]
+
+                @KMT
+                def reply(pointer):
+                    forward(pointer)
+                    e = NV.GPU._Escape.from_address(pointer)
+                    words = (u32 * (0x3518 // 4)).from_address(e.pPrivateDriverData)
+                    words[11] = 1
+                    if words[13] == P2612:
+                        words[14] = 0 if self.fault == "role" else 1
+                        return 0
+                    words[14] = 0x130
+                    words[15] = 0 if self.fault == "mask" else 1 << 9
+                    words[21] = 9
+                    start = (0x70 + 68 * 9) // 4
+                    words[start:start + 8] = [0x30, 1 if self.fault == "unit/type" else 0,
+                        73333, 100000, 120000 if self.fault == "public limits" else 125556,
+                        0xffffffff, 0x0c00072b, 0x1080]
+                    if self.fault == "short return":
+                        e.PrivateDriverDataSize -= 4
+                    if self.fault == "failed return":
+                        return -1
+                    return 0
+                handlers[ESCAPE] = reply
+                return handlers
+
+        for fault in (None, "role", "mask", "unit/type", "public limits", "short return", "failed return"):
+            with self.subTest(fault=fault):
+                rig = ReplyRig([request(P2612), request(0x20802618)], power_info=True)
+                rig.fault = fault
+                rig.reset()
+                gpu = rig.native_gpu()
+                try:
+                    gpu.capabilities()
+                    board = Board(size=ctypes.sizeof(Board))
+                    read = native.load().dc_cl_legacy_board_info
+                    read.argtypes = [ctypes.c_void_p, ctypes.POINTER(Board), ctypes.c_void_p]
+                    status = read(gpu._handle, ctypes.byref(board), None)
+                    if fault is None:
+                        self.assertEqual(status, 0)
+                        self.assertEqual((board.policy, board.minimum, board.rated, board.maximum,
+                                          board.past, board.upcoming, board.lower, board.upper),
+                                         (9, 73333, 100000, 125556, 43, 7, 3072, 4224))
+                    else:
+                        self.assertNotEqual(status, 0)
+                        self.assertEqual(board.rated, 0)
+                    self.assertEqual(rig.errors, [])
+                finally:
+                    gpu.close()
+
     def test_a_fresh_capture_is_cached_and_the_choice_cleared(self):
         rig = HookRig([ARCH_STEP, owner(power_packet())])
         (_, (result, (stored, choice, seen))), calls, _ = self.both(rig, transport_then_cache)
@@ -691,7 +833,7 @@ class RmPowerTransportTests(HookCase):
 
 class TransportLayoutsTests(HookCase):
     def test_captured_keys_return_the_layout_and_its_fallbacks(self):
-        for command, packet_bytes, parameter_bytes, count in ((A612, 54420, 54352, 3), (P2612, 3548, 3480, 1)):
+        for command, packet_bytes, parameter_bytes, count in ((A612, 54420, 54352, 3), (P2612, 3548, 3480, 2)):
             with self.subTest(command=hex(command), packet_bytes=packet_bytes):
                 key = (command, packet_bytes, parameter_bytes)
                 rig = HookRig([ARCH_STEP, owner(power_packet(packet_bytes, parameter_bytes, command=command))])

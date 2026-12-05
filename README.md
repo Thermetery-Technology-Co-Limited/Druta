@@ -2,16 +2,13 @@
 
 **Native C++ build.** See [HANDOFF.md](HANDOFF.md) for Windows builds and validation.
 
-**Version 1.9.3** is the current native prerelease. It supersedes 1.9.2 and restores
-the extended XOC board-power slider on Ampere cards that report the validated
-extended RM26 layout. See the [1.9.3 release notes](releases/RELEASE-NOTES-1.9.3.md).
+Future releases use the C++ frontend. The Python frontend is deprecated.
+Python remains supported for plug-in experiment scripts.
 
-**Version 1.9.1** — latest stable release, [release notes](releases/RELEASE-NOTES-1.9.1.md).
-Supersedes 1.8.1 and the 1.9 prereleases. Adds registry/BIOS overrides with
-durable Undo, session-only live voltage and power-saving controls, extended
-power requests and Pascal core current limits, profiles and Undo across the
-tuning controls, Ampere GA102 table support, and an Advanced tab that groups
-everything beyond daily tuning by scope.
+**Version 1.10.3** is the latest stable release of the native C++ application.
+Max it reaches the XOC board-power limit, board power and policies stay
+available during a V/F hold, and older drivers gain board-power and feedback
+controls. See the [1.10.3 release notes](releases/RELEASE-NOTES-1.10.3.md).
 
 See the [release-note archive](releases/README.md) for earlier versions.
 

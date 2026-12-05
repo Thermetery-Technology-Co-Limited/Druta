@@ -34,6 +34,66 @@ std::int64_t floor_div(std::int64_t a, std::int64_t b) {
     return q;
 }
 
+// Infer the spacing of the adapter's evaluated GPU V/F points when NVML
+// cannot enumerate lockable clocks. Some adjacent points skip several bins,
+// and many top points share a frequency. Only a regular, unshaped curve with
+// a run of adjacent bins and whole-bin gaps across its full range qualifies.
+std::optional<std::uint32_t> curve_grid_khz(VfCurve& curve) {
+    const auto layout = curve.layout();
+    if (!layout || !layout->freq_div) return {};
+    const auto reading = curve.read_vf_curve();
+    if (!reading.points || reading.points->size() != layout->gpu_idx.size() || reading.points->empty()) return {};
+    const auto& points = *reading.points;
+    std::vector<double> frequencies;
+    for (const auto& point : points) {
+        const double khz = point.freq_mhz * 1000;
+        if (point.delta_khz != points.front().delta_khz || !std::isfinite(khz) || khz <= 0 ||
+            (!frequencies.empty() && khz < frequencies.back())) return {};
+        if (frequencies.empty() || khz != frequencies.back()) frequencies.push_back(khz);
+    }
+    if (frequencies.size() < 8) return {};
+    std::vector<double> gaps;
+    for (size_t i = 1; i < frequencies.size(); ++i) gaps.push_back(frequencies[i] - frequencies[i-1]);
+    const double smallest = *std::min_element(gaps.begin(), gaps.end());
+    // Some NVAPI curves round to whole MHz in the wire domain (half MHz for GPC2CLK).
+    const double resolution = 1000.0 / layout->freq_div;
+    unsigned adjacent = 0, longest = 0;
+    double adjacent_span = 0, seed = 0;
+    for (double gap : gaps) {
+        if (gap > smallest + resolution) { adjacent = 0; adjacent_span = 0; continue; }
+        adjacent_span += gap;
+        if (++adjacent > longest) { longest = adjacent; seed = adjacent_span / adjacent; }
+    }
+    if (longest < 7 || seed < 5000 || seed > 30000) return {};
+    // Infer the integer distance between each pair before fitting the full
+    // span. Rounding individual frequencies would accumulate quantization error.
+    std::vector<double> bins{0.0};
+    bool has_skipped_bin = false;
+    for (double gap : gaps) {
+        const double count = std::round(gap / seed);
+        if (count < 1 || std::abs(gap - count * seed) > resolution + count * resolution / longest) return {};
+        if (count > 1) has_skipped_bin = true;
+        bins.push_back(bins.back() + count);
+    }
+    // A uniformly sampled voltage ramp alone could be stepping by two or more
+    // physical bins. Require the same spacing to explain sparse rows as well.
+    if (!has_skipped_bin) return {};
+    // The difference of two rounded readings can be off by one quantum.
+    // Intersect the step intervals from *all* pairs. A single step and phase
+    // must explain every frequency, including the points that skip bins.
+    double low = 5000, high = 30000;
+    for (size_t end = 1; end < bins.size(); ++end) {
+        for (size_t start = 0; start < end; ++start) {
+            const double span = frequencies[end] - frequencies[start];
+            const double count = bins[end] - bins[start];
+            low = std::max(low, (span - resolution) / count);
+            high = std::min(high, (span + resolution) / count);
+            if (low > high) return {};
+        }
+    }
+    return static_cast<std::uint32_t>(std::round((low + high) / 2));
+}
+
 }  // namespace
 
 MemOffsetScale Clocks::mem_offset_scale() const {
@@ -82,14 +142,11 @@ std::uint32_t Clocks::clock_step_khz() {
         const std::uint32_t span = best.back() - best.front();
         if (span > 0) step = static_cast<std::uint32_t>(std::nearbyint(span * 1000.0 / static_cast<double>(best.size() - 1)));
     }
-    // 5-30 MHz brackets every NVIDIA grid known; outside it the constant is safer.
-    if (!step || !*step || !(5000 <= *step && *step <= 30000)) {
-        step_cache_ = kVfStepKhz;
-        step_measured_ = false;
-    } else {
-        step_cache_ = *step;
-        step_measured_ = true;
-    }
+    // Keep the NVML grid authoritative when it is available. Otherwise a
+    // validated V/F lattice supplies independent evidence on older drivers.
+    step_measured_ = step && *step >= 5000 && *step <= 30000;
+    if (!step_measured_) step = curve_grid_khz(curve_);
+    step_cache_ = step.value_or(kVfStepKhz);
     return *step_cache_;
 }
 
@@ -223,7 +280,9 @@ Outcome Clocks::set_clock_offset(std::uint32_t ctype, double mhz, bool preserve_
     if (static_cast<double>(units) != scaled || units % step != 0)
         return {false, dom + " offset " + g_format(mhz, true) + " " + unit + " is not representable; use multiples of " +
                            g_format(static_cast<double>(step) / scale, false) + " " + unit};
-    std::optional<OffsetRange> rng = telemetry_.offset_range(ctype);
+    const auto before = telemetry_.read_offset(ctype);
+    const auto& rng = before.range;
+    if (before.ambiguous) return {false, dom + " offset readbacks disagree or are unavailable. No write issued"};
     if (modern && ctype == 2 && !rng) return {false, "memory offset range/readback is unavailable; no write issued"};
     std::int64_t lo, hi;
     if (rng) {
@@ -246,7 +305,13 @@ Outcome Clocks::set_clock_offset(std::uint32_t ctype, double mhz, bool preserve_
     if (shape && ctype == 0 && !old_core) shape.reset();
     // Re-sending the offset already stored is what flattened this card.
     if (shape && rng && rng->current == units) return {true, dom + " offset set to " + g_format(mhz, true) + " " + unit};
+    if (shape && before.pair) {
+        const auto check = telemetry_.read_offset(ctype);
+        if (!check.range || !check.pair || !before.pair->same_reading(*check.pair))
+            return {false, dom + " offset baseline changed during V/F capture. No write issued"};
+    }
     Outcome result;
+    bool verify_nvml = false;
     if (!modern) {
         result = set_pstate20_offset(ctype, units, mhz, unit);
     } else {
@@ -262,17 +327,28 @@ Outcome Clocks::set_clock_offset(std::uint32_t ctype, double mhz, bool preserve_
             result = set_pstate20_offset(ctype, units, mhz, unit);
         } else if (st != 0) {
             result = {false, dom + " offset failed: " + nv.errstr(st)};
-        } else if (ctype == 2) {
-            std::optional<OffsetRange> readback = telemetry_.offset_range(ctype);
-            if (!readback)
-                result = {false, "memory offset was sent, but readback failed"};
-            else if (readback->current != units)
-                result = {false, "mem offset requested " + g_format(mhz, true) + " " + unit + ", but the driver reported " +
-                                     g_format(static_cast<double>(readback->current) / scale, true) + " " + unit};
-            else
-                result = {true, dom + " offset set to " + g_format(mhz, true) + " " + unit};
         } else {
             result = {true, dom + " offset set to " + g_format(mhz, true) + " " + unit};
+            verify_nvml = ctype == 2 || shape.has_value() || before.pair.has_value();
+        }
+    }
+    if (result.ok && (before.pair || verify_nvml)) {
+        // Read the verified request through the same interface used by subsequent Apply and Undo.
+        // An exact P0 change from a known baseline can explain a stale NVML reply without a SET.
+        auto after = telemetry_.read_offset(ctype);
+        if (before.pair && !after.pair) after = telemetry_.read_offset(ctype);
+        const bool verified = before.pair
+            ? telemetry_.confirm_paired_offset(ctype, before, after, static_cast<std::int32_t>(units))
+            : after.range && after.range->current == units;
+        if (!verified) {
+            if (!after.range || after.range->current == units ||
+                (before.pair && (!after.pair || !before.pair->same_layout(*after.pair))))
+                result = {false, (ctype == 2 ? std::string("memory") : dom) + " offset was sent, but readback failed"};
+            else
+                result = {false, dom + " offset requested " + g_format(mhz, true) + " " + unit + ", but the driver reported " +
+                                     g_format(static_cast<double>(after.range->current) / scale, true) + " " + unit};
+        } else if (verify_nvml && before.pair && after.pair->nvml.current != units) {
+            result.message += " (verified by NVAPI Pstates20)";
         }
     }
     if (!shape) return result;

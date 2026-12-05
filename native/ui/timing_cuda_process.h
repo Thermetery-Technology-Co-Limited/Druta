@@ -20,6 +20,8 @@ public:
     virtual bool start(const std::string& slot,unsigned max_duration_ms,std::string& error)=0;
     virtual TimingCudaProcessStatus poll()=0;
     virtual TimingCudaProcessStatus stop(unsigned grace_ms,unsigned terminate_wait_ms)=0;
+    // Allow bounded time for the driver to release buffers and its context.
+    TimingCudaProcessStatus stop_capture() { return stop(3000,1000); }
     virtual bool pending()const=0;
 };
 std::unique_ptr<TimingCudaProcess> make_timing_cuda_process(const std::wstring& absolute_worker_exe);

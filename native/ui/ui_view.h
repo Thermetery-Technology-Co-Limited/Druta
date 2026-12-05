@@ -9,6 +9,7 @@
 #include "app_actions.h"
 #include "scoped_profile_view.h"
 #include "profile_catalog_view.h"
+#include "quick_profiles.h"
 #include "frequency_lock_view.h"
 #include "power_integral_view.h"
 #include "power_weights_view.h"
@@ -50,6 +51,38 @@ struct ViewState {
     ScopedProfileViewState scoped_profile_view;
     ProfileCatalogViewState profile_catalog_view;
     std::vector<ProfileCatalogIntent> profile_catalog_intents;
+    struct ClassicProfileBar {
+        struct Selection {
+            std::uint64_t generation;
+            std::string id, name;
+            ProfileJson document;
+            bool metadata_only;
+        };
+        enum class ApplyState { idle, running, applied, failed };
+        std::optional<Selection> selected;
+        ApplyState apply = ApplyState::idle;
+        std::string status;
+    } classic_profile_bar;
+    using ToolbarSaveRequest = ToolbarProfileSaveRequest;
+    struct ToolbarSaveDraft {
+        std::uint64_t generation = 0;
+        std::array<char, 128> name{};
+        std::optional<std::size_t> slot;
+        std::optional<std::string> expected_slot_id;
+        ProfileScope scope = ProfileScope::daily;
+        bool name_edited = false, scope_chosen = false, awaiting_library = false;
+    } toolbar_save_draft;
+    std::optional<ToolbarSaveRequest> toolbar_save_request;
+    ToolbarSavePreferenceChange toolbar_save_preference_change;
+    bool toolbar_save_pending = false;
+    std::string toolbar_save_status;
+    QuickProfileSlots quick_profiles;
+    bool quick_library_requested = false;
+    std::optional<std::pair<std::size_t, std::string>> quick_profile_assignment;
+    std::string quick_profile_status;
+    std::string startup_profile_id, startup_profile_uuid, startup_profile_slot;
+    std::optional<bool> startup_profile_request;
+    std::string startup_profile_status;
     FrequencyLockViewState frequency_view;
     PowerIntegralViewState power_integral_view;
     PowerWeightsViewState power_weights_view;
@@ -64,6 +97,7 @@ struct ViewState {
     std::optional<uint64_t> automatic_clock_read;
     std::vector<PowerWeightsIntent> power_weights_intents;
     std::shared_ptr<const PowerWeightsData> power_weights_saved;
+    std::shared_ptr<const PowerWeightReceipt> returned_feedback;
     VoltagePolicyViewState voltage_policy_view;
     VoltageTablesViewState voltage_tables_view;
     VoltageLimitsViewState voltage_limits_view;
@@ -74,6 +108,7 @@ struct ViewState {
     bool open_power_saving_requested=false,open_clock_gating_requested=false;
     bool open_voltage_policy_requested=false,open_power_integral_requested=false;
     bool open_voltage_tables_requested=false,open_voltage_limits_requested=false,open_power_weights_requested=false;
+    bool open_board_maximum_requested=false;
     PowerSavingViewState power_saving_view;ClockGatingViewState clock_gating_view;
     std::vector<PowerSavingIntent> power_saving_intents;std::vector<ClockGatingIntent> clock_gating_intents;
     PolicyWorkspaceViewState policy_workspace;
@@ -97,6 +132,7 @@ struct ViewState {
     std::string classic_reset_slot;
     std::shared_ptr<const SessionSnapshot> live;
     bool refresh_requested = false;
+    bool capability_refresh_requested = false;
     bool reconnect_requested = false;
     bool save_profile_requested = false;
     bool load_profile_requested = false;
@@ -156,8 +192,14 @@ struct ViewState {
     // Classic log lines the released frontend writes besides command results
     // (backend status, curve reads). after_log_id orders them among the
     // session log; ok empty prints untagged.
-    struct ClassicLogLine { uint64_t after_log_id = 0; std::string text; std::optional<bool> ok; };
+    struct ClassicLogLine {
+        uint64_t after_log_id = 0;
+        std::string text;
+        std::optional<bool> ok;
+        bool log_only = false;
+    };
     std::vector<ClassicLogLine> classic_log_lines;
+    std::map<uint32_t, std::string> classic_clock_patterns;
     uint64_t classic_backend_logged_generation = 0;
     uint64_t observed_curve_revision = 0;
     uint64_t acknowledged_curve_action = 0;
@@ -185,6 +227,7 @@ struct ViewState {
     bool i2c_save_profile_requested = false, i2c_load_profile_requested = false;
     bool i2c_cancel_requested = false;
     bool timing_capture_cancel_requested = false;
+    bool clock_checks_cancel_requested = false;
     std::vector<std::pair<std::string, ControlDraft>> i2c_field_drafts;
     std::vector<I2cField> i2c_field_cache;
     uint64_t i2c_draft_generation = 0, i2c_draft_selection_revision = 0;
@@ -200,6 +243,7 @@ struct ViewState {
 // then scales it once; the host owns font loading and DPI changes.
 void apply_theme(float scale);
 void draw(ViewState& state);
+void mark_catalog_profile_apply(ViewState& state, const ProfileJson& document);
 bool front_clock_capture_ready(const ViewState& state);
 // Shared by the frequency-lock window and Classic's inline Clocks menu block.
 FrequencyLockViewContext frequency_lock_context(const ViewState& state);

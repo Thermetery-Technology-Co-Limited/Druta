@@ -6,6 +6,7 @@
 #include "power_weight_receipt.h"
 #include "power_weight_host.h"
 #include "pascal_clock_fixture.h"
+#include "maxwell_power_receipt_fixture.h"
 #include "profile_io.h"
 #include <windows.h>
 #include <filesystem>
@@ -189,5 +190,114 @@ void clock_revision_receipt_tests() {
                "Returning independent timing overrides to stock restores the complete original evidence");
 
 }
+void maxwell_power_receipt_tests() {
+ auto capture=test::maxwell_power_receipt_capture();
+ const auto original=capture.image;
+ unsigned checksum=0;for(auto byte:original)checksum+=byte;
+ receipt_check(original[0]==0x55&&original[1]==0xaa&&original.size()==4096&&
+               (checksum&0xffu)==0,"Unwrapped Maxwell fixture has a valid complete legacy ROM checksum");
+ auto receipt=make_maxwell_power_receipt(capture,{5,330000,350000});
+ const auto derived=derive_weight_receipt(receipt);
+ receipt_check(derived.maxwell_plan.patches.size()==1,"Maxwell maximum changes through one selected patch");
+ constexpr size_t maximum_at=0x300+0x1f+5*0x2e + 10;
+ const auto& patch=derived.maxwell_plan.patches.front();
+ receipt_check(patch.offset==maximum_at&&patch.before==std::vector<uint8_t>(original.begin()+maximum_at,original.begin()+maximum_at+4)&&
+               std::equal(patch.after.begin(),patch.after.end(),derived.maxwell_plan.expected_image.begin()+maximum_at),
+               "Maxwell registry patch addresses the reviewed maximum in the unwrapped complete image");
+ auto attached=capture;
+ attached.image.assign(0x800+original.size(),0);
+ std::copy_n("NVGI",4,attached.image.begin());
+ std::copy(original.begin(),original.end(),attached.image.begin()+0x800);
+ const auto read_only=inspect_maxwell_power_table(attached.image,3,capture.identity.device_id);
+ receipt_check(read_only.ok&&read_only.rows.size()==1&&
+               read_only.rows.front().row_offset==0x800+maximum_at-10,
+               "Attached wrapped ROM remains available to read-only inspection with an absolute row offset");
+ receipt_reject([&]{make_maxwell_power_receipt(attached,{5,330000,350000});},
+                "Wrapped live image cannot enter Maxwell registry projection");
+ receipt_check(receipt.is_maxwell_power()&&!receipt.is_pascal_clocks()&&receipt.info.empty()&&
+               derived.maxwell_plan.ok&&derived.maxwell_plan.patches.size()==1&&
+               derived.after.size()==receipt.before.size()+1&&
+               derived.maxwell_plan.expected_image!=receipt.image&&capture.image==original,
+               "Maxwell receipt retains original complete image and projects one owned registry addition without INFO");
+ const auto bytes=encode_weight_receipt(receipt);
+ const auto decoded=decode_weight_receipt(bytes);
+ const auto document=ProfileJson::parse(bytes);
+ receipt_check(encode_weight_receipt(decoded)==bytes&&decoded.maxwell_power&&
+               decoded.maxwell_power->policy==5&&decoded.maxwell_power->expected_max_mw==330000&&
+               decoded.maxwell_power->requested_max_mw==350000&&document["requests"].size()==1&&
+               !document.contains("info")&&!document.contains("layout"),
+               "Maxwell format roundtrips exactly one selected raw edit without an INFO dependency");
+ auto changed=document;
+ changed["requests"][0]["expected_max_mw"]=329999;
+ receipt_reject([&]{decode_weight_receipt(changed.dump());},"Changed expected maximum cannot rebase a saved Maxwell edit");
+ changed=document;changed["requests"].push_back(changed["requests"][0]);
+ receipt_reject([&]{decode_weight_receipt(changed.dump());},"Maxwell receipt refuses a second edit");
+ changed=document;changed["requests"][0]["unreviewed"]=1;
+ receipt_reject([&]{decode_weight_receipt(changed.dump());},"Maxwell edit refuses unknown fields");
+ changed=document;auto image_hex=changed["image"].get<std::string>();
+ image_hex[0]=image_hex[0]=='0'?'1':'0';changed["image"]=image_hex;
+ receipt_reject([&]{decode_weight_receipt(changed.dump());},"Tampered complete ROM cannot become the immutable baseline");
+ changed=document;changed["info"]="00";
+ receipt_reject([&]{decode_weight_receipt(changed.dump());},"Maxwell receipt cannot acquire INFO evidence");
+
+ Temp directory;
+ create_weight_receipt(directory.path,receipt);
+ receipt_check(discover_weight_receipt(directory.path,receipt.identity.slot,receipt.uuid)->id==receipt.id,
+               "Maxwell receipt publishes a discoverable recovery pointer");
+ auto tampered=receipt;tampered.maxwell_power->requested_max_mw=351000;
+ receipt_reject([&]{save_weight_receipt(directory.path,tampered);},"Requested maximum is immutable after journaling");
+ tampered=receipt;tampered.image[0x250]++;tampered.image[0x200]--;
+ receipt_reject([&]{save_weight_receipt(directory.path,tampered);},
+                "Even a checksum-correct unrelated original image change cannot rebase the journal");
+ tampered=receipt;tampered.before.front().bytes[0]^=1;
+ receipt_reject([&]{save_weight_receipt(directory.path,tampered);},"Owned registry baseline is immutable after journaling");
+ receipt.issued_names.push_back(derived.after.back().name);
+ receipt.phase="writing";receipt.uncertain=true;
+ save_weight_receipt(directory.path,receipt);
+ receipt_check(read_weight_receipt(directory.path,receipt.id).issued_names==receipt.issued_names,
+               "Maxwell recovery journal durably records an issued registry name");
+ receipt.phase="removed";receipt.uncertain=false;receipt.restoring=true;
+ save_weight_receipt(directory.path,receipt);
+ receipt_check(clear_active_weight_receipt(directory.path,receipt)&&
+               !discover_weight_receipt(directory.path,receipt.identity.slot,receipt.uuid),
+               "Verified Maxwell removal retires only its matching active pointer");
+
+ auto no_op=make_maxwell_power_receipt(capture,{5,330000,330000});
+ const auto same=derive_weight_receipt(no_op);
+ receipt_check(no_op.is_maxwell_power()&&same.maxwell_plan.ok&&same.maxwell_plan.patches.empty()&&
+               same.maxwell_plan.expected_image==original&&same.after.size()==capture.registry->size(),
+               "Same-value Maxwell edit has no patches or registry additions");
 }
-int main(){receipt_tests();clock_revision_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}
+}
+void original_range_receipt_tests() {
+ Temp directory;
+ const auto environment_size=GetEnvironmentVariableW(L"LOCALAPPDATA",nullptr,0);
+ std::wstring previous(environment_size,L'\0');
+ if(environment_size) previous.resize(GetEnvironmentVariableW(L"LOCALAPPDATA",previous.data(),environment_size));
+ struct RestoreEnvironment {
+  const std::wstring& value;
+  ~RestoreEnvironment(){_wputenv_s(L"LOCALAPPDATA",value.c_str());}
+ } restore{previous};
+ receipt_check(_wputenv_s(L"LOCALAPPDATA",directory.path.c_str())==0,"Isolate receipt lookup");
+ const auto capture=test::maxwell_power_receipt_capture();
+ receipt_check(original_power_range_image(capture)==capture.image,"Verified absent returns selected current image");
+ auto unknown=capture;
+ unknown.registry->push_back({L"RomOverride00",3,{0}});
+ receipt_reject([&]{original_power_range_image(unknown);},"Unowned override suppresses baseline");
+ auto receipt=make_maxwell_power_receipt(capture,{5,330000,350000});
+ const auto expected=derive_weight_receipt(receipt);
+ create_weight_receipt({},receipt);
+ receipt_reject([&]{original_power_range_image(capture);},"Pending native receipt suppresses baseline");
+ receipt.phase="active";
+ save_weight_receipt({},receipt);
+ auto current=capture;
+ current.image=expected.maxwell_plan.expected_image;
+ current.registry=expected.after;
+ receipt_check(original_power_range_image(current)==capture.image,"Verified native active returns original saved image");
+ current.registry->back().bytes[0]^=1;
+ receipt_reject([&]{original_power_range_image(current);},"Changed registry suppresses saved original");
+ current.registry=expected.after;
+ current.image.back()^=1;
+ receipt_reject([&]{original_power_range_image(current);},"Changed running image suppresses saved original");
+}
+int main(){original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}

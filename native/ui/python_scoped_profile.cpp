@@ -62,6 +62,11 @@ ProfileJson import_python_rail_profile(const J& d,const ScopedSnapshot& live,con
  }
  (void)plan_scoped_profile(out,live,writing);return out;
 }
+bool derived_named_current(const PythonPowerRow& r){
+ return r.named_current&&!r.board&&r.unit==std::optional<std::string>("mA")&&r.consistent&&r.maximum>0&&r.minimum<=r.maximum&&r.requested>r.maximum&&r.requested<UINT32_MAX;}
+bool python_power_selected(const PythonPowerProfile& p,const PythonPowerRow& r){
+ if(p.selected_policies)return std::find(p.selected_policies->begin(),p.selected_policies->end(),r.policy)!=p.selected_policies->end();
+ return !(derived_named_current(r)&&!p.pins.count(r.policy));}
 void validate_python_power_live(const PythonPowerProfile& saved,const ScopedTarget& target,const std::optional<std::vector<PythonPowerRow>>& current,bool peer_preserving){
  target_matches(saved.target,target);
  if(saved.rows.has_value()!=current.has_value())fail("power table availability changed");
@@ -69,7 +74,7 @@ void validate_python_power_live(const PythonPowerProfile& saved,const ScopedTarg
  if(saved.rows->size()!=current->size())fail("power policy identities changed");std::set<uint32_t> seen;
  for(const auto& r:*saved.rows){const PythonPowerRow* live=nullptr;for(const auto& c:*current)if(c.policy==r.policy){if(live)fail("duplicate live policy");live=&c;}
   if(!live||!seen.insert(r.policy).second||r.type!=live->type||r.channel!=live->channel||r.unit!=live->unit||r.minimum!=live->minimum||r.maximum!=live->maximum||r.board!=live->board||r.named_current!=live->named_current)fail("power policy identity, geometry or units changed");
-  const bool selected=!r.board&&(!saved.selected_policies||std::find(saved.selected_policies->begin(),saved.selected_policies->end(),r.policy)!=saved.selected_policies->end());
+  const bool selected=!r.board&&python_power_selected(saved,r);
   if(selected&&(r.writable||r.named_current)&&(r.requested<r.minimum||r.requested>r.maximum))fail("saved policy request is outside its restorable range");
   if(selected&&(saved.selected_policies||r.requested!=live->requested)&&(!live->consistent||!(live->writable||live->named_current)||!live->unit))fail("selected saved policy has no qualified setter");
   const auto p=saved.pins.find(r.policy);if(p!=saved.pins.end()&&(r.board||!live->unit||!live->consistent||!(live->writable||live->named_current)||p->second<r.minimum||p->second>r.maximum))fail("saved pin is not restorable through selected policy");

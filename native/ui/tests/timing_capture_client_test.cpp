@@ -31,7 +31,7 @@ struct FakeCuda final : TimingCudaProcess {
  unsigned starts=0,stops=0,polls=0;bool live=false,early=false,fail_cleanup=false,change_identity_on_stop=false;std::string selected;
  bool start(const std::string& slot,unsigned maximum,std::string&)override{++starts;selected=slot;check(maximum>0&&maximum<=60000,"current capture budget passed to process");live=load_active=true;return true;}
  TimingCudaProcessStatus poll()override{++polls;if(early){live=load_active=false;return {false,true,false,false,"injected early process exit"};}return {live,!live,false,false,{}};}
- TimingCudaProcessStatus stop(unsigned grace,unsigned terminate)override{++stops;check(grace==200&&terminate==1000,"bounded cleanup contract");load_active=false;if(fail_cleanup)return {false,false,true,false,"injected cleanup failure"};live=false;if(change_identity_on_stop)no_uuid=false;return {false,true,false,true,"stopped"};}
+ TimingCudaProcessStatus stop(unsigned grace,unsigned terminate)override{++stops;check(grace==3000&&terminate==1000,"bounded cleanup contract");load_active=false;if(fail_cleanup)return {false,false,true,false,"injected cleanup failure"};live=false;if(change_identity_on_stop)no_uuid=false;return {false,true,false,true,"stopped"};}
  bool pending()const override{return live;}
 };
 #if defined(_MSC_VER)

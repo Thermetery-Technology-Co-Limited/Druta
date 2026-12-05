@@ -1,0 +1,140 @@
+{
+  "date": "2026-12-03",
+  "pcie_register": "0x8c040",
+  "pcie_samples": [
+    {
+      "driver": "516.94",
+      "adapter": "NVIDIA GeForce RTX 3090 Ti",
+      "vbios": "94.02.a0.00.a7",
+      "native_architecture": "0x170",
+      "native_implementation": 2,
+      "raw_words": [
+        "0x80405800",
+        "0x80405800"
+      ],
+      "target_code": 0,
+      "target_gen": 4,
+      "gpu_link": {
+        "gen": 4,
+        "width": 8,
+        "max_gen": 4
+      },
+      "root_link": {
+        "gen": 4,
+        "width": 8,
+        "max_gen": 5
+      },
+      "receipt_sha256": "05772fe6fe14f511fe3d23443ac7cb7bf4aab46953b83826d39ed15ee308a1a8"
+    },
+    {
+      "driver": "516.94",
+      "adapter": "NVIDIA TITAN Xp",
+      "vbios": "86.02.3d.00.01",
+      "native_architecture": "0x130",
+      "native_implementation": 2,
+      "raw_words": [
+        "0x80485800",
+        "0x80485800"
+      ],
+      "target_code": 2,
+      "target_gen": 1,
+      "gpu_link": {
+        "gen": 1,
+        "width": 8,
+        "max_gen": 3
+      },
+      "root_link": {
+        "gen": 1,
+        "width": 8,
+        "max_gen": 5
+      },
+      "receipt_sha256": "fdd3ef61c02cdb71542ca114369721ea57a1cb7630b92b7b7d8cb6d19e359ef6"
+    },
+    {
+      "driver": "581.80",
+      "adapter": "NVIDIA GeForce RTX 3090 Ti",
+      "vbios": "94.02.a0.00.a7",
+      "native_architecture": "0x170",
+      "native_implementation": 2,
+      "raw_words": [
+        "0x80405800",
+        "0x80405800"
+      ],
+      "target_code": 0,
+      "target_gen": 4,
+      "gpu_link": {
+        "gen": 4,
+        "width": 8,
+        "max_gen": 4
+      },
+      "root_link": {
+        "gen": 4,
+        "width": 8,
+        "max_gen": 5
+      },
+      "receipt_sha256": "dfc5db922fcb5d87a9867e415cfcdfaf458ce4c2853311303b7c8a555cb27559"
+    },
+    {
+      "driver": "581.80",
+      "adapter": "NVIDIA TITAN Xp",
+      "vbios": "86.02.3d.00.01",
+      "native_architecture": "0x130",
+      "native_implementation": 2,
+      "raw_words": [
+        "0x80485800",
+        "0x80485800"
+      ],
+      "target_code": 2,
+      "target_gen": 1,
+      "gpu_link": {
+        "gen": 1,
+        "width": 8,
+        "max_gen": 3
+      },
+      "root_link": {
+        "gen": 1,
+        "width": 8,
+        "max_gen": 5
+      },
+      "receipt_sha256": "66facfd97d8a8b8f169f95ac7cb9087dcfa8dd33b5b6f5ba290062e1e7b0ca98"
+    }
+  ],
+  "thermal_sample": {
+    "driver": "516.94",
+    "adapter": "NVIDIA TITAN Xp",
+    "vbios": "86.02.3d.00.01",
+    "active_mask": "0x05",
+    "info_bytes_4_to_7": "ff 02 ff ff",
+    "primary_gpu_max": 255,
+    "acoustic_index": 2,
+    "secondary_gpu_max": 255,
+    "acoustic_q8": {
+      "min": 16640,
+      "current": 21504,
+      "max": 23808
+    },
+    "acoustic_celsius": {
+      "min": 65,
+      "current": 84,
+      "max": 93
+    },
+    "info": {
+      "command": "0x2080852a",
+      "size": 1488,
+      "payload_sha256": "7b5a700e258a818fbd9ccd2d6f9f725b82130d94499cd8578604cde263bf2d67"
+    },
+    "status": {
+      "command": "0x2080852c",
+      "size": 1348,
+      "payload_sha256": "0fcfca3d3997f920d07ab48471c1b68d3ebfb028a9e45248180ef0842db51f08"
+    },
+    "receipt_sha256": "43b8b7f72557fe5c154126f1c860b6eff142a8cc2661990b5d1c2a416515fccc",
+    "nvml_gpu_max": {
+      "status": 3,
+      "degreesC": null
+    },
+    "nvml_shutdown_celsius": 99,
+    "nvml_slowdown_celsius": 96,
+    "nvml_receipt_sha256": "348316a7c4cd14e12865534d578c870327494a8f4e7831311a04ecd7cd964573"
+  }
+}

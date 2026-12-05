@@ -248,6 +248,9 @@ DC_API dc_status DC_CALL dc_request_envelopes_get(dc_request_envelopes* out);
 DC_API dc_status DC_CALL dc_gpu_msvdd_domains_get(dc_gpu* gpu, uint32_t which, uint32_t* out,
                                                  size_t capacity, size_t* count);
 
+/* Driver-reported NVML constraints in mW. Absent readings clear all outputs. */
+DC_API dc_status DC_CALL dc_pl_nvml_constraints_read(dc_gpu* gpu, int32_t* has, uint32_t* low, uint32_t* high);
+
 /* One fresh nvmlDeviceGetEnforcedPowerLimit read. DC_OK with *has 0 and *mw 0 when NVML/the export
  * is absent or the call fails; a successful zero is a value. No telemetry sweep or configured/live
  * request fallback. Takes the handle lock. */
@@ -664,7 +667,9 @@ typedef struct dc_mem_offset_scale {
 DC_API dc_status DC_CALL dc_gpu_mem_offset_scale(dc_gpu* gpu, dc_mem_offset_scale* out);
 DC_API uint32_t DC_CALL dc_gpu_memory_offset_step_units(dc_gpu* gpu);
 
-/* clock_step_khz / step_is_measured / max_rise_khz: this card's core-clock grid in kHz. */
+/* Request spacing in kHz for offset snapping and V/F ramps. measured is 1 only
+ * for a grid derived from the driver's independently reported supported clocks.
+ * A curve-derived or fallback spacing returns measured=0. */
 DC_API dc_status DC_CALL dc_gpu_clock_step_khz(dc_gpu* gpu, uint32_t* step_khz, int32_t* measured);
 DC_API dc_status DC_CALL dc_gpu_max_rise_khz(dc_gpu* gpu, uint32_t* khz);
 
@@ -785,6 +790,19 @@ DC_API dc_status DC_CALL dc_gpu_clkdom_step_mhz(dc_gpu* gpu, uint32_t* step_mhz)
 DC_API dc_status DC_CALL dc_gpu_clkdom_delta_inert(dc_gpu* gpu, int32_t has_domain, int64_t domain, int32_t* out);
 DC_API dc_status DC_CALL dc_gpu_clkdom_delta_clears_ceiling(dc_gpu* gpu, int64_t domain, int32_t* out);
 DC_API int32_t DC_CALL dc_gpu_clkdom_offset_slider_offered(dc_gpu* gpu, int64_t control);
+/* Advisory write availability for a discovered domain and the mode from its
+ * latest dc_gpu_clkdom_requests row. Reads cached geometry and driver exports.
+ * The actual setter independently verifies its current request. */
+DC_API dc_status DC_CALL dc_gpu_clkdom_offset_write_capability(dc_gpu* gpu, uint32_t domain, int32_t observed_mode,
+                                                               dc_outcome* out);
+/* Optional read-only historical match for a row from dc_gpu_clkdom_requests.
+ * On DC_OK, out->ok means the selected packet, mode and clock sources match
+ * a previously measured pattern. Bits identify its affected clock groups by
+ * private-domain index. Physical evidence can come from an independent public
+ * getter for that group. The message names the groups. A miss returns ok=0
+ * and a zero mask. A match does not constitute a new test of this adapter. */
+DC_API dc_status DC_CALL dc_gpu_clkdom_known_offset_pattern(dc_gpu* gpu, uint32_t control, int32_t observed_mode,
+                                                            uint32_t* expected_private_mask, dc_outcome* out);
 /* clkdom_pairing(rows): has_rows == 0 reads a snapshot; otherwise live_domains are the rows whose
  * prog_mhz is non-zero. */
 DC_API dc_status DC_CALL dc_gpu_clkdom_pairing(dc_gpu* gpu, int32_t has_rows, const uint32_t* live_domains,
@@ -986,6 +1004,20 @@ DC_API uint32_t DC_CALL dc_cl_max_words(void);
 DC_API dc_status DC_CALL dc_cl_capacity(const dc_power_layout* layout, uint32_t* capacity);
 /* _current_limit_abi: the chosen layout and its index among dc_rm_power_layouts. */
 DC_API dc_status DC_CALL dc_cl_abi(dc_gpu* gpu, dc_power_layout* layout, uint32_t* index, dc_error* error);
+/* Read a typed board definition from the legacy public getter's own response. */
+typedef struct dc_legacy_board_info {
+    uint32_t size, policy, minimum_mw, rated_mw, maximum_mw;
+    uint8_t past_samples, next_samples;
+    uint16_t lower_ratio, upper_ratio;
+} dc_legacy_board_info;
+
+// V1 read-only receipt from the selected adapter's legacy policy getters.
+typedef struct dc_legacy_feedback {
+    uint32_t size, version, board_policy;
+    uint32_t info[865], control[207];
+} dc_legacy_feedback;
+DC_API dc_status DC_CALL dc_cl_legacy_feedback_read(dc_gpu* gpu, dc_legacy_feedback* result, dc_error* error);
+DC_API dc_status DC_CALL dc_cl_legacy_board_info(dc_gpu* gpu, dc_legacy_board_info* result, dc_error* error);
 /* _current_limit_probe_info(layout): the info GET's words for one candidate layout. */
 DC_API dc_status DC_CALL dc_cl_probe_info(dc_gpu* gpu, const dc_power_layout* layout, uint32_t* out, uint32_t capacity,
                                           uint32_t* count, dc_error* error);
@@ -1124,9 +1156,12 @@ DC_API dc_status DC_CALL dc_cl_policy_rows(dc_gpu* gpu, const dc_power_layout* l
  * under the recursive GPU lock and only once a table is in hand. */
 typedef int32_t (DC_CALL *dc_cl_policy_inputs_fn)(void* context, int32_t* has_board_mw, int64_t* board_mw,
                                                   dc_cl_statics* statics);
-/* GPU.read_power_policies: DC_OK with the rows, or DC_E_FAILED with Python's error text in
- * error->message (kind DC_ERR_INVALID; DC_ERR_TRANSIENT is the guard's allocation failure) and no
- * rows, or DC_E_CALLER when inputs returned nonzero (no rows, nothing stored). confirm is
+/* GPU.read_power_policies: DC_OK with the rows. A temporarily unreadable table returns
+ * DC_E_UNAVAILABLE and DC_ERR_TRANSIENT. DC_E_FAILED reports DC_ERR_UNSUPPORTED for a witnessed
+ * legacy power envelope or pre-Pascal policy gap with a qualified nominal NVML board request,
+ * DC_ERR_INVALID for other
+ * table failures, or the guard's DC_ERR_TRANSIENT for an exception. Table failures return no rows
+ * and put the diagnostic in error->message. DC_E_CALLER means inputs returned nonzero. confirm is
  * get_current_limits' callback; inputs must not be NULL. A unique board candidate is stored as
  * GPU._board_policy. */
 DC_API dc_status DC_CALL dc_cl_power_policies_read(dc_gpu* gpu, dc_cl_confirm_fn confirm, void* context,
