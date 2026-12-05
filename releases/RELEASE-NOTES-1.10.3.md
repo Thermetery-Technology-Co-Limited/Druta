@@ -136,5 +136,5 @@ The 1,999 W setting is a software request ceiling; driver, firmware and board
 limits still apply. Request readback does not prove a physical clock, power or
 voltage effect.
 
-This stable release is tagged from the combined release branch. The combined
-changes have not yet been merged into `main`.
+This stable release is tagged from the combined release branch. That branch
+has since been merged into `main` with its files unchanged.
