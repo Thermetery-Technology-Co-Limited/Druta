@@ -1,0 +1,22 @@
+[
+  {
+    "format": "druta-expert-v1",
+    "author": "Jiacheng",
+    "about": "Jiacheng is a 2025 OC World Cup semifinalist and the CEO of Thermetery, the company that made Druta.",
+    "written_for": "Titan Xp",
+    "device_id": "1B02",
+    "vram": "GDDR5X D9VRN",
+    "cooling": "AIR",
+    "title": "2062 MHz at 1.100 V",
+    "description": "Air-cooled benchmark tune. This profile requests 1.100 V for both NVVDD reliability limits and de-flattens the curve to the 1.100 V point. Actual voltage and clock speed depend on the card.",
+    "power_w": 1999,
+    "xoc": true,
+    "core_mhz": 2062,
+    "memory_mhz": 1600,
+    "fan": "maximum",
+    "deflatten_uv": 1100000,
+    "rails": "nvvdd",
+    "vrel_uv": 1100000,
+    "alt_rel_uv": 1100000
+  }
+]
