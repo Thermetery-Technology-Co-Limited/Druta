@@ -9,6 +9,7 @@
 #include "app_actions.h"
 #include "scoped_profile_view.h"
 #include "profile_catalog_view.h"
+#include "expert_view.h"
 #include "quick_profiles.h"
 #include "frequency_lock_view.h"
 #include "power_integral_view.h"
@@ -50,6 +51,7 @@ struct ViewState {
     AppActionsState app_actions;
     ScopedProfileViewState scoped_profile_view;
     ProfileCatalogViewState profile_catalog_view;
+    ExpertView experts;
     std::vector<ProfileCatalogIntent> profile_catalog_intents;
     struct ClassicProfileBar {
         struct Selection {

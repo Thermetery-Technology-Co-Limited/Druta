@@ -679,6 +679,43 @@ host/firmware inputs. Its packets are acquired sequentially, so changing
 firmware votes are not an atomic snapshot. Missing or unknown fields remain
 unavailable or raw; they do not disable ordinary power controls.
 
+## Expert profiles
+
+Use the gold **Expert profiles** button on the Classic profile bar or in the
+Focused header. The first visit asks you to accept the risks. Cancel leaves
+personal profiles available. Druta remembers acceptance on this Windows
+account in `%LOCALAPPDATA%\Druta\expert-terms.json`.
+
+When the window opens, Druta fetches
+[the catalog](https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/catalog.json)
+over HTTPS. It sends no GPU details. A failed or invalid update keeps the
+last catalog for this session, or the bundled copy when offline. Use
+**Show bundled profiles** to see the copy from your build. A successful
+refresh switches back to the GitHub catalog. You can
+[submit a tune on GitHub](https://github.com/Thermetery-Technology-Co-Limited/Druta/tree/main/expert-profiles).
+
+1. Check the model, memory, cooling and requested settings. Only `[DAILY]`
+   indicates intended everyday use. No profile guarantees stability.
+2. Choose **Load for review**. A different PCI Device ID blocks the load
+   unless you choose **Override and stage once**. Missing or conflicting IDs
+   cannot be overridden. A matching ID does not guarantee matching hardware.
+3. For stock profiles, restore stock voltages first. For a profile that
+   changes NVVDD limits, review Vrel and Alt-rel and enable **Rail limits**.
+   Set **XOC session mode** to match the profile. Keep the required modes on
+   through Undo. Undo leaves the session modes as they are.
+4. Run **Preflight**. Review any signed voltage requests. Druta calculates
+   each limit from that field's estimated reference on the selected card.
+   If both are selected, Druta writes them together. Other voltage limits,
+   voltage boost and offsets are left alone. For tunes with clocks, start
+   with a stock curve and check the clock estimate and memory offset for this
+   card. The worker fits the target to the card's clock grid and requires
+   the exact de-flatten voltage point. A de-flattened curve does not force
+   the card to run at that voltage. Actual board power may differ from the
+   requested power limit.
+5. **Apply expert profile** repeats the checks, verifies the requests and
+   keeps grouped Undo for changes. Check the operation log if a step fails.
+   Expert profiles cannot be assigned directly to quick slots or sign-in.
+
 ## Profile catalog, discovery and timing diagnostics
 
 The Classic **Profile** bar shows five numbered buttons. Each applies its

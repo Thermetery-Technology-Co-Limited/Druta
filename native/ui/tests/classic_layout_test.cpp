@@ -123,9 +123,8 @@ void layout(float width, float dpi, bool both_fit) {
     check(state.commands.empty(), "layout changes dispatch no backend commands");
     check(state.advanced_view.drafts.size() >= 2, "partial fixture retains independent domain and rail drafts");
 }
-// Released 1.9.1 gate row: title, details and empty status lines, then the
-// 28 px gate row at y 128 and the tab bar directly under it (no profile row,
-// no rule); the rail badge describes the current adapter's partial rails.
+// The elevated layout has the profile bar directly below the header.
+// A non-elevated session adds an administrator reminder above that bar.
 void gate_row(float dpi) {
     auto s = std::make_shared<SessionSnapshot>();
     s->generation = 4; s->data.connected = true; s->data.reset_controls_available = s->data.max_it_available = true;
@@ -137,6 +136,7 @@ void gate_row(float dpi) {
     // An adapter whose mode states are read: risk score zero, so no banner.
     s->data.xoc_known = s->data.rail_mode_known = true;
     ViewState state; state.preview = false; state.presentation = Presentation::classic; state.live = s; state.controls_unlocked = true;
+    state.app_actions.administrator = true;
     for (int n = 0; n < 3; ++n) frame(state, 1900, dpi);
     auto* root = ImGui::FindWindowByName("Druta workspace");
     ImGuiTabBar* tabs = nullptr;
@@ -226,6 +226,7 @@ void gate_row_spacing(float dpi) {
     s->generation = 6; s->data.connected = true; s->data.reset_controls_available = s->data.max_it_available = true;
     s->data.xoc_known = s->data.rail_mode_known = s->data.rail_writable_known = true;
     ViewState state; state.preview = false; state.presentation = Presentation::classic; state.live = s; state.controls_unlocked = true;
+    state.app_actions.administrator = true;
     for (int n = 0; n < 3; ++n) frame(state, 1900, dpi);
     auto* root = ImGui::FindWindowByName("Druta workspace");
     if (!root) { check(false, "workspace exists for the gate row scan"); return; }

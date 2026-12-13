@@ -1,0 +1,15 @@
+[
+  {
+    "format": "druta-expert-v1",
+    "author": "Druta",
+    "written_for": "Titan Xp",
+    "device_id": "1B02",
+    "cooling": "AIR",
+    "title": "Dummy 1.100 V rail limits",
+    "description": "Untested example. Apply sends real requests for the two NVVDD reliability limits. It leaves clocks, power, fan and all other voltage settings unchanged.",
+    "xoc": false,
+    "rails": "nvvdd",
+    "vrel_uv": 1100000,
+    "alt_rel_uv": 1100000
+  }
+]

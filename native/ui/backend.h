@@ -18,6 +18,7 @@
 
 namespace druta::ui {
 struct TimingViewData;
+struct ExpertRequest;
 struct ClockMonitorData;
 struct ScopedSnapshot;
 struct ScopedProfileRequest;
@@ -78,7 +79,12 @@ struct RailControl {
 };
 // Python apply_vlim with Link ticked: the other field of the same rail, written
 // in the same setter call as Command::rail. Value is the request delta in mV.
-struct RailPartnerRequest { RailId id; double value = 0; std::string expected_binding; };
+struct RailPartnerRequest {
+    RailId id;
+    double value = 0;
+    std::string expected_binding;
+    std::optional<int64_t> expected_request_raw;
+};
 struct PowerPolicy { uint32_t id = 0; std::string label; bool named_current = false; bool core_current = false; ControlState state; std::string binding; std::optional<uint32_t> channel,policy_type; std::optional<double> observed_amps; std::optional<double> limit_amps; /* effective policy limit (Python limit_ma) */
     std::optional<double> observed_watts, limit_watts; /* the same reading and effective limit of a milliwatt row */
     std::optional<double> pinned; /* this session's pin of the request (Python row["pinned"]), in the row's unit */ };
@@ -238,6 +244,7 @@ struct Command {
     std::wstring profile_path;
     std::shared_ptr<const ScopedProfileRequest> scoped_profile;
     std::shared_ptr<const ProfileJson> catalog_profile;
+    std::shared_ptr<const ExpertRequest> expert;
     // Immutable UI-owned display metadata snapshot; never a tuning request.
     std::shared_ptr<const PolicyAnnotations> annotation_snapshot;
     std::wstring timing_helper_path;

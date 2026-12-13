@@ -27,6 +27,7 @@
 #include "curve_profile.h"
 #include "policy_annotation_profile.h"
 #include "profile_capture_request.h"
+#include "expert_download.h"
 #include "profile_startup.h"
 #include "timing_setup_host.h"
 #include <algorithm>
@@ -322,6 +323,7 @@ struct App {
         druta::ui::Command::Operation operation;
         druta::ui::ProfileJson document;
         bool from_toolbar=false;
+        std::shared_ptr<const druta::ui::ExpertRequest> expert;
     };
     std::optional<CatalogPending> catalog_pending;
     std::optional<CatalogPending> capture_pending;
@@ -335,6 +337,7 @@ struct App {
     bool refresh_after_library_read = false;
     std::optional<druta::ui::Command> capture_after_prepare;
     std::future<std::vector<druta::ui::ProfileLibraryEntry>> library_read;
+    std::future<std::vector<druta::ui::ExpertProfile>> expert_read;
     std::optional<uint64_t> history_stage_generation;
     bool library_read_for_history=false;
     druta::ui::TimingSetupHost timing_setup;
@@ -855,6 +858,34 @@ struct App {
         }
         refresh_profile_library();
     }
+    void consume_expert_library() {
+        using namespace druta::ui;
+        auto& e = view.experts;
+        if (!e.accepted) return;
+        if (e.save_acceptance) {
+            e.save_acceptance = false;
+            try { save_expert_acceptance(expert_terms_path()); }
+            catch (const std::exception&) {
+                e.storage_warning = "Could not save your choice. Druta will ask again next time.";
+            }
+        }
+        try {
+            if (e.refresh_requested && !expert_read.valid()) {
+                e.refresh_requested = false;
+                e.source_status.clear();
+                expert_read = std::async(std::launch::async, download_expert_profiles);
+                e.loading = true;
+            }
+            if (expert_read.valid() && expert_read.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                e.loading = false;
+                e.replace_catalog(expert_read.get(), view);
+            }
+        } catch (const std::exception& error) {
+            e.loading = false;
+            e.source_status = std::string(error.what()) + (e.downloaded.empty() ?
+                " Using the bundled profiles." : " Keeping the last successful update.");
+        }
+    }
     void consume_profile_catalog() {
         using namespace druta::ui;
         auto& workspace=view.profile_catalog_view;
@@ -877,7 +908,18 @@ struct App {
                         ok=ok&&annotation_action_ok;
                     }
                 }
-                if(pending.from_toolbar) {
+                if (pending.expert) {
+                    auto& e = view.experts;
+                    if (e.staged == pending.expert) {
+                        const auto& capture = snapshot->profile_capture;
+                        if (pending.operation == Command::Operation::apply_catalog_profile) e.clear_load();
+                        else if (ok && capture && capture->action == pending.actions + 1 &&
+                                 capture->operation == pending.operation && capture->document)
+                            e.checked = capture->document;
+                        else e.checked.reset();
+                        e.status = std::move(message);
+                    }
+                } else if(pending.from_toolbar) {
                     bar.apply=ok?ApplyState::applied:ApplyState::failed;
                     bar.status=std::move(message);
                 } else record_profile_catalog_preflight(workspace,pending.generation,pending.document,
@@ -951,12 +993,27 @@ struct App {
                 }
                 Command command;
                 command.operation=applying?Command::Operation::apply_catalog_profile:Command::Operation::preflight_catalog_profile;
-                command.catalog_profile=std::make_shared<const ProfileJson>(intent.document);
+                if (intent.expert) {
+                    auto& e = view.experts;
+                    if (view.select_slot || view.reconnect_requested || !e.can_submit(*before, *intent.expert))
+                        throw std::runtime_error("The target GPU or profile changed. Load the profile again.");
+                    if (applying && (!view.controls_unlocked || !e.checked || *e.checked != intent.document))
+                        throw std::runtime_error("Unlock tuning controls and preflight the profile again.");
+                    command.expert = intent.expert;
+                    command.return_captured_profile = !applying;
+                    if (applying) command.catalog_profile = e.checked;
+                } else command.catalog_profile=std::make_shared<const ProfileJson>(intent.document);
                 command.annotation_snapshot=std::make_shared<const PolicyAnnotations>(view.policy_annotations);
                 if(before->generation!=workspace.generation || !submit_command(command,before->generation))
                     throw std::runtime_error("GPU session changed or is busy. Try again.");
-                catalog_pending=CatalogPending{before->generation,before->completed_actions,command.operation,intent.document,from_toolbar};
+                catalog_pending=CatalogPending{before->generation,before->completed_actions,command.operation,intent.document,from_toolbar,intent.expert};
                 if(applying) mark_catalog_profile_apply(view,intent.document);
+                if (intent.expert) {
+                    view.experts.checked.reset();
+                    view.experts.status = applying ? "Applying expert profile..." : "Checking this GPU...";
+                    if (applying) workspace.preflight_ok = false;
+                    continue;
+                }
                 if(!from_toolbar) workspace.status=applying?"Applying profile...":"Checking profile...";
                 else if(workspace.preflight_ok) workspace.status="Run preflight again after applying a saved profile.";
                 workspace.preflight_ok=false;
@@ -984,7 +1041,8 @@ struct App {
             } catch(const std::exception& error) {if(!errors.empty())errors+="; ";errors+=path_utf8(path)+": "+error.what();}
             workspace.status=errors.empty()?"Files loaded. Choose included controls and compose to stage.":errors;
         } catch(const std::exception& error) {
-            if(intent.toolbar_generation) {bar.apply=ApplyState::failed;bar.status=error.what();}
+            if(intent.expert) {view.experts.checked.reset();view.experts.status=error.what();}
+            else if(intent.toolbar_generation) {bar.apply=ApplyState::failed;bar.status=error.what();}
             else {workspace.preflight_ok=false;workspace.status=error.what();}
         }
     }
@@ -1452,6 +1510,7 @@ struct App {
     }
     void consume_actions() {
         consume_app_actions();
+        if (!closing) consume_expert_library();
         if (!session || closing) { view.commands.clear(); return; }
         consume_quick_profile_assignment();
         consume_toolbar_save_preferences();
@@ -2131,6 +2190,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     app.view.app_actions.administrator=administrator;
     app.view.app_actions.status=elevation_status;
     app.view.controls_unlocked=administrator;
+    try { app.view.experts.accepted = druta::ui::expert_terms_accepted(druta::ui::expert_terms_path()); }
+    catch (const std::exception&) { app.view.experts.accepted = false; }
     std::optional<druta::ui::StartupProfile> sign_in_binding;
     if (!options.preview) {
         try {

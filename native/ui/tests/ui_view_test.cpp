@@ -14,8 +14,10 @@
 #include "implot.h"
 #include "implot_internal.h" // Pinned plot bounds for layout qualification.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
 #include <string>
 
 namespace {
@@ -131,6 +133,175 @@ std::shared_ptr<SessionSnapshot> snapshot() {
     live->data.curve_max_abs_delta_khz = 1000000;
     live->log.push_back({1, "Refused request; captured Undo retained", false});
     return live;
+}
+
+void expert_acceptance_storage() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("druta-terms-test-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(dir)) {
+        check(false, "exclusive test folder for acceptance");
+        return;
+    }
+    const auto path = (dir / "terms.json").wstring();
+    check(!expert_terms_accepted(path), "first visit requires agreement");
+    save_expert_acceptance(path);
+    check(expert_terms_accepted(path), "approval survives a restart");
+    write_profile(path, {{"version", 0}, {"accepted", true}});
+    check(!expert_terms_accepted(path), "obsolete terms require agreement again");
+    write_profile(path, {{"version", 1}, {"accepted", false}});
+    check(!expert_terms_accepted(path), "decline is never treated as approval");
+    fs::remove(path);
+    fs::remove(dir);
+}
+
+void expert_profiles_ui(Presentation presentation) {
+    ViewState view;
+    view.presentation = presentation;
+    view.preview = false;
+    view.app_actions.administrator = true;
+    auto live = snapshot();
+    view.live = live;
+    auto& id = live->data.identity;
+    std::snprintf(id.slot, sizeof(id.slot), "%s", live->selected_slot.c_str());
+    std::snprintf(id.uuid, sizeof(id.uuid), "GPU-fixture");
+    id.nvml_ok = id.nvml_selected = id.nvml_has_devid = 1;
+    id.nvml_devid = 0x3456;
+    live->data.xoc_known = true;
+    auto& e = view.experts;
+    const auto render = [&] { return frame(view, 1600, 1100); };
+    const auto click = [&](const char* window, const char* button) {
+        auto* w = ImGui::FindWindowByName(window);
+        check(w && w->Active, window);
+        if (w) ImGui::ActivateItemByID(w->GetID(button));
+        return render();
+    };
+    const char* root = "Druta workspace";
+    const char* terms = "Before you use expert profiles";
+    const char* experts = "Expert profiles###druta_experts";
+    const char* warning = "Device ID mismatch";
+    render();
+    check(contains(render(), "Expert profiles"), "expert profiles are visible on the main interface");
+    view.profile_catalog_intents.clear();
+    click(root, "Expert profiles");
+    auto text = render();
+    check(contains(text, "gross negligence") && contains(text, "GPLv3") && !e.open && !e.refresh_requested,
+          "consent precedes display and online fetch");
+    click(terms, "Cancel");
+    check(!e.open && !e.accepted && !e.save_acceptance && !e.refresh_requested, "decline keeps expert catalog closed");
+    click(root, "Expert profiles");
+    render();
+    click(terms, "I agree and accept the risks");
+    check(e.accepted && e.open && e.save_acceptance && e.refresh_requested, "acceptance enables the first refresh");
+    e.refresh_requested = e.save_acceptance = false;
+    text = render();
+    check(contains(text, "[AIR] Jiacheng's Titan Xp") && contains(text, "GDDR5X D9VRN") &&
+          contains(text, "Not daily stable") && contains(text, "1999 W") && contains(text, "1093.75 mV"),
+          "the first profile shows its non-daily warning, target and requested settings");
+    click(experts, "Load for review");
+    text = render();
+    check(e.mismatch && !e.staged && contains(text, "1B02") && contains(text, "3456"), "different device is blocked");
+    click(warning, "Cancel");
+    check(!e.staged && !e.mismatch, "cancel does not authorize a future mismatch");
+    click(experts, "Load for review");
+    render();
+    ++live->generation;
+    render();
+    check(!e.staged && !e.mismatch, "a session change dismisses stale prompts");
+    click(experts, "Load for review");
+    render();
+    click(warning, "Override and stage once");
+    check(e.staged && e.staged->override_mismatch && e.can_submit(*live, *e.staged),
+          "manual override is tied to the selected GPU");
+    render();
+    click(experts, "Preflight");
+    check(view.commands.empty() && view.profile_catalog_intents.empty(), "override never enables XOC or queues a write");
+    click(experts, "XOC session mode");
+    check(view.commands.size() == 1 && view.commands.front().operation == Command::Operation::set_xoc &&
+          view.commands.front().enabled, "XOC requires a separate user action");
+    view.commands.clear();
+    live->data.xoc_enabled = true;
+    click(experts, "Preflight");
+    click(experts, "Apply expert profile");
+    check(view.profile_catalog_intents.size() == 1 && view.profile_catalog_intents.front().expert == e.staged &&
+          view.profile_catalog_intents.front().operation == ProfileCatalogIntent::Operation::preflight,
+          "only a read-only preflight is requested before receiving the checked plan");
+    view.profile_catalog_intents.clear();
+    e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "checked plan"}});
+    view.controls_unlocked = false;
+    click(experts, "Apply expert profile");
+    view.controls_unlocked = true;
+    live->data.tuning.owned = true;
+    click(experts, "Apply expert profile");
+    check(view.profile_catalog_intents.empty(), "lock and owned V/F hold both gate expert Apply");
+    live->data.tuning = {};
+    click(experts, "Apply expert profile");
+    check(view.profile_catalog_intents.size() == 1 && view.profile_catalog_intents.front().operation == ProfileCatalogIntent::Operation::apply &&
+          view.profile_catalog_intents.front().document == *e.checked, "explicit Apply submits the checked plan");
+    view.profile_catalog_intents.clear();
+    id.nvml_has_devid = 0;
+    render();
+    click(experts, "Load for review");
+    check(!e.staged && !e.checked && !e.mismatch, "no override for an unknown device");
+    id.nvapi_selected = id.nvapi_ok = 1;
+    id.nvapi_devid = 0x1b02;
+    id.nvml_has_devid = 1;
+    click(experts, "Load for review");
+    check(!e.staged && !e.mismatch, "no override for conflicting device identities");
+    id.nvml_has_devid = 0;
+    click(experts, "Load for review");
+    check(e.staged && !e.staged->override_mismatch, "one reliable provider can identify a matching device");
+    auto other = e.staged->profile;
+    const auto& profiles = expert_profiles();
+    const auto raised = std::find_if(profiles.begin(), profiles.end(), [](const auto& p) {
+        return p.device_id == 0x1b02 && p.core_mhz == 2062 && p.changes_rails();
+    });
+    check(raised != profiles.end(), "catalog includes the rail tune");
+    if (raised == profiles.end()) return;
+    e.replace_catalog({*raised}, view);
+    text = render();
+    check(contains(text, "Vrel") && contains(text, "Alt-rel") && occurrences(text, "1.100 V") >= 2 &&
+          contains(text, "2062 MHz") && !contains(text, "Start with stock"), "separate limit targets precede loading");
+    text = click(experts, "Show bundled profiles");
+    check(e.show_bundled && contains(text, "Thermetery internal binning"), "bundled profiles remain available after an update");
+    text = click(experts, "Show GitHub profiles");
+    check(!e.show_bundled && contains(text, "2062 MHz"), "the downloaded catalog can be restored without another request");
+    live->data.rail_mode_known = true;
+    click(experts, "Load for review");
+    click(experts, "Show bundled profiles");
+    check(!e.show_bundled && e.staged, "catalog source stays fixed during review");
+    click(experts, "Preflight");
+    check(view.commands.empty() && view.profile_catalog_intents.empty(), "a selected tune never enables rail writes");
+    click(experts, "Rail limits");
+    check(view.commands.size() == 1 && view.commands.front().operation == Command::Operation::set_rail_mode &&
+          view.commands.front().enabled, "rail limits require explicit opt-in");
+    view.commands.clear();
+    live->data.rail_mode_enabled = true;
+    click(experts, "Preflight");
+    check(view.profile_catalog_intents.size() == 1 && view.profile_catalog_intents.front().expert == e.staged,
+          "enabled rail limits allow read-only preflight");
+    view.profile_catalog_intents.clear();
+    e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "checked plan"}});
+    live->data.rail_mode_enabled = false;
+    click(experts, "Apply expert profile");
+    check(!e.checked && view.profile_catalog_intents.empty(), "disabling rail limits invalidates a reviewed plan");
+    other.cooling = "DAILY";
+    other.vram.clear();
+    auto different = other;
+    different.device_id = 0x3456;
+    different.written_for = "Alternate GPU";
+    e.replace_catalog({different, other}, view);
+    text = render();
+    check(!e.staged && e.selected == 1 && contains(text, "Daily use intended") && !contains(text, "VRAM used"),
+          "refresh selects a matching GPU, clears approval and hides missing metadata");
+    e.open = false;
+    id.nvapi_devid = 0x3456;
+    render();
+    click(root, "Expert profiles");
+    check(e.open && e.selected == 0 && e.refresh_requested && !e.save_acceptance,
+          "reopening after consent selects the new GPU before the next download without another prompt");
+    e.open = false;
+    render();
 }
 
 void adapter_selection_with_curve_hold(Presentation presentation) {
@@ -2788,6 +2959,9 @@ int main() {
     int width = 0, height = 0;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     apply_theme(1);
+    expert_acceptance_storage();
+    expert_profiles_ui(Presentation::classic);
+    expert_profiles_ui(Presentation::focused);
     adapter_selection_with_curve_hold(Presentation::focused);
     adapter_selection_with_curve_hold(Presentation::classic);
     compact_layout();

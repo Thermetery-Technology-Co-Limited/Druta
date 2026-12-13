@@ -498,6 +498,7 @@ void draw_classic_profile_bar(ViewState& state) {
     const char* save = "Save...";
     const float save_width = ImGui::CalcTextSize(save).x + 2 * style.FramePadding.x;
     const float actions_width = ImGui::CalcTextSize(actions).x + 2 * style.FramePadding.x;
+    const float expert_width = ImGui::CalcTextSize(expert_button_label).x + 2 * style.FramePadding.x;
     const float startup_width = ImGui::CalcTextSize(startup).x + ImGui::GetFrameHeight() + style.ItemInnerSpacing.x;
     const float slot_width = std::max(classic_px(28), ImGui::CalcTextSize("5").x + 2 * style.FramePadding.x);
     const float quick_space = static_cast<float>(slots.size()) * (slot_width + spacing);
@@ -505,7 +506,7 @@ void draw_classic_profile_bar(ViewState& state) {
     const float available = ImGui::GetContentRegionAvail().x;
     const float minimum_combo = classic_px(160);
     float reserved = 0;
-    for (float group : {quick_space, actions_space, startup_width + spacing}) {
+    for (float group : {quick_space, actions_space, expert_width + spacing, startup_width + spacing}) {
         if (available - reserved < minimum_combo + group) break;
         reserved += group;
     }
@@ -632,6 +633,8 @@ void draw_classic_profile_bar(ViewState& state) {
         ImGui::EndPopup();
     }
 
+    same_line_if_fits(expert_width);
+    draw_expert_button(state);
     same_line_if_fits(startup_width);
     const bool has_identity = live && live->data.identity.uuid[0] && !live->selected_slot.empty();
     const auto* startup_entry = bar.selected ? find_profile(bar.selected->id) : nullptr;

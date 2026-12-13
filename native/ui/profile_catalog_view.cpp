@@ -111,6 +111,7 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
     };
 
     ImGui::PushID("profile-catalog");
+    if (ImGui::Button("Expert profiles...")) state.open_experts = true;
     ImGui::SeparatorText("Saved profiles");
     if (ImGui::Button("Choose profile files..."))
         out.intents.push_back({ProfileCatalogIntent::Operation::choose_files});
