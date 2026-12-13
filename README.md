@@ -12,8 +12,9 @@ available when approval is declined. See the
 
 See the [release-note archive](releases/README.md) for earlier versions.
 
-**[1.10.5 prerelease](releases/RELEASE-NOTES-1.10.5.md)** adds Expert profiles.
-The gold button in Classic and Focused opens GPU tunes from this repository. Read the
+**[1.11.0 prerelease](releases/RELEASE-NOTES-1.11.0.md)** adds a searchable
+Expert profiles browser. Use the gold trophy button in Classic or Focused
+to see all tunes for a GPU together. Read the
 [guide to using a tune](native/ui/README.md#expert-profiles) or
 [share your own profile](expert-profiles/README.md).
 

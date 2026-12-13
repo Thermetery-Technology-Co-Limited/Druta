@@ -689,10 +689,21 @@ account in `%LOCALAPPDATA%\Druta\expert-terms.json`.
 When the window opens, Druta fetches
 [the catalog](https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/catalog.json)
 over HTTPS. It sends no GPU details. A failed or invalid update keeps the
-last catalog for this session, or the bundled copy when offline. Use
-**Show bundled profiles** to see the copy from your build. A successful
-refresh switches back to the GitHub catalog. You can
+last catalog for this session, or the bundled copy when offline. The numbers
+on **GitHub** and **Bundled** count all tunes in each copy. Choose **Bundled**
+to see the copy from your build. A successful refresh switches back to
+**GitHub**. You can
 [submit a tune on GitHub](https://github.com/Thermetery-Technology-Co-Limited/Druta/tree/main/expert-profiles).
+
+Druta groups profiles by PCI Device ID and shows your GPU's group first
+when it has a match. Search by GPU name, Device ID, author, title, cooling,
+VRAM or clock speed in MHz. Click each tune to compare its targets. The
+highlight shows which tune you are viewing. The first tune has no special
+priority. A group count reflects the current search.
+
+You can review one tune at a time. **Discard** ends the review so you can
+choose another. Discarding a review does not undo earlier writes. In
+particular, a tune marked **Rails unchanged** keeps any earlier rail changes.
 
 1. Check the model, memory, cooling and requested settings. Only `[DAILY]`
    indicates intended everyday use. No profile guarantees stability.

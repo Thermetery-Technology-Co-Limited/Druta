@@ -498,7 +498,7 @@ void draw_classic_profile_bar(ViewState& state) {
     const char* save = "Save...";
     const float save_width = ImGui::CalcTextSize(save).x + 2 * style.FramePadding.x;
     const float actions_width = ImGui::CalcTextSize(actions).x + 2 * style.FramePadding.x;
-    const float expert_width = ImGui::CalcTextSize(expert_button_label).x + 2 * style.FramePadding.x;
+    const float expert_width = expert_button_width();
     const float startup_width = ImGui::CalcTextSize(startup).x + ImGui::GetFrameHeight() + style.ItemInnerSpacing.x;
     const float slot_width = std::max(classic_px(28), ImGui::CalcTextSize("5").x + 2 * style.FramePadding.x);
     const float quick_space = static_cast<float>(slots.size()) * (slot_width + spacing);

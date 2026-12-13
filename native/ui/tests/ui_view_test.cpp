@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -262,13 +263,13 @@ void expert_profiles_ui(Presentation presentation) {
     text = render();
     check(contains(text, "Vrel") && contains(text, "Alt-rel") && occurrences(text, "1.100 V") >= 2 &&
           contains(text, "2062 MHz") && !contains(text, "Start with stock"), "separate limit targets precede loading");
-    text = click(experts, "Show bundled profiles");
+    text = click(experts, "###Bundled");
     check(e.show_bundled && contains(text, "Thermetery internal binning"), "bundled profiles remain available after an update");
-    text = click(experts, "Show GitHub profiles");
+    text = click(experts, "###GitHub");
     check(!e.show_bundled && contains(text, "2062 MHz"), "the downloaded catalog can be restored without another request");
     live->data.rail_mode_known = true;
     click(experts, "Load for review");
-    click(experts, "Show bundled profiles");
+    click(experts, "###Bundled");
     check(!e.show_bundled && e.staged, "catalog source stays fixed during review");
     click(experts, "Preflight");
     check(view.commands.empty() && view.profile_catalog_intents.empty(), "a selected tune never enables rail writes");
@@ -294,6 +295,86 @@ void expert_profiles_ui(Presentation presentation) {
     text = render();
     check(!e.staged && e.selected == 1 && contains(text, "Daily use intended") && !contains(text, "VRAM used"),
           "refresh selects a matching GPU, clears approval and hides missing metadata");
+
+    const auto choose = [&](const ExpertProfile& profile) {
+        auto* browser = ImGui::FindWindowByName(experts);
+        ImGuiWindow* list = nullptr;
+        if (browser) for (auto* window : ImGui::GetCurrentContext()->Windows) {
+            if (window->Active && window->ParentWindow == browser && window->ChildId == browser->GetID("expert-list")) {
+                list = window;
+                break;
+            }
+        }
+        check(list != nullptr, "expert profile list is visible");
+        if (list) ImGui::ActivateItemByID(list->GetID(profile.name().c_str()));
+        render();
+    };
+    e.replace_catalog({different, other, *raised}, view);
+    text = render();
+    check(contains(text, "2 profiles") && contains(text, "Alternate GPU") &&
+          text.find(other.written_for) < text.find(different.written_for),
+          "two tunes for the selected GPU appear together before the other GPU");
+    choose(*raised);
+    check(e.selected == 2 && !e.staged && contains(render(), "Alt-rel"),
+          "choosing a second tune previews its rail requests without staging");
+    click(experts, "Load for review");
+    const auto staged = e.staged;
+    check(staged && staged->profile.name() == raised->name() && staged->profile.vrel_uv == 1100000,
+          "review stages the second tune with its own voltage limit");
+    choose(other);
+    check(e.selected == 2 && e.staged == staged, "another tune cannot replace the one under review");
+    click(experts, "Discard");
+    choose(other);
+    click(experts, "Load for review");
+    check(e.staged && e.staged->profile.daily() && !e.staged->profile.changes_rails(),
+          "discard releases the selection and the next tune has its own rail policy");
+    e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "old preflight"}});
+    e.replace_catalog({different, *raised, other}, view);
+    render();
+    check(e.selected == 2 && !e.staged && !e.checked,
+          "refresh preserves the chosen tune across reordering and clears its prior approval");
+
+    const auto search = [&](const char* query) {
+        std::snprintf(std::data(e.search), std::size(e.search), "%s", query);
+        return render();
+    };
+    text = search("d9vrn");
+    check(e.selected == 1 && contains(text, "Alt-rel") && !contains(text, "Alternate GPU"),
+          "case-insensitive VRAM search selects the only visible tune");
+    text = search("aLteRNate gpu");
+    check(e.selected == 0 && contains(text, "Alternate GPU"), "search can show a tune for another GPU");
+    click(experts, "Load for review");
+    render();
+    check(e.mismatch && !e.staged, "searching for another GPU keeps the Device ID warning");
+    click(warning, "Cancel");
+    text = search("1b02");
+    check(contains(text, "2 profiles") && !contains(text, "Alternate GPU"),
+          "lowercase Device ID finds both profiles for the same GPU");
+    text = search("2075");
+    check(e.selected == 2 && contains(text, "2075 MHz") && !contains(text, "Alt-rel"),
+          "a core target can be found even when it is missing from the title");
+    id.nvapi_devid = 0x3456;
+    text = render();
+    check(!e.search[0] && e.selected == 0 && contains(text, "Device ID matches") && !e.staged,
+          "changing GPUs while browsing focuses the new card without staging");
+    id.nvapi_devid = 0x1b02;
+    render();
+    text = search("no such tune");
+    click(experts, "Load for review");
+    check(contains(text, "No matching profiles") && !e.staged && !e.mismatch &&
+          view.commands.empty() && view.profile_catalog_intents.empty(),
+          "an empty search result cannot stage a hidden tune or submit any GPU command");
+    search("");
+    auto rail = *raised;
+    rail.title = "Single limit";
+    rail.alt_rel_uv = 0;
+    rail.rail_only = true;
+    rail.core_mhz = rail.memory_mhz = rail.power_w = rail.deflatten_uv = 0;
+    e.replace_catalog({different, rail}, view);
+    text = render();
+    check(contains(text, "Rail limits only") && contains(text, "Alt-rel   Unchanged") &&
+          contains(text, "Vrel   1.100 V") && !contains(text, "0 W power limit"),
+          "a limits-only tune explicitly identifies the untouched ceiling");
     e.open = false;
     id.nvapi_devid = 0x3456;
     render();

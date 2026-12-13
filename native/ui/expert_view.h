@@ -13,6 +13,9 @@ struct ExpertView {
     bool refresh_requested = false, loading = false, show_bundled = false;
     std::string source_status, storage_warning, status;
     std::vector<ExpertProfile> downloaded;
+    char search[128]{};
+    std::optional<std::uint16_t> browsed_device;
+    bool reveal_selection = true;
     std::size_t selected = 0;
     std::optional<ExpertRequest> mismatch;
     std::shared_ptr<const ExpertRequest> staged;
@@ -27,7 +30,7 @@ struct ExpertView {
 bool expert_terms_accepted(const std::wstring& path);
 void save_expert_acceptance(const std::wstring& path);
 std::wstring expert_terms_path();
-inline constexpr char expert_button_label[] = "Expert profiles";
+float expert_button_width();
 void draw_expert_button(ViewState&);
 void draw_expert_profiles(ViewState&);
 }

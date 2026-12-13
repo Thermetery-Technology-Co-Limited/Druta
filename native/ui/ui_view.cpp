@@ -170,8 +170,8 @@ void top_bar(ViewState& state) {
         + ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + u(60 + 164)
         + style.ItemSpacing.x * 2 + u(12);
     const float brand_width = ImGui::CalcTextSize("DRUTA").x * 1.2f + u(12)
-        + ImGui::CalcTextSize("PREVIEW / SAMPLE DATA").x + style.FramePadding.x * 4 + u(205)
-        + ImGui::CalcTextSize(expert_button_label).x + style.ItemSpacing.x;
+        + ImGui::CalcTextSize("PREVIEW / SAMPLE DATA").x + style.FramePadding.x * 2 + u(205)
+        + expert_button_width() + style.ItemSpacing.x;
     const bool wrap_controls = ImGui::GetContentRegionAvail().x < brand_width + u(20) + control_width;
     ImGui::SetWindowFontScale(1.2f);
     ImGui::TextColored(accent, "DRUTA");
@@ -179,7 +179,8 @@ void top_bar(ViewState& state) {
     ImGui::SameLine(0, u(12));
     badge(state.preview ? "PREVIEW / SAMPLE DATA" : "LIVE SESSION", state.preview ? amber : teal);
     ImGui::SameLine();draw_device_restart_button(state);
-    ImGui::SameLine();
+    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + expert_button_width() <=
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine();
     draw_expert_button(state);
     if (!wrap_controls) {
         const float x = ImGui::GetWindowContentRegionMax().x - control_width;
