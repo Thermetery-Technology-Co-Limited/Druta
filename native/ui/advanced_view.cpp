@@ -1,6 +1,7 @@
 /* Druta - Copyright (C) 2026 Thermetery Technology Co Limited
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "advanced_view.h"
+#include "translations.h"
 #include "session.h"
 #include "imgui.h"
 #include "classic_layout.h"
@@ -35,10 +36,10 @@ bool ready(const SessionSnapshot& s) { return s.data.connected && !s.opening && 
 bool table(const char* id, bool classic = false) {
     if (classic) return begin_classic_knob_table(id);
     if (!ImGui::BeginTable(id, 4, ImGuiTableFlags_SizingStretchProp)) return false;
-    ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthStretch, 1.3f);
-    ImGui::TableSetupColumn("Request", ImGuiTableColumnFlags_WidthStretch, 1.1f);
-    ImGui::TableSetupColumn("Readback", ImGuiTableColumnFlags_WidthFixed, u(122));
-    ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed, u(155));
+    ImGui::TableSetupColumn(tr("Control"), ImGuiTableColumnFlags_WidthStretch, 1.3f);
+    ImGui::TableSetupColumn(tr("Request"), ImGuiTableColumnFlags_WidthStretch, 1.1f);
+    ImGui::TableSetupColumn(tr("Readback"), ImGuiTableColumnFlags_WidthFixed, u(122));
+    ImGui::TableSetupColumn(tr("Action"), ImGuiTableColumnFlags_WidthFixed, u(155));
     return true;
 }
 // Classic Daily readback cell: what the card reports now (Python refresh_control's
@@ -98,8 +99,8 @@ LiveCell clock_domain_live(const SessionSnapshot& s, const AdvancedControl& c) {
     return live;
 }
 std::string request_text(const ControlState& c) {
-    if (!c.current || !std::isfinite(*c.current)) return "Configured request: --.";
-    char buffer[96]{}; std::snprintf(buffer, sizeof(buffer), "Configured request: %.6g %s.", *c.current, c.unit.c_str()); return buffer;
+    if (!c.current || !std::isfinite(*c.current)) return tr("Configured request: --.");
+    char buffer[96]{}; std::snprintf(buffer, sizeof(buffer), tr("Configured request: %.6g %s."), *c.current, c.unit.c_str()); return buffer;
 }
 // A readable offset can be tested before an editor exists for it. Both skins
 // dispatch the same worker command and show a fresh binding with each action.
@@ -118,15 +119,15 @@ bool clock_check_row(const SessionSnapshot& s, const AdvancedControl& c, const c
     ImGui::TableNextColumn();
     if (*c.clock_check != ClockCheck::unavailable) {
         ImGui::BeginDisabled(restore ? (s.opening || s.busy) : (!ready(s) || !unlocked || !c.can_verify));
-        if (ImGui::Button(restore ? "Restore test" : "Verify at P0")) {
+        if (ImGui::Button(restore ? tr("Restore test") : tr("Verify at P0"))) {
             Command command;
             command.operation = restore ? Command::Operation::restore_clock_test : Command::Operation::verify_clock_offset;
             command.advanced = c.id;
             command.expected_binding = c.binding;
             commands.push_back(std::move(command));
         }
-        hint(restore ? "Restore the saved offset at P0 and release any hold acquired for this test." :
-            "Use current P0 or try a temporary hold. Briefly change this offset, sample the clock counters at P0, then restore the request and release the test hold.");
+        hint(restore ? tr("Restore the saved offset at P0 and release any hold acquired for this test.") :
+            tr("Use current P0 or try a temporary hold. Briefly change this offset, sample the clock counters at P0, then restore the request and release the test hold."));
         ImGui::EndDisabled();
     }
     if (!restore && c.state.stock_writable) {
@@ -134,7 +135,7 @@ bool clock_check_row(const SessionSnapshot& s, const AdvancedControl& c, const c
         // A clock offset moves the held V/F point; the worker refuses it during a hold.
         const char* hold = hold_write_blocker(s.data.tuning);
         ImGui::BeginDisabled(!ready(s) || !unlocked || hold);
-        if (ImGui::Button("Stock")) {
+        if (ImGui::Button(tr_label("Stock"))) {
             Command command; command.operation = Command::Operation::stock; command.advanced = c.id;
             command.expected_binding = c.binding; commands.push_back(std::move(command));
         }
@@ -153,7 +154,7 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     const auto current_binding = binding.empty() && (c.availability == Availability::transient || c.availability == Availability::unknown)
         ? d.binding : binding;
     if (d.binding != current_binding) {
-        if (d.initialized) state.notice = std::string(label) + " changed identity or reference; its draft was reset.";
+        if (d.initialized) state.notice = std::string(label) + tr(" changed identity or reference; its draft was reset.");
         d = {}; d.binding = current_binding;
     }
     action.expected_binding = current_binding;
@@ -203,14 +204,14 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     if (tone) ImGui::PopStyleColor();
     flash_gate(); d.editing = editing || ImGui::IsItemActive();
     ImGui::EndDisabled();
-    hint("Draft only. Apply sends this selected request; polling preserves unfinished edits.");
+    hint(tr("Draft only. Apply sends this selected request; polling preserves unfinished edits."));
     ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
     if (verbose) push_classic_mono();
     if (live && verbose) {
         if (live->text == "--" || live->dim) ImGui::TextDisabled("%s", live->text.c_str());
         else {
             ImGui::PushStyleColor(ImGuiCol_Text, live->tone ? *live->tone : classic_text_tone);
-            ImGui::TextWrapped("%s%s", live->text.c_str(), live->stale ? " (stale)" : "");
+            ImGui::TextWrapped("%s%s", live->text.c_str(), live->stale ? tr(" (stale)") : "");
             ImGui::PopStyleColor();
         }
     }
@@ -226,11 +227,11 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     if(observed) {
         const auto band=observed->band;
         const ImVec4 tint=band==PolicyCurrentBand::white?ImVec4(1,1,1,1):band==PolicyCurrentBand::yellow?ImVec4(1,0.9f,0,1):band==PolicyCurrentBand::red?ImVec4(1,0.2f,0.2f,1):ImVec4(0.86f,0.08f,0.24f,1);
-        ImGui::TextColored(tint,"%.3f A%s",observed->amps,observed->even_split?" / wire":" slot");
-        hint(observed->even_split?"Reported channel current divided evenly among the selected connector's 12 V wires; actual sharing is not measured.":"Reported PCIe slot current.");
+        ImGui::TextColored(tint,"%.3f A%s",observed->amps,observed->even_split?tr(" / wire"):tr(" slot"));
+        hint(observed->even_split?tr("Reported channel current divided evenly among the selected connector's 12 V wires; actual sharing is not measured."):tr("Reported PCIe slot current."));
     }
     hint(c.detail);
-    if (verbose && !live) hint("Configured request, not an observed physical clock or rail measurement.");
+    if (verbose && !live) hint(tr("Configured request, not an observed physical clock or rail measurement."));
     ImGui::TableNextColumn();
     // A soft-gated row's writable flag includes the gate itself; with the gate
     // off its Apply only flashes the gate, so it stays clickable.
@@ -240,7 +241,7 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     const char* hold = action.advanced || action.rail ? hold_write_blocker(snapshot.data.tuning) : nullptr;
     const std::string held_detail = hold ? std::string(hold) + (c.detail.empty() ? "" : "\n") + c.detail : c.detail;
     ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!c.writable && !refused_by_gate) || (!gate && !soft_gate) || !d.initialized || !std::isfinite(d.value) || hold);
-    if (ImGui::Button("Apply", ImVec2(verbose ? -1 : u(64), 0))) {
+    if (ImGui::Button(tr_label("Apply"), ImVec2(verbose ? -1 : u(64), 0))) {
         // Python apply_vlim: with the gate off nothing is written; the gate flashes.
         if (!gate) (xoc_gate ? state.xoc_gate_flash_until : state.rail_gate_flash_until) = ImGui::GetTime() + 0.8;
         else { action.operation = Command::Operation::apply; action.value = d.value; commands.push_back(action); }
@@ -264,7 +265,7 @@ void policy_row(const PowerPolicy& p,const SessionSnapshot& s,bool unlocked,bool
     const auto label=p.label+(note.empty()?"":" ("+note+")");
     const auto observed=policy_current_display(note,p.state.unit=="A"?"mA":"",p.state.availability==Availability::available?p.observed_amps:std::nullopt);
     Command cmd;cmd.power_policy=p.id;
-    row(2000+p.id,label.c_str(),p.state,"Default",cmd,s,unlocked,classic,state,commands,p.binding,false,true,false,observed?&*observed:nullptr);
+    row(2000+p.id,label.c_str(),p.state,tr("Default"),cmd,s,unlocked,classic,state,commands,p.binding,false,true,false,observed?&*observed:nullptr);
 }
 void ensure_generation(const SessionSnapshot& s, AdvancedViewState& state) {
     if (state.generation != s.generation) {
@@ -290,7 +291,7 @@ void rail_row(const RailControl& r, const SessionSnapshot& s, bool unlocked, boo
     AdvancedViewState& state, std::vector<Command>& commands) {
     if (r.id.field >= 4) return;
     // Python build_volt_limits_rows: "<rail> <field> (~mV)", the minimum named vmin.
-    const char* names[] = {"reliability", "alt-reliability", "overvoltage", classic ? "vmin" : "min"};
+    const char* names[] = {tr("reliability"), tr("alt-reliability"), tr("overvoltage"), classic ? "vmin" : "min"};
     Command cmd; cmd.rail = r.id;
     const auto name = std::string(r.id.rail == 0 ? "NVVDD " : "MSVDD ") + names[r.id.field] + " (~mV)";
     auto shown = r.state;
@@ -301,14 +302,14 @@ void rail_row(const RailControl& r, const SessionSnapshot& s, bool unlocked, boo
         if (shown.low) *shown.low += base;
         if (shown.high) *shown.high += base;
         shown.unit = "~mV";
-        shown.detail += "; absolute estimate = captured base + stored delta, not a factory default";
-    } else shown.detail += "; base estimate unavailable; request delta only";
+        shown.detail += tr("; absolute estimate = captured base + stored delta, not a factory default");
+    } else shown.detail += tr("; base estimate unavailable; request delta only");
     const auto before = commands.size();
     // Python shows no live reading beside a rail-limit request.
-    LiveCell live; live.detail = "No live reading for a rail-limit request.";
+    LiveCell live; live.detail = tr("No live reading for a rail-limit request.");
     // Python: rail-1 rows in WARN; on a writable block the widgets stay live
     // with Rail limits unticked and only the Apply is refused.
-    row(3000 + r.id.rail * 4 + r.id.field, name.c_str(), shown, "Initial", cmd, s, unlocked, classic, state, commands, r.binding, true, s.data.rail_mode_known && s.data.rail_mode_enabled,
+    row(3000 + r.id.rail * 4 + r.id.field, name.c_str(), shown, tr("Initial"), cmd, s, unlocked, classic, state, commands, r.binding, true, s.data.rail_mode_known && s.data.rail_mode_enabled,
         false, nullptr, &live, classic && r.id.rail == 1 ? &classic_warn : nullptr,
         classic && s.data.rail_writable_known && s.data.rail_writable);
     const bool linking = classic && r.id.field <= 1 && rail_link_active(s, state);
@@ -363,20 +364,20 @@ void rail_summary_rows(const SessionSnapshot& s, AdvancedViewState& state, const
         // A failed read keeps the last reading, marked stale; the cap waits for a fresh one.
         const dc_rails_state_row* live = readout && readout->state ? &*readout->state : nullptr;
         const bool stale = readout && readout->stale;
-        const char* stale_mark = stale ? " (stale)" : "";
+        const char* stale_mark = stale ? tr(" (stale)") : "";
         const auto known = [](const std::optional<double>& v) { return v.has_value(); };
         const bool supported = std::all_of(std::begin(absolute), std::end(absolute), known);
         std::string label = rail == 0 ? "NVVDD" : "MSVDD", fields, cap;
         if (supported) {
-            label += " estimated limits";
+            label += tr(" estimated limits");
             fields = rail_fields_text(*absolute[0], *absolute[1], *absolute[2], *absolute[3]);
             if (readout && !readout->stale && readout->boost_mv) {
                 char buffer[64]{};
-                std::snprintf(buffer, sizeof(buffer), "estimated cap %.9g", std::min({*absolute[0] + *readout->boost_mv, *absolute[1], *absolute[2]}));
+                std::snprintf(buffer, sizeof(buffer), tr("estimated cap %.9g"), std::min({*absolute[0] + *readout->boost_mv, *absolute[1], *absolute[2]}));
                 cap = buffer;
             }
         } else if (live) {
-            label += " (read-only)";
+            label += tr(" (read-only)");
             fields = rail_fields_text(live->reliability, live->alt_reliability, live->overvoltage, live->vmin);
         } else continue;
         ImGui::PushID(static_cast<int>(4000 + rail));
@@ -385,37 +386,37 @@ void rail_summary_rows(const SessionSnapshot& s, AdvancedViewState& state, const
         rail_summary_text(label.c_str());
         ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); rail_summary_text(fields.c_str());
         ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); rail_summary_text(cap.c_str());
-        hint(cap.empty() ? "Estimated cap needs this read's reported voltage-boost contribution."
-            : "min(reliability + current boost contribution, alt-reliability, overvoltage); an estimate from the captured reference.");
+        hint(cap.empty() ? tr("Estimated cap needs this read's reported voltage-boost contribution.")
+            : tr("min(reliability + current boost contribution, alt-reliability, overvoltage); an estimate from the captured reference."));
         ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
         char text[64]{};
         const bool has_live = live && live->live != 0 && std::isfinite(live->live);
-        if (has_live) std::snprintf(text, sizeof(text), "live %.9g mV%s", live->live, stale_mark);
-        else std::snprintf(text, sizeof(text), "live --");
+        if (has_live) std::snprintf(text, sizeof(text), tr("live %.9g mV%s"), live->live, stale_mark);
+        else std::snprintf(text, sizeof(text), tr("live --"));
         rail_summary_text(text, has_live && stale ? rail_dim : rail_good);
-        hint(std::string("Driver-reported rail reading, not a physical VOUT measurement.")
-            + (stale ? "\nThe last rail read failed; this is the previous reading." : ""));
+        hint(std::string(tr("Driver-reported rail reading, not a physical VOUT measurement."))
+            + (stale ? tr("\nThe last rail read failed; this is the previous reading.") : ""));
         ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
         if (live && live->effective != 0 && std::isfinite(live->effective)) {
-            std::snprintf(text, sizeof(text), "eff %.9g%s", live->effective, stale_mark);
+            std::snprintf(text, sizeof(text), tr("eff %.9g%s"), live->effective, stale_mark);
             rail_summary_text(text);
-            hint("The card's own effective-limit readback.");
+            hint(tr("The card's own effective-limit readback."));
         }
         ImGui::PopID();
     }
     if (!s.data.rail_writable_known || !s.data.rail_writable) return;
     // Dear PyGui sets each text item on a frame-height line, 3 px down.
-    ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); rail_summary_text("Ceilings");
+    ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); rail_summary_text(tr("Ceilings"));
     ImGui::TableNextColumn();
     // Python enables the box only while Rail limits is live on a writable block;
     // a disabled Dear PyGui item keeps its normal look, so only the click is refused.
     // Python's checkbox callback logs this line on every accepted change.
     const auto link_message = [](bool linked) {
-        return linked ? "rail ceilings linked: both fields move together, which leaves the voltage boost slider with no range to work in"
-                      : "rail ceilings unlinked: each field moves independently; watch the cap and effective limit";
+        return linked ? tr("rail ceilings linked: both fields move together, which leaves the voltage boost slider with no range to work in")
+                      : tr("rail ceilings unlinked: each field moves independently; watch the cap and effective limit");
     };
     bool link = state.rail_link;
-    if (ImGui::Checkbox("Link reliability + alt-reliability", &link) && s.data.rail_mode_known && s.data.rail_mode_enabled) {
+    if (ImGui::Checkbox(tr_label("Link reliability + alt-reliability"), &link) && s.data.rail_mode_known && s.data.rail_mode_enabled) {
         state.rail_link = link;
         state.log_notes.emplace_back(link_message(link));
         if (state.log_notes.size() > 32) state.log_notes.erase(state.log_notes.begin()); // undrained host
@@ -431,8 +432,8 @@ void rail_summary_rows(const SessionSnapshot& s, AdvancedViewState& state, const
         if (!incomplete) continue;
         ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::TableNextColumn();
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1, 0.75f, 0.3f, 1));
-        ImGui::TextWrapped("%s: reliability and alt-reliability are not both readable with a captured reference; "
-            "Apply on either is refused while Link is ticked.", rail == 0 ? "NVVDD" : "MSVDD");
+        ImGui::TextWrapped(tr("%s: reliability and alt-reliability are not both readable with a captured reference; "
+            "Apply on either is refused while Link is ticked."), rail == 0 ? "NVVDD" : "MSVDD");
         ImGui::PopStyleColor();
     }
 }
@@ -440,9 +441,9 @@ void rail_summary_rows(const SessionSnapshot& s, AdvancedViewState& state, const
 // ("%.2f mV"); the MSVDD request has no live reading.
 LiveCell rail_offset_live(const SessionSnapshot& s, const AdvancedControl& c) {
     LiveCell live;
-    if (c.id.kind != AdvancedKind::nvvdd) { live.detail = "Stored request; no live MSVDD reading."; return live; }
+    if (c.id.kind != AdvancedKind::nvvdd) { live.detail = tr("Stored request; no live MSVDD reading."); return live; }
     const auto& t = s.data.telemetry;
-    live.detail = "Live Vcore (NVVDD), the same rail as Core voltage boost.";
+    live.detail = tr("Live Vcore (NVVDD), the same rail as Core voltage boost.");
     if ((t.present & DC_T_VCORE_MV) && std::isfinite(t.vcore_mv) && t.vcore_mv != 0) {
         char buffer[48]{}; std::snprintf(buffer, sizeof(buffer), "%.2f mV", t.vcore_mv); live.text = buffer;
         live.stale = s.paused || !s.data.connected || (s.telemetry_stale_mask & DC_T_VCORE_MV);
@@ -451,10 +452,10 @@ LiveCell rail_offset_live(const SessionSnapshot& s, const AdvancedControl& c) {
 }
 // Python refresh_current_limits: reported rail current over the effective ceiling.
 LiveCell core_current_live(const PowerPolicy& p) {
-    LiveCell live; live.detail = "First line: reported rail current.\nSecond line: effective current ceiling.";
+    LiveCell live; live.detail = tr("First line: reported rail current.\nSecond line: effective current ceiling.");
     // Python refresh_current_limits: no current-limit row in this read -> DIM "unavailable".
     if (!p.observed_amps || !p.limit_amps || !std::isfinite(*p.observed_amps) || !std::isfinite(*p.limit_amps)) {
-        live.text = "unavailable"; live.dim = true; return live;
+        live.text = tr("unavailable"); live.dim = true; return live;
     }
     char limit[48]{}; std::snprintf(limit, sizeof(limit), "%.3f", *p.limit_amps);
     std::string ceiling = limit;
@@ -496,8 +497,8 @@ RailLimitBadge rail_limit_badge(const SessionSnapshot& s) {
     RailLimitBadge badge;
     const auto& d = s.data;
     if (s.opening) {
-        badge.text = "Rail limits: checking\xE2\x80\xA6";
-        badge.detail = "Checking whether this GPU can safely use rail limits\xE2\x80\xA6";
+        badge.text = tr("Rail limits: checking\xE2\x80\xA6");
+        badge.detail = tr("Checking whether this GPU can safely use rail limits\xE2\x80\xA6");
         return badge;
     }
     bool seen[DC_RAILS_COUNT]{}, based[DC_RAILS_COUNT]{}, eligible[DC_RAILS_COUNT]{};
@@ -512,38 +513,38 @@ RailLimitBadge rail_limit_badge(const SessionSnapshot& s) {
     for (uint32_t rail = 0; rail < DC_RAILS_COUNT; ++rail) {
         if (!based[rail]) {
             missing += " "; missing += rail_name(rail);
-            missing += seen[rail] ? " has no fresh base-voltage estimate." : " unavailable.";
+            missing += seen[rail] ? tr(" has no fresh base-voltage estimate.") : tr(" unavailable.");
             continue;
         }
         if (eligible[rail] && d.rail_writer_evidence[rail] == DC_RAILS_WRITER_RECOGNIZED) {
             ready += ready.empty() ? "" : ", "; ready += rail_name(rail);
         } else {
-            readable += " "; readable += rail_name(rail); readable += " limits read.";
+            readable += " "; readable += rail_name(rail); readable += tr(" limits read.");
             if (d.rail_writer_evidence[rail] == DC_RAILS_WRITER_NO_MATCH)
-                readable += " The last write attempt found no matching driver interface.";
+                readable += tr(" The last write attempt found no matching driver interface.");
             else if (!eligible[rail] && d.rail_writable_known)
-                readable += " A write request is unavailable.";
-            else readable += " The write interface is unverified.";
+                readable += tr(" A write request is unavailable.");
+            else readable += tr(" The write interface is unverified.");
         }
     }
     if (d.connected && (!ready.empty() || !readable.empty())) {
         badge.state = ready.empty() ? RailLimitBadge::State::readable : RailLimitBadge::State::ready;
-        badge.text = ready.empty() ? "Rail limits: detected" : "Rail limits: ready";
-        badge.detail = ready.empty() ? readable.substr(1) : "Writer layout recognized for " + ready + ". Apply checks the request readback." + readable;
+        badge.text = ready.empty() ? tr("Rail limits: detected") : tr("Rail limits: ready");
+        badge.detail = ready.empty() ? readable.substr(1) : tr("Writer layout recognized for ") + ready + tr(". Apply checks the request readback.") + readable;
         badge.detail += missing;
         if (d.tuning.last_headroom_apply &&
             d.tuning.last_headroom_apply->outcome == HeadroomApplyOutcome::no_set_issued)
-            badge.detail += " The last NVVDD headroom attempt issued no write. See Copy info for details.";
+            badge.detail += tr(" The last NVVDD headroom attempt issued no write. See Copy info for details.");
         return badge;
     }
     badge.state = RailLimitBadge::State::unavailable;
-    badge.text = "Rail limits: unavailable";
-    const char* reason = !d.connected ? "No GPU session is connected."
-        : !d.rail_writable_known ? "Rail detection did not return a usable result. Retry detection."
-        : d.rail_controls.empty() ? "The driver did not provide current rail controls."
-        : d.rail_writable ? "No rail control carries a base-voltage estimate."
-        : "The driver did not confirm a writable rail.";
-    badge.detail = std::string("Rail limits are unavailable: ") + reason;
+    badge.text = tr("Rail limits: unavailable");
+    const char* reason = !d.connected ? tr("No GPU session is connected.")
+        : !d.rail_writable_known ? tr("Rail detection did not return a usable result. Retry detection.")
+        : d.rail_controls.empty() ? tr("The driver did not provide current rail controls.")
+        : d.rail_writable ? tr("No rail control carries a base-voltage estimate.")
+        : tr("The driver did not confirm a writable rail.");
+    badge.detail = std::string(tr("Rail limits are unavailable: ")) + reason;
     return badge;
 }
 // Python copy_rail_limit_diagnostics: the detection details as indented JSON.
@@ -599,12 +600,12 @@ std::string rail_limit_diagnostics(const SessionSnapshot& s) {
 void draw_mode_bar(const SessionSnapshot& s, bool& unlocked, bool administrator, std::vector<Command>& commands,
     bool classic, const std::function<void()>& i2c_gate, AdvancedViewState* view) {
     ImGui::BeginDisabled(!administrator);
-    ImGui::Checkbox("Unlock controls", &unlocked);
+    ImGui::Checkbox(tr_label("Unlock controls"), &unlocked);
     ImGui::EndDisabled();
     // Released 1.9.1 unlock tooltip.
     if (classic && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-        ImGui::SetTooltip("Writes are enabled while this is ticked; untick for read-only.\n"
-            "I2C changes can persist through a reboot: use Reset or power off.");
+        ImGui::SetTooltip(tr("Writes are enabled while this is ticked; untick for read-only.\n"
+            "I2C changes can persist through a reboot: use Reset or power off."));
     ImGui::SameLine();
     // Released 1.9.1 gate row: a horizontal group (item spacing between every
     // item) with a 24 px spacer between Unlock and XOC.
@@ -614,30 +615,38 @@ void draw_mode_bar(const SessionSnapshot& s, bool& unlocked, bool administrator,
     if (xoc_flashing) { ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.95f,0.55f,0.08f,1)); ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(1,1,1,1)); }
     ImGui::BeginDisabled(!ready(s) || !s.data.xoc_known || (!unlocked && !xoc));
     if (ImGui::Checkbox("XOC", &xoc)) { Command c; c.operation = Command::Operation::set_xoc; c.enabled = xoc; commands.push_back(c); }
-    ImGui::EndDisabled(); if (xoc_flashing) ImGui::PopStyleColor(2); hint("Expand software request ranges and enable experimental MSVDD/additional-memory requests. Firmware limits remain independent.");
+    ImGui::EndDisabled(); if (xoc_flashing) ImGui::PopStyleColor(2); hint(tr("Expand software request ranges and enable experimental MSVDD/additional-memory requests. Firmware limits remain independent."));
     if (i2c_gate) { ImGui::SameLine(); i2c_gate(); }
     else if (classic) {
         ImGui::SameLine(); ImGui::BeginDisabled(); bool i2c = false;
-        ImGui::Checkbox("I2C rail", &i2c); ImGui::EndDisabled();
+        ImGui::Checkbox(tr_label("I2C rail"), &i2c); ImGui::EndDisabled();
         hint("Native I2C controller workflow pending.");
     }
     ImGui::SameLine(); bool rails = s.data.rail_mode_enabled;
     const bool flashing = view && view->rail_gate_flash_until > ImGui::GetTime();
     if (flashing) { ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.95f, 0.55f, 0.08f, 1)); ImGui::PushStyleColor(ImGuiCol_CheckMark, ImVec4(1, 1, 1, 1)); }
     ImGui::BeginDisabled(!ready(s) || !s.data.rail_mode_known || (!unlocked && !rails));
-    if (ImGui::Checkbox("Rail limits", &rails)) { Command c; c.operation = Command::Operation::set_rail_mode; c.enabled = rails; commands.push_back(c); }
-    ImGui::EndDisabled(); if (flashing) ImGui::PopStyleColor(2); hint("Enable explicit per-rail limit requests. Displayed absolute voltages are estimates from this adapter's captured reference.");
+    if (ImGui::Checkbox(tr_label("Rail limits"), &rails)) { Command c; c.operation = Command::Operation::set_rail_mode; c.enabled = rails; commands.push_back(c); }
+    ImGui::EndDisabled(); if (flashing) ImGui::PopStyleColor(2); hint(tr("Enable explicit per-rail limit requests. Displayed absolute voltages are estimates from this adapter's captured reference."));
     if (classic) return;
     ImGui::SameLine();
     draw_mode_bar_risk(s, unlocked);
 }
 void draw_mode_bar_risk(const SessionSnapshot& s, bool unlocked) {
     const auto risk = session_risk(s.data);
-    if (!unlocked && risk.band == RiskBand::green) ImGui::TextDisabled("LOCKED");
-    else ImGui::TextColored(color(risk.tint.text), "%s / %u %s%s", risk.name.c_str(), risk.score,
-        risk.score == 1 ? "pt" : "pts", risk.incomplete ? " / incomplete" : "");
-    hint(risk.reason + ". XOC +1; Rail limits +2; I2C +3. Green 0, yellow 1, amber 2, red 3, crimson 4+. "
-        "The score describes enabled control modes, not measured hardware safety. Locking edits does not release an active controller request.");
+    if (!unlocked && risk.band == RiskBand::green) ImGui::TextDisabled(tr("LOCKED"));
+    else ImGui::TextColored(color(risk.tint.text), "%s / %u %s%s", tr(risk.name.c_str()), risk.score,
+        risk.score == 1 ? tr("pt") : tr("pts"), risk.incomplete ? tr(" / incomplete") : "");
+    std::string reasons;
+    for (size_t start = 0; start < risk.reason.size();) {
+        const auto end = risk.reason.find("; ", start);
+        if (start) reasons += "; ";
+        reasons += tr(risk.reason.substr(start, end - start).c_str());
+        if (end == std::string::npos) break;
+        start = end + 2;
+    }
+    hint(reasons + tr(". XOC +1; Rail limits +2; I2C +3. Green 0, yellow 1, amber 2, red 3, crimson 4+. "
+        "The score describes enabled control modes, not measured hardware safety. Locking edits does not release an active controller request."));
 }
 void draw_clock_voltage_offsets(const SessionSnapshot& s, bool unlocked, bool verbose,
     AdvancedViewState& state, std::vector<Command>& commands, OffsetGroup group,
@@ -651,17 +660,17 @@ void draw_clock_voltage_offsets(const SessionSnapshot& s, bool unlocked, bool ve
         return group == OffsetGroup::additional_memory ? c.id.domain == 2 : c.id.domain != 2;
     };
     if (std::any_of(s.data.advanced_controls.begin(), s.data.advanced_controls.end(), included)) {
-        ImGui::SeparatorText(group == OffsetGroup::all ? "Clock and voltage offsets" : "Clock offsets");
+        ImGui::SeparatorText(group == OffsetGroup::all ? tr("Clock and voltage offsets") : tr("Clock offsets"));
         if (table("advanced-offsets", verbose)) {
             for (const auto& c : s.data.advanced_controls) {
                 if (!included(c)) continue;
                 Command cmd; cmd.advanced = c.id;
-                std::string name = c.id.kind == AdvancedKind::clock_domain && c.id.domain == 2 ? "Additional memory offset" : c.label;
+                std::string name = c.id.kind == AdvancedKind::clock_domain && c.id.domain == 2 ? tr("Additional memory offset") : c.label;
                 if (!c.observed_clocks.empty() || c.clock_check == ClockCheck::known_pattern)
                     name = clock_domain_label(s, c).text;
                 if (clock_check_row(s, c, name.c_str(), unlocked, verbose, commands)) continue;
                 const bool xoc_required = c.id.kind == AdvancedKind::msvdd || (c.id.kind == AdvancedKind::clock_domain && c.id.domain == 2);
-                row(1000 + static_cast<uint64_t>(c.id.kind) * 100 + c.id.domain, name.c_str(), c.state, "Stock", cmd, s, unlocked, verbose, state, commands, c.binding, false,
+                row(1000 + static_cast<uint64_t>(c.id.kind) * 100 + c.id.domain, name.c_str(), c.state, tr("Stock"), cmd, s, unlocked, verbose, state, commands, c.binding, false,
                     !xoc_required || (s.data.xoc_known && s.data.xoc_enabled), xoc_required);
             }
             ImGui::EndTable();
@@ -680,7 +689,7 @@ void draw_advanced_controls(const SessionSnapshot& s, bool unlocked, bool verbos
         return verbose ? section.emplace(label, 2, nullptr, section_flags).open() : ImGui::CollapsingHeader(label, section_flags);
     };
     std::optional<ClassicSection> policies_section;
-    if (!s.data.power_policies.empty() && header(policies_section, "Current and power policies")) {
+    if (!s.data.power_policies.empty() && header(policies_section, tr("Current and power policies"))) {
         if (table("power-policies", verbose)) {
             for (const auto& p : s.data.power_policies) {
                 policy_row(p,s,unlocked,verbose,state,commands,annotations);
@@ -690,9 +699,9 @@ void draw_advanced_controls(const SessionSnapshot& s, bool unlocked, bool verbos
     }
     policies_section.reset();
     std::optional<ClassicSection> rails_section;
-    if (include_rails && !s.data.rail_controls.empty() && header(rails_section, "Rail limits")) {
-        ImGui::TextDisabled("Absolute limits are estimates. Initial restores the captured request.");
-        const char* names[] = {"Reliability", "Alt reliability", "Overvoltage", "Minimum voltage"};
+    if (include_rails && !s.data.rail_controls.empty() && header(rails_section, tr("Rail limits"))) {
+        ImGui::TextDisabled(tr("Absolute limits are estimates. Initial restores the captured request."));
+        const char* names[] = {tr("Reliability"), tr("Alt reliability"), tr("Overvoltage"), tr("Minimum voltage")};
         if (table("rail-limits", verbose)) {
             for (const auto& r : s.data.rail_controls) {
                 if (r.id.field >= 4) continue;
@@ -706,10 +715,10 @@ void draw_advanced_controls(const SessionSnapshot& s, bool unlocked, bool verbos
                     if (shown.low) *shown.low += base;
                     if (shown.high) *shown.high += base;
                     shown.unit = "~mV";
-                    shown.detail += "; shown absolute value = captured base + stored delta";
-                } else shown.detail += "; no base estimate, showing request delta only";
+                    shown.detail += tr("; shown absolute value = captured base + stored delta");
+                } else shown.detail += tr("; no base estimate, showing request delta only");
                 const auto before = commands.size();
-                row(3000 + r.id.rail * 4 + r.id.field, name.c_str(), shown, "Initial", cmd, s, unlocked, verbose, state, commands, r.binding, true, s.data.rail_mode_known && s.data.rail_mode_enabled);
+                row(3000 + r.id.rail * 4 + r.id.field, name.c_str(), shown, tr("Initial"), cmd, s, unlocked, verbose, state, commands, r.binding, true, s.data.rail_mode_known && s.data.rail_mode_enabled);
                 for (size_t i = before; i < commands.size(); ++i)
                     if (commands[i].operation == Command::Operation::apply) commands[i].value -= base;
             }
@@ -717,16 +726,16 @@ void draw_advanced_controls(const SessionSnapshot& s, bool unlocked, bool verbos
         }
     }
     rails_section.reset();
-    if (ImGui::Button("Revert advanced drafts")) state.drafts.clear();
+    if (ImGui::Button(tr_label("Revert advanced drafts"))) state.drafts.clear();
     ImGui::SameLine(); ImGui::BeginDisabled(!ready(s) || !unlocked || !s.data.undo_available);
-    if (ImGui::Button("Undo hardware write")) { Command c; c.operation = Command::Operation::undo; commands.push_back(c); }
+    if (ImGui::Button(tr_label("Undo hardware write"))) { Command c; c.operation = Command::Operation::undo; commands.push_back(c); }
     ImGui::EndDisabled(); hint(s.data.undo_label);
 }
 
 ClockDomainLabel clock_domain_label(const SessionSnapshot& s, const AdvancedControl& c, bool show_known_pattern) {
     using Tone = ClockDomainLabel::Tone;
     const uint32_t control = c.id.domain;
-    const std::string memory = "Additional Memory Clock Offset (MHz)";
+    const std::string memory = tr("Additional Memory Clock Offset (MHz)");
     if (!c.observed_clocks.empty())
         return {Tone::good, c.label + " [" + std::to_string(control) + "]\nObserved " + c.observed_clocks};
     if (c.clock_check == ClockCheck::known_pattern) {
@@ -736,13 +745,13 @@ ClockDomainLabel clock_domain_label(const SessionSnapshot& s, const AdvancedCont
     }
     // Blackwell: the control block's own label, never paired with a private getter domain.
     if (s.data.clock_domain_requests_only)
-        return {Tone::good, control == 2 ? memory : c.label + " requested offset (MHz)"};
+        return {Tone::good, control == 2 ? memory : c.label + tr(" requested offset (MHz)")};
     const auto pair = std::find_if(s.data.clock_domain_pairs.begin(), s.data.clock_domain_pairs.end(),
         [&](const dc_clkdom_pair& p) { return p.control == control; });
     if (pair == s.data.clock_domain_pairs.end()) {
         // Python DomainKnob fallbacks: "crossbar" for control 1, a bare index otherwise.
-        const std::string fallback = control == 1 ? "crossbar" : "control domain " + std::to_string(control);
-        return {Tone::dim, control == 2 ? memory : fallback + " offset (MHz)"};
+        const std::string fallback = control == 1 ? "crossbar" : tr("control domain ") + std::to_string(control);
+        return {Tone::dim, control == 2 ? memory : fallback + tr(" offset (MHz)")};
     }
     std::string name, grade = "unnamed";
     if (s.data.clock_monitor) for (const auto& r : s.data.clock_monitor->rows) if (r.raw.domain == pair->domain) {
@@ -751,9 +760,9 @@ ClockDomainLabel clock_domain_label(const SessionSnapshot& s, const AdvancedCont
         if (!g.empty()) grade = g;
         break;
     }
-    const std::string shown = grade == "likely" ? name + "?" : !name.empty() ? name : "domain " + std::to_string(pair->domain);
+    const std::string shown = grade == "likely" ? name + "?" : !name.empty() ? name : tr("domain ") + std::to_string(pair->domain);
     const Tone tone = grade == "confirmed" ? Tone::text : grade == "likely" ? Tone::warn : Tone::dim;
-    return {tone, control == 2 ? memory : shown + " clock offset (MHz)"};
+    return {tone, control == 2 ? memory : shown + tr(" clock offset (MHz)")};
 }
 std::vector<const AdvancedControl*> classic_clock_domain_order(const LiveData& data) {
     static constexpr uint32_t order[] = {1, 3, 5, 4, 9};
@@ -775,19 +784,19 @@ PowerRequestStatus power_request_status(std::optional<double> requested, std::op
     const auto w = [](double value) { char b[48]{}; std::snprintf(b, sizeof(b), "%g", value); return std::string(b); };
     const bool valid = requested && std::isfinite(*requested) && *requested > 0 && *requested < ceiling_w;
     PowerRequestStatus out;
-    out.text = valid ? "Configured request: " + w(*requested) + " W." : "Configured power request unverified: readback unavailable.";
+    out.text = valid ? tr("Configured request: ") + w(*requested) + " W." : tr("Configured power request unverified: readback unavailable.");
     const bool valid_enforced = enforced && std::isfinite(*enforced) && *enforced > 0 && *enforced < ceiling_w;
     const bool different = valid_enforced && valid && *enforced != *requested;
     if (valid_enforced) {
-        out.text += " NVML-reported enforced limit: " + w(*enforced) + " W.";
-        if (different) out.text += *enforced < *requested ? " Below configured request; downstream limits may apply." : " Differs from configured request.";
-    } else out.text += " NVML enforced limit unavailable.";
+        out.text += tr(" NVML-reported enforced limit: ") + w(*enforced) + " W.";
+        if (different) out.text += *enforced < *requested ? tr(" Below configured request; downstream limits may apply.") : tr(" Differs from configured request.");
+    } else out.text += tr(" NVML enforced limit unavailable.");
     const bool valid_native = native && std::isfinite(*native) && *native >= 0 && *native < ceiling_w - 0.001;
     const bool native_below = valid_native && valid && *native < *requested;
     if (valid_native) {
-        out.text += " Native effective limit: " + w(*native) + " W.";
-        if (native_below) out.text += " Native limit is below configured request; downstream limits may apply.";
-    } else out.text += " Native effective limit unavailable; NVML readback does not verify it.";
+        out.text += tr(" Native effective limit: ") + w(*native) + " W.";
+        if (native_below) out.text += tr(" Native limit is below configured request; downstream limits may apply.");
+    } else out.text += tr(" Native effective limit unavailable; NVML readback does not verify it.");
     if (!feedback.empty()) out.text += " " + feedback;
     out.warn = !valid || different || native_below || !feedback.empty();
     return out;
@@ -808,7 +817,7 @@ void draw_clock_domain_controls(const SessionSnapshot& s, bool unlocked, bool cl
             : label.tone == ClockDomainLabel::Tone::dim ? classic_dim : classic ? classic_text_tone : ImGui::GetStyleColorVec4(ImGuiCol_Text);
         const bool xoc_required = c.id.domain == 2;
         const auto live = clock_domain_live(s, c);
-        row(1000 + c.id.domain, label.text.c_str(), c.state, "Stock", cmd, s, unlocked, classic, state, commands, c.binding, false,
+        row(1000 + c.id.domain, label.text.c_str(), c.state, tr("Stock"), cmd, s, unlocked, classic, state, commands, c.binding, false,
             !xoc_required || (s.data.xoc_known && s.data.xoc_enabled), xoc_required, nullptr, &live, &tone);
     }
     if (!in_open_table) ImGui::EndTable();
@@ -823,17 +832,17 @@ void draw_core_current_limit(const SessionSnapshot& s, bool unlocked, bool class
     };
     const PowerPolicy* selected = nullptr;
     for (const auto& p : s.data.power_policies) if (p.core_current) {
-        if (selected) { message("NVVDD current limit: unavailable (ambiguous binding)"); return; }
+        if (selected) { message(tr("NVVDD current limit: unavailable (ambiguous binding)")); return; }
         selected = &p;
     }
-    if (!selected) { message("NVVDD current limit: --"); return; }
+    if (!selected) { message(tr("NVVDD current limit: --")); return; }
     if (!in_open_table && !table("daily-core-current", classic)) return;
     Command cmd; cmd.power_policy = selected->id;
-    const auto name = classic ? "Core current limit (" + selected->state.unit + ")" : "NVVDD current limit";
+    const auto name = classic ? tr("Core current limit (") + selected->state.unit + ")" : tr("NVVDD current limit");
     // Classic follows Python's current-limit row with Stock and the live
     // current over its effective ceiling. All editable requests are integers.
     const auto live = core_current_live(*selected);
-    row(2000 + selected->id, name.c_str(), selected->state, classic ? "Stock" : "Default", cmd, s, unlocked, classic, state, commands, selected->binding,
+    row(2000 + selected->id, name.c_str(), selected->state, classic ? tr("Stock") : tr("Default"), cmd, s, unlocked, classic, state, commands, selected->binding,
         false, true, false, nullptr, classic ? &live : nullptr);
     if (!in_open_table) ImGui::EndTable();
 }
@@ -851,7 +860,7 @@ void draw_daily_rail_controls(const SessionSnapshot& s, bool unlocked, bool clas
             ImGui::TableNextRow(); ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding(); ImGui::TextColored(classic_warn, "MSVDD");
             ImGui::TableNextColumn(); ImGui::AlignTextToFramePadding();
             ImGui::PushStyleColor(ImGuiCol_Text, classic_warn);
-            ImGui::TextWrapped("Driver-reported rail; physical effect of a request must be checked on this board.");
+            ImGui::TextWrapped(tr("Driver-reported rail; physical effect of a request must be checked on this board."));
             ImGui::PopStyleColor();
         }
         rail_row(r, s, unlocked, classic, state, commands);
@@ -861,17 +870,17 @@ void draw_daily_rail_controls(const SessionSnapshot& s, bool unlocked, bool clas
         const auto live = rail_offset_live(s, c);
         const bool msvdd = c.id.kind == AdvancedKind::msvdd;
         // Python: "NVVDD offset (mV)" and a WARN "MSVDD requested offset (mV)".
-        const std::string label = !classic ? c.label : msvdd ? "MSVDD requested offset (mV)" : "NVVDD offset (mV)";
+        const std::string label = !classic ? c.label : msvdd ? tr("MSVDD requested offset (mV)") : tr("NVVDD offset (mV)");
         row(1000 + static_cast<uint64_t>(c.id.kind) * 100 + c.id.domain, label.c_str(), c.state,
-            msvdd ? "Zero" : "Stock", cmd, s, unlocked, classic, state, commands, c.binding, false,
+            msvdd ? tr("Zero") : tr("Stock"), cmd, s, unlocked, classic, state, commands, c.binding, false,
             !msvdd || (s.data.xoc_known && s.data.xoc_enabled), msvdd, nullptr, &live, classic && msvdd ? &classic_warn : nullptr);
     }
     ImGui::EndTable();
-    if (s.data.rail_controls.empty()) ImGui::TextDisabled("Rail-limit requests unavailable");
+    if (s.data.rail_controls.empty()) ImGui::TextDisabled(tr("Rail-limit requests unavailable"));
     for (const auto& rail : s.data.firmware_rail_clamps) {
         const char* name = rail.sram ? "SRAM" : "Logic";
-        if (rail.rel_uv) ImGui::Text("%s BIOS REL upper bound: %.3f mV", name, *rail.rel_uv / 1000.0);
-        if (rail.alt_uv) ImGui::Text("%s BIOS ALT upper bound: %.3f mV", name, *rail.alt_uv / 1000.0);
+        if (rail.rel_uv) ImGui::Text(tr("%s BIOS REL upper bound: %.3f mV"), name, *rail.rel_uv / 1000.0);
+        if (rail.alt_uv) ImGui::Text(tr("%s BIOS ALT upper bound: %.3f mV"), name, *rail.alt_uv / 1000.0);
     }
 }
 
@@ -906,18 +915,18 @@ ImVec4 policy_band_colour(int band) {
 }
 }
 std::string power_policy_readonly_reason(const PowerPolicy& p) {
-    if (p.state.detail == "Board request is controlled separately") return "set with Power limit (W) on the Control tab";
+    if (p.state.detail == "Board request is controlled separately") return tr("set with Power limit (W) on the Control tab");
     // The core current limit has its slider in the Control tab's Limits table.
-    if (p.core_current) return "set with its current-limit slider on the Control tab";
+    if (p.core_current) return tr("set with its current-limit slider on the Control tab");
     if (p.state.writable) return {};
     if (p.state.low && p.state.high && *p.state.low >= *p.state.high)
-        return "no range to write (" + policy_amount(*p.state.low, p.state.unit) + " .. " + policy_amount(*p.state.high, p.state.unit) + ")";
-    return "read-only: " + (p.state.detail.empty() ? std::string("not writable on this adapter") : p.state.detail);
+        return tr("no range to write (") + policy_amount(*p.state.low, p.state.unit) + " .. " + policy_amount(*p.state.high, p.state.unit) + ")";
+    return tr("read-only: ") + (p.state.detail.empty() ? std::string(tr("not writable on this adapter")) : p.state.detail);
 }
 PowerPolicyLive power_policy_live(const PowerPolicy& p, const std::string& note) {
     PowerPolicyLive live;
     // Python refresh_power_policies: a row the latest read did not return.
-    if (p.state.availability == Availability::transient) { live.text = "unavailable"; return live; }
+    if (p.state.availability == Availability::transient) { live.text = tr("unavailable"); return live; }
     // Held only while the card still holds the pinned request: another tool's
     // board-limit write recomputes it, and only this session's writes put it back.
     live.held = p.pinned && p.state.current && *p.pinned == *p.state.current;
@@ -952,13 +961,13 @@ ImVec4 policy_live_colour(const PowerPolicyLive& live) {
 }
 }
 std::string power_policies_unavailable_text(const SessionSnapshot& s) {
-    if (!s.data.connected) return "Power policies unavailable: no GPU session is connected.";
+    if (!s.data.connected) return tr("Power policies unavailable: no GPU session is connected.");
     // The policy table is read with the power request; a failed read leaves its
     // reason on that control.
     const auto& power = s.data.controls[static_cast<size_t>(ControlId::power)];
     if (power.availability != Availability::available && !power.detail.empty())
-        return "Power policies unavailable: " + power.detail;
-    return "Power policies unavailable: the driver's power-policy table was not read.";
+        return tr("Power policies unavailable: ") + power.detail;
+    return tr("Power policies unavailable: the driver's power-policy table was not read.");
 }
 PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bool unlocked,
     AdvancedViewState& state, std::vector<Command>& commands, PolicyAnnotations* annotations) {
@@ -974,13 +983,13 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
         return out;
     }
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(classic_warn, "Beware of your PSU's rating as you change power limit.");
+    ImGui::TextColored(classic_warn, tr("Beware of your PSU's rating as you change power limit."));
     ImGui::SameLine();
     ImGui::BeginDisabled(!ready(s) || !unlocked);
-    if (ImGui::Button("Max all", ImVec2(classic_px(110), 0))) out.max_all = true;
+    if (ImGui::Button(tr_label("Max all"), ImVec2(classic_px(110), 0))) out.max_all = true;
     ImGui::EndDisabled();
-    hint("Opens the Policy workspace with every policy selected and previews each one's maximum request. "
-        "Nothing is written until you review the preview and select Apply reviewed maxima. The board power limit is set on the Control tab.");
+    hint(tr("Opens the Policy workspace with every policy selected and previews each one's maximum request. "
+        "Nothing is written until you review the preview and select Apply reviewed maxima. The board power limit is set on the Control tab."));
     ImGui::PushStyleColor(ImGuiCol_Text, classic_dim);
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + classic_px(900));
     // Apply pins the request (set_policy with pin) and a board power-limit write
@@ -988,14 +997,14 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
     // request's live cell ends with " *".
     // An add_text item: a frame-height line (classic_section.h classic_text).
     ImGui::AlignTextToFramePadding();
-    ImGui::TextUnformatted("Changing the board power limit can recalculate other requests. Values you "
+    ImGui::TextUnformatted(tr("Changing the board power limit can recalculate other requests. Values you "
         "set here are marked * and re-applied if recalculated. This preserves the "
         "request; the effective limit can still be lower because of other votes. "
         "Stock hands a policy back to the driver. Note a "
         "channel by its connector, or 'others' for your own words; a current row on a "
         "connector shows its current per 12 V wire, coloured: to 5 A white, 10 A "
         "yellow, 13 A red, above that crimson. The slot (PCIE) is judged as a whole: "
-        "to 5.5 A white, 6.25 A yellow, 7 A red, above that crimson.");
+        "to 5.5 A white, 6.25 A yellow, 7 A red, above that crimson."));
     ImGui::PopTextWrapPos(); ImGui::PopStyleColor();
     const ScopedTarget target{s.data.identity.uuid, s.selected_slot};
     ScopedSnapshot rows; rows.target = target;
@@ -1013,7 +1022,7 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
             const auto set_note = [&](const std::string& value) {
                 if (!annotations) return;
                 try { annotations->set_channel(rows, metadata.key, value); out.annotations_changed = true; state.policy_note_error.clear(); }
-                catch (const std::exception& e) { state.policy_note_error = std::string("Policy note not changed: ") + e.what(); }
+                catch (const std::exception& e) { state.policy_note_error = std::string(tr("Policy note not changed: ")) + e.what(); }
             };
             // Python note_cell: the channel note's choice list, then the policy's
             // description - or, for "others", the text box for the note.
@@ -1023,8 +1032,8 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
                 const std::string choice = custom ? "others" : note.empty() ? "-" : note;
                 ImGui::BeginDisabled(!annotations || !metadata.fresh || !p.channel || !p.policy_type || target.uuid.empty() || target.slot.empty());
                 ImGui::SetNextItemWidth(classic_px(policy_note_width));
-                if (ImGui::BeginCombo("##note", choice.c_str())) {
-                    for (const char* option : policy_note_choices) if (ImGui::Selectable(option, choice == option)) {
+                if (ImGui::BeginCombo("##note", tr(choice.c_str()))) {
+                    for (const char* option : policy_note_choices) if (ImGui::Selectable(tr(option), choice == option)) {
                         const std::string picked = option;
                         state.policy_custom_note[p.id] = picked == "others";
                         if (picked != "others") { state.policy_note_edit.erase(p.id); set_note(picked == "-" ? std::string{} : picked); }
@@ -1033,7 +1042,7 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
                     ImGui::EndCombo();
                 }
                 ImGui::EndDisabled();
-                hint("A note belongs to the channel: its power and current rows share it. Display metadata only; nothing is written to the GPU.");
+                hint(tr("A note belongs to the channel: its power and current rows share it. Display metadata only; nothing is written to the GPU."));
                 ImGui::SameLine();
                 const auto description = policy_hint(p);
                 if (!custom) { ImGui::TextColored(classic_dim, "%s", description.c_str()); return; }
@@ -1045,7 +1054,7 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
                 ImGui::BeginDisabled(!annotations || !metadata.fresh || !p.channel || !p.policy_type || target.uuid.empty() || target.slot.empty());
                 if (ImGui::InputTextWithHint("##name", description.c_str(), buffer, sizeof(buffer))) {
                     try { set_note(normalize_policy_label(buffer, true)); }
-                    catch (const std::exception& e) { state.policy_note_error = std::string("Policy note not changed: ") + e.what(); }
+                    catch (const std::exception& e) { state.policy_note_error = std::string(tr("Policy note not changed: ")) + e.what(); }
                 }
                 if (ImGui::IsItemActive()) state.policy_note_edit[p.id] = buffer; else state.policy_note_edit.erase(p.id);
                 ImGui::EndDisabled();
@@ -1066,16 +1075,16 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
                 // row on a connector; "--" or "unavailable" DIM.
                 if (reading.known) ImGui::TextColored(policy_live_colour(reading), "%s", reading.text.c_str()); else ImGui::TextDisabled("%s", reading.text.c_str());
                 ImGui::PopFont();
-                if (!reading.known) hint("This read reports no live value for this policy.");
+                if (!reading.known) hint(tr("This read reports no live value for this policy."));
                 ImGui::PopID();
                 continue;
             }
             LiveCell live;
             if (reading.known) { live.text = reading.text; live.tone = policy_live_colour(reading); }
             else { live.text = reading.text; live.dim = true; }
-            if (!reading.known) live.detail = p.state.unit == "A" ? "This read reports no live current for this policy."
-                : "This read reports no live value for this power policy.";
-            if (reading.known) live.detail = "First line: reported value.\nSecond line: effective limit.";
+            if (!reading.known) live.detail = p.state.unit == "A" ? tr("This read reports no live current for this policy.")
+                : tr("This read reports no live value for this power policy.");
+            if (reading.known) live.detail = tr("First line: reported value.\nSecond line: effective limit.");
             // Python refresh_power_policies: a current row on a connector colours its value
             // box with the band of the staged value, so raising it shows where it lands.
             const auto staged_tone = [&](double staged) -> std::optional<ImVec4> {
@@ -1085,7 +1094,7 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
                 return policy_band_colour(static_cast<int>(scale->band));
             };
             Command cmd; cmd.power_policy = p.id;
-            row(2000 + p.id, p.label.c_str(), p.state, "Stock", cmd, s, unlocked, true, state, commands, p.binding, false, true, false,
+            row(2000 + p.id, p.label.c_str(), p.state, tr("Stock"), cmd, s, unlocked, true, state, commands, p.binding, false, true, false,
                 nullptr, &live, nullptr, false, note_cell, staged_tone);
             ImGui::PopID();
         }
@@ -1094,10 +1103,10 @@ PowerPolicySectionOutput draw_power_policy_controls(const SessionSnapshot& s, bo
     if (!state.policy_note_error.empty()) ImGui::TextColored(classic_warn, "%s", state.policy_note_error.c_str());
     // Native extras: the reviewed workspace (labels import, selected maxima) and
     // the draft reset the shared knob rows use.
-    if (ImGui::Button("Policy workspace...")) out.open_workspace = true;
-    hint("Import Python labels, select policies and preview their maxima before an explicit Apply.");
+    if (ImGui::Button(tr_label("Policy workspace..."))) out.open_workspace = true;
+    hint(tr("Import Python labels, select policies and preview their maxima before an explicit Apply."));
     ImGui::SameLine();
-    if (ImGui::Button("Revert advanced drafts")) state.drafts.clear();
+    if (ImGui::Button(tr_label("Revert advanced drafts"))) state.drafts.clear();
     return out;
 }
 }

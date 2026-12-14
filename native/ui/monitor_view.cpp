@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "monitor_view.h"
+#include "translations.h"
 #include "clock_monitor_view.h"
 #include "clock_monitor_model.h"
 #include "classic_layout.h"
@@ -16,7 +17,7 @@ ImVec4 color(MonitorFreshness f){
         f==MonitorFreshness::unavailable?ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled):ImGui::GetStyleColorVec4(ImGuiCol_Text);
 }
 std::string shown(const MonitorReading& r){
-    return (r.text.empty()?std::string("--"):r.text)+(r.unit.empty()?"":" ")+r.unit+(r.freshness==MonitorFreshness::stale?" (stale)":"");
+    return (r.text.empty()?std::string("--"):r.text)+(r.unit.empty()?"":" ")+tr(r.unit.c_str())+(r.freshness==MonitorFreshness::stale?tr(" (stale)"):"");
 }
 void reading(const MonitorReading& r){
     ImGui::PushTextWrapPos(0);
@@ -28,20 +29,20 @@ void lamps(const char* title,const std::vector<MonitorReason>& reasons,bool clas
     const float right=ImGui::GetCursorScreenPos().x+ImGui::GetContentRegionAvail().x;
     bool first=true;
     for(const auto& r:reasons){
-        const char* status=!r.active?"--":*r.active?"ACTIVE":"inactive";
+        const char* status=!r.active?"--":*r.active?tr("ACTIVE"):tr("inactive");
         const auto tint=r.active && *r.active && r.freshness==MonitorFreshness::current?ImVec4(0.96f,0.65f,0.25f,1):color(r.freshness);
-        const auto text=r.label+": "+status+(r.freshness==MonitorFreshness::stale?" (stale)":"");
+        const auto text=std::string(tr(r.label.c_str()))+": "+status+(r.freshness==MonitorFreshness::stale?tr(" (stale)"):"");
         if(!first && ImGui::GetItemRectMax().x+u(18)+ImGui::CalcTextSize(text.c_str()).x<right)ImGui::SameLine(0,u(18));
         ImGui::PushStyleColor(ImGuiCol_Text,tint);ImGui::TextWrapped("%s",text.c_str());ImGui::PopStyleColor();first=false;
     }
 }
 void group(const MonitorGroup& data,bool open,bool classic){
-    if(!ImGui::CollapsingHeader(data.label.c_str(),open?ImGuiTreeNodeFlags_DefaultOpen:0))return;
+    if(!ImGui::CollapsingHeader(tr(data.label.c_str()),open?ImGuiTreeNodeFlags_DefaultOpen:0))return;
     if(!ImGui::BeginTable(data.label.c_str(),2,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_RowBg))return;
-    ImGui::TableSetupColumn("Reading",ImGuiTableColumnFlags_WidthStretch,1.1f);
-    ImGui::TableSetupColumn("Value",ImGuiTableColumnFlags_WidthStretch,1.0f);
+    ImGui::TableSetupColumn(tr("Reading"),ImGuiTableColumnFlags_WidthStretch,1.1f);
+    ImGui::TableSetupColumn(tr("Value"),ImGuiTableColumnFlags_WidthStretch,1.0f);
     for(const auto& r:data.readings){
-        ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::TextWrapped("%s",r.label.c_str());ImGui::TableNextColumn();reading(r);
+        ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::TextWrapped("%s",tr(r.label.c_str()));ImGui::TableNextColumn();reading(r);
         if(r.percentage && std::isfinite(*r.percentage)){
             const float fraction=static_cast<float>(std::clamp(*r.percentage/100.0,0.0,1.0));
             ImGui::ProgressBar(fraction,ImVec2(-1,u(classic?3.0f:5.0f)),"");
@@ -94,14 +95,41 @@ std::string tile_subtitle(const SessionSnapshot& s,const ShuntCorrection& correc
     return r.key=="pwr"?classic_power_tile(s,r,correction).subtitle:r.detail;
 }
 
-void classic_tile(const SessionSnapshot& snapshot,const ShuntCorrection& correction,MonitorReading r,ImVec2 size,float wrap,float& tallest){
+void monitor_shunt_controls(ShuntViewState& shunt){
+    const bool configured=shunt.correction.valid && shunt.correction.active;
+    bool enabled=configured && !shunt.monitor_raw;
+    bool edit=false;
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(classic_px(4),0));
+    if(ImGui::Checkbox(tr("Shunt mod"),&enabled)){
+        shunt.monitor_raw=!enabled;
+        edit=enabled && !configured;
+    }
+    ImGui::SetItemTooltip("%s",configured ?
+        tr("Switch Monitor readings and history between corrected and driver-reported watts. Power requests stay unchanged.") :
+        tr("Set up shunt resistances to correct the displayed watts."));
+    const float right=ImGui::GetCursorScreenPos().x+ImGui::GetContentRegionAvail().x;
+    const float edit_width=ImGui::CalcTextSize(tr("Edit")).x+2*ImGui::GetStyle().FramePadding.x;
+    if(ImGui::GetItemRectMax().x+classic_px(5)+edit_width<=right)ImGui::SameLine(0,classic_px(5));
+    if(ImGui::Button(tr_label("Edit##shunt")))edit=true;
+    ImGui::SetItemTooltip(tr("Edit shunt resistances and calculate parallel resistance."));
+    ImGui::PopStyleVar();
+    if(edit){
+        if(shunt.open)ImGui::SetWindowFocus(tr("Shunt mod"));
+        shunt.open=true;
+    }
+}
+
+void classic_tile(const SessionSnapshot& snapshot,ShuntViewState& shunt,MonitorReading r,ImVec2 size,float wrap,float& tallest){
     // Python tile theme: WindowPadding 8/8, ItemSpacing 8x4, FramePadding 4x0.
     // Rows, top to bottom: title, number, unit, measured line (clock tiles), subtitle.
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(classic_px(8),classic_px(8)));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,ImVec2(classic_px(8),classic_px(4)));
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(classic_px(4),0));
     if(ImGui::BeginChild(r.label.c_str(),size,ImGuiChildFlags_Borders,fixed_child)){
-        ImGui::TextDisabled("%s",r.label.c_str());
+        ImGui::PushTextWrapPos(0);
+        ImGui::TextDisabled("%s",tr(r.label.c_str()));
+        ImGui::PopTextWrapPos();
+        const auto& correction=shunt.monitor_correction();
         std::optional<bool> exact;std::string subtitle=tile_subtitle(snapshot,correction,r);
         bool missing=r.freshness==MonitorFreshness::unavailable || r.text.empty();
         if(r.key=="pwr"){
@@ -116,7 +144,10 @@ void classic_tile(const SessionSnapshot& snapshot,const ShuntCorrection& correct
         ImGui::PopFont();
         // Python wraps the unit, measured line and subtitle at sub_wrap(tw).
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+wrap);
-        ImGui::TextDisabled("%s%s",r.unit.c_str(),stale?" (stale)":"");
+        ImGui::TextDisabled("%s%s",tr(r.unit.c_str()),stale?tr(" (stale)"):"");
+        // Keep all values aligned. Place the controls before the variable
+        // subtitle so switching the correction doesn't move the checkbox.
+        if(r.key=="pwr")monitor_shunt_controls(shunt);
         if(clock_tile(r)){
             const auto token=draw_clock_secondary(snapshot,r.key.c_str(),true);
             if(r.key=="core")subtitle=core_base(snapshot)+token;
@@ -128,7 +159,8 @@ void classic_tile(const SessionSnapshot& snapshot,const ShuntCorrection& correct
     ImGui::EndChild();
     ImGui::PopStyleVar(3);
 }
-void classic_tiles(const SessionSnapshot& snapshot,const ShuntCorrection& correction){
+void classic_tiles(const SessionSnapshot& snapshot,ShuntViewState& shunt){
+    const auto& correction=shunt.monitor_correction();
     auto model=build_monitor_model(snapshot,true);
     // The page budget (Python relayout H) is the height from the top of the tiles
     // to the bottom of the page; the tile band is measured below.
@@ -162,10 +194,10 @@ void classic_tiles(const SessionSnapshot& snapshot,const ShuntCorrection& correc
     const bool raw_memory=!snapshot.data.memory_divisor||!*snapshot.data.memory_divisor;
     float units=line,real=0,subs=line;
     for(const auto& r:model.tiles){
-        units=std::max(units,tall(r.unit+(r.freshness==MonitorFreshness::stale?" (stale)":"")));
+        units=std::max(units,tall(std::string(tr(r.unit.c_str()))+(r.freshness==MonitorFreshness::stale?tr(" (stale)"):"")));
         subs=std::max(subs,tall(tile_subtitle(snapshot,correction,r)));
         if(clock_tile(r))for(const auto& shape:classic_clock_line_templates(raw_memory))real=std::max(real,tall(shape));
-        if(r.key=="core")for(const auto& token:classic_core_tokens())subs=std::max(subs,tall(core_base(snapshot)+token));
+        if(r.key=="core")for(const auto& token:classic_core_tokens())subs=std::max(subs,tall(core_base(snapshot)+tr(token.c_str())));
     }
     const float items=real>0?5.0f:4.0f;
     const float estimate=line+units+big+real+subs+(items-1)*classic_px(4)+2*classic_px(8)+classic_px(2);
@@ -174,12 +206,12 @@ void classic_tiles(const SessionSnapshot& snapshot,const ShuntCorrection& correc
     for(int i=0;i<count;++i){
         if(i%columns)ImGui::SameLine(0,gap);
         const float extra=i%columns>=columns-wider?1.0f:0.0f;
-        classic_tile(snapshot,correction,model.tiles[static_cast<size_t>(i)],ImVec2(width+extra,height),wrap,tallest);
+        classic_tile(snapshot,shunt,model.tiles[static_cast<size_t>(i)],ImVec2(width+extra,height),wrap,tallest);
     }
     store("tile-height",tallest);
     ImGui::PopID();
-    if(snapshot.paused)ImGui::TextWrapped("Telemetry paused; displayed readings are last known.");
-    if(!snapshot.data.telemetry_error.empty())ImGui::TextWrapped("Telemetry: %s",snapshot.data.telemetry_error.c_str());
+    if(snapshot.paused)ImGui::TextWrapped(tr("Telemetry paused; displayed readings are last known."));
+    if(!snapshot.data.telemetry_error.empty())ImGui::TextWrapped(tr("Telemetry: %s"),snapshot.data.telemetry_error.c_str());
     store("monitor-tiles-h",ImGui::GetCursorPosY()-top-ImGui::GetStyle().ItemSpacing.y);
 }
 void panel_title(const char* title,const std::vector<MonitorReason>* reasons=nullptr){
@@ -187,25 +219,25 @@ void panel_title(const char* title,const std::vector<MonitorReason>* reasons=nul
     if(reasons){
         // Python has no unread state; an unread or retained mask is said, not shown as all clear.
         const auto f=reasons->empty()?MonitorFreshness::unavailable:reasons->front().freshness;
-        if(f!=MonitorFreshness::current){ImGui::SameLine();ImGui::TextDisabled(f==MonitorFreshness::stale?"(stale)":"(not read)");}
+        if(f!=MonitorFreshness::current){ImGui::SameLine();ImGui::TextDisabled(f==MonitorFreshness::stale?tr("(stale)"):tr("(not read)"));}
     }
 }
 void lamp_rows(const std::vector<MonitorReason>& reasons){
-    for(const auto& r:reasons){ImGui::AlignTextToFramePadding();ImGui::TextColored(tone(classic_lamp_tone(r)),"  \xE2\x97\x8F  %s",r.label.c_str());}
+    for(const auto& r:reasons){ImGui::AlignTextToFramePadding();ImGui::TextColored(tone(classic_lamp_tone(r)),"  \xE2\x97\x8F  %s",tr(r.label.c_str()));}
 }
 void classic_reason_panel(const MonitorModel& model){
-    panel_title("THROTTLE / CLOCKS-EVENT REASONS",&model.clock_reasons);
+    panel_title(tr("THROTTLE / CLOCKS-EVENT REASONS"),&model.clock_reasons);
     ImGui::Separator();
     lamp_rows(model.clock_reasons);
     ImGui::Dummy(ImVec2(0,classic_px(4)));
-    ImGui::AlignTextToFramePadding();ImGui::TextDisabled("perf-decrease (NVAPI)");
+    ImGui::AlignTextToFramePadding();ImGui::TextDisabled(tr("perf-decrease (NVAPI)"));
     if(!model.perf_reasons.empty() && model.perf_reasons.front().freshness!=MonitorFreshness::current){
-        ImGui::SameLine();ImGui::TextDisabled(model.perf_reasons.front().freshness==MonitorFreshness::stale?"(stale)":"(not read)");
+        ImGui::SameLine();ImGui::TextDisabled(model.perf_reasons.front().freshness==MonitorFreshness::stale?tr("(stale)"):tr("(not read)"));
     }
     lamp_rows(model.perf_reasons);
 }
 void classic_power_panel(const SessionSnapshot& snapshot,const MonitorModel& model){
-    panel_title("POWER SPLIT & UTILIZATION");
+    panel_title(tr("POWER SPLIT & UTILIZATION"));
     ImGui::Separator();
     // Python BARS colours, in model order: GPU, Board, TDP used, then four utilization bars.
     const MonitorTone base[]={MonitorTone::accent,MonitorTone::violet,MonitorTone::warn,
@@ -213,7 +245,7 @@ void classic_power_panel(const SessionSnapshot& snapshot,const MonitorModel& mod
     const auto& bars=model.groups[0].readings;
     for(size_t i=0;i<bars.size();++i){
         const auto& r=bars[i];
-        ImGui::AlignTextToFramePadding();ImGui::TextDisabled("%s",r.label.c_str());
+        ImGui::AlignTextToFramePadding();ImGui::TextDisabled("%s",tr(r.label.c_str()));
         const float fraction=r.percentage && std::isfinite(*r.percentage)?
             static_cast<float>(std::clamp(*r.percentage/100.0,0.0,1.0)):0.0f;
         const auto overlay=classic_bar_overlay(snapshot,r,i==2);
@@ -225,12 +257,13 @@ void classic_power_panel(const SessionSnapshot& snapshot,const MonitorModel& mod
 // Native-only readings behind Python's summary lines: hovering the summary shows them, so
 // the panel itself holds only Python's text and empty space, with no inner scrollbar.
 void classic_rows_tooltip(const MonitorGroup& data,const char* heading){
-    if(!ImGui::IsItemHovered())return;
-    ImGui::BeginTooltip();
+    if(!ImGui::IsItemHovered() || !ImGui::BeginTooltip())return;
     ImGui::TextDisabled("%s",heading);
     if(ImGui::BeginTable(data.label.c_str(),2,ImGuiTableFlags_SizingFixedFit)){
         for(const auto& r:data.readings){
-            ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::TextDisabled("%s",r.label.c_str());
+            // Let the auto-fit column measure the full translated label. Wrapping
+            // to its initial width would keep the tooltip one glyph wide.
+            ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::TextDisabled("%s",tr(r.label.c_str()));
             ImGui::TableNextColumn();ImGui::TextColored(color(r.freshness),"%s",shown(r).c_str());
             if(r.percentage && std::isfinite(*r.percentage))
                 ImGui::ProgressBar(static_cast<float>(std::clamp(*r.percentage/100.0,0.0,1.0)),ImVec2(classic_px(120),u(3.0f)),"");
@@ -240,18 +273,18 @@ void classic_rows_tooltip(const MonitorGroup& data,const char* heading){
     ImGui::EndTooltip();
 }
 void classic_pcie_panel(const SessionSnapshot& snapshot,const MonitorModel& model){
-    panel_title("PCIE LINK");
+    panel_title(tr("PCIE LINK"));
     ImGui::Separator();
     const auto summary=classic_pcie_summary(snapshot);
     // Python add_text: on a frame-height line, the text 3 px down.
     ImGui::AlignTextToFramePadding();ImGui::TextColored(tone(summary.tone),"%s",summary.text.c_str());
-    classic_rows_tooltip(model.groups[1],"link and AER counters");
+    classic_rows_tooltip(model.groups[1],tr("link and AER counters"));
 }
 void classic_state_panel(const SessionSnapshot& snapshot,const MonitorModel& model){
-    panel_title("STATE");
+    panel_title(tr("STATE"));
     ImGui::Separator();
     ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(classic_state_summary(snapshot).c_str());
-    classic_rows_tooltip(model.groups[2],"state and sensor readings");
+    classic_rows_tooltip(model.groups[2],tr("state and sensor readings"));
 }
 // Python pan_thr | pan_pwr and pan_pcie | pan_state: two bordered panels of equal
 // width at the height relayout() gives the row, stacked (each at that height) when
@@ -299,8 +332,8 @@ void classic_details(const SessionSnapshot& snapshot){
         end-ImGui::GetStyle().ItemSpacing.y-stored("monitor-top",end)-tiles-bands));
 }
 }
-void draw_monitor_tiles(const SessionSnapshot& snapshot,const ShuntCorrection& correction,bool classic){
-    if(classic){classic_tiles(snapshot,correction);return;}
+void draw_monitor_tiles(const SessionSnapshot& snapshot,ShuntViewState& shunt,bool classic){
+    if(classic){classic_tiles(snapshot,shunt);return;}
     auto model=build_monitor_model(snapshot,classic);
     // Core/XBAR stay in driver clock units. Classic MEM follows Python mem_fmt: true MHz
     // only from the adapter's reported memory divisor, else raw and marked
@@ -308,16 +341,21 @@ void draw_monitor_tiles(const SessionSnapshot& snapshot,const ShuntCorrection& c
     const int columns=std::clamp(static_cast<int>(ImGui::GetContentRegionAvail().x/u(classic?135.0f:155.0f)),1,7);
     if(ImGui::BeginTable("monitor-sensor-tiles",columns,ImGuiTableFlags_SizingStretchSame)){
         for(auto& r:model.tiles){
-            ImGui::TableNextColumn();ImGui::TextDisabled("%s",r.label.c_str());
+            ImGui::TableNextColumn();ImGui::TextDisabled("%s",tr(r.label.c_str()));
+            const auto& correction=shunt.monitor_correction();
+            std::string raw;
             if(r.key=="pwr" && r.freshness!=MonitorFreshness::unavailable && correction.valid && correction.active){
                 const auto watts=correction.apply(snapshot.data.telemetry.power_w);
                 if(watts && std::isfinite(*watts)){
                     char text[80]{};std::snprintf(text,sizeof(text),"%.1f",*watts);
-                    const std::string raw=r.text;r.text=text;r.unit=correction.exact?"W corrected":"W estimate";
-                    reading(r);ImGui::TextDisabled("%s W raw",raw.c_str());continue;
+                    raw=r.text;r.text=text;r.unit=correction.exact?tr("W corrected"):tr("W estimate");
                 }
             }
             reading(r);
+            if(r.key=="pwr"){
+                monitor_shunt_controls(shunt);
+                if(!raw.empty())ImGui::TextDisabled(tr("%s W raw"),raw.c_str());
+            }
             if(r.key=="core")draw_clock_secondary(snapshot,"core",classic);
             else if(r.key=="xbar")draw_clock_secondary(snapshot,"xbar",classic);
             else if(r.key=="mem"){
@@ -327,8 +365,8 @@ void draw_monitor_tiles(const SessionSnapshot& snapshot,const ShuntCorrection& c
         }
         ImGui::EndTable();
     }
-    if(snapshot.paused)ImGui::TextWrapped("Telemetry paused; displayed readings are last known.");
-    if(!snapshot.data.telemetry_error.empty())ImGui::TextWrapped("Telemetry: %s",snapshot.data.telemetry_error.c_str());
+    if(snapshot.paused)ImGui::TextWrapped(tr("Telemetry paused; displayed readings are last known."));
+    if(!snapshot.data.telemetry_error.empty())ImGui::TextWrapped(tr("Telemetry: %s"),snapshot.data.telemetry_error.c_str());
 }
 void note_classic_monitor_page_end(){
     const float end=ImGui::GetCursorPosY();
@@ -338,8 +376,8 @@ void draw_monitor_details(const SessionSnapshot& snapshot,bool classic){
     if(classic){classic_details(snapshot);return;}
     const auto model=build_monitor_model(snapshot,classic);ImGui::PushID("monitor-details");
     draw_clock_monitor_table(snapshot,classic);
-    lamps("Throttle / clocks-event reasons",model.clock_reasons,classic);
-    lamps("Performance-decrease reasons (NVAPI)",model.perf_reasons,classic);
+    lamps(tr("Throttle / clocks-event reasons"),model.clock_reasons,classic);
+    lamps(tr("Performance-decrease reasons (NVAPI)"),model.perf_reasons,classic);
     group(model.groups[0],true,classic);
     const bool paired=ImGui::GetContentRegionAvail().x>=u(700);
     if(paired && ImGui::BeginTable("monitor-paired-details",2,ImGuiTableFlags_SizingStretchSame)){

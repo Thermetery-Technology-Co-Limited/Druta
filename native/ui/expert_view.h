@@ -12,6 +12,7 @@ struct ExpertView {
     bool open = false, accepted = false, save_acceptance = false;
     bool refresh_requested = false, loading = false, show_bundled = false;
     std::string source_status, storage_warning, status;
+    std::string contribution_status;
     std::vector<ExpertProfile> downloaded;
     char search[128]{};
     std::optional<std::uint16_t> browsed_device;

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "clock_monitor_view.h"
+#include "translations.h"
 #include "clock_monitor_model.h"
 #include "monitor_model.h"
 #include "classic_layout.h"
@@ -40,7 +41,7 @@ bool private_missing(const SessionSnapshot& s){
 // the getter gave no payload; the native cause (the classifier, which Python lacks) otherwise.
 std::string classic_error(const SessionSnapshot& s){
     if(!s.data.clock_monitor||s.data.clock_monitor->message.empty())return {};
-    return private_missing(s)?std::string(priv_unavailable):s.data.clock_monitor->message;
+    return private_missing(s)?std::string(tr(priv_unavailable)):s.data.clock_monitor->message;
 }
 std::string classic_secondary(const SessionSnapshot& s,const char* key){
     // Python real_clock_view: "measured: --" before any private reading, "n/a" when the
@@ -51,13 +52,13 @@ std::string classic_secondary(const SessionSnapshot& s,const char* key){
     if(monitor_freshness(s,tile_bit(tip.key))!=MonitorFreshness::unavailable)
         tip.tile=tip.key=="mem"?memory_clock_text(s.data,static_cast<double>(t.mem)).value:std::to_string(tip.key=="core"?t.core:t.xbar);
     tip.memory_divided=s.data.memory_divisor&&*s.data.memory_divisor;
-    std::string line="measured: --",role="dim";ClassicClockLine shown;
+    std::string line=tr("measured: --"),role="dim";ClassicClockLine shown;
     if(s.data.clock_monitor){
         const auto& data=*s.data.clock_monitor;
         for(const auto& r:data.readings)if(r.key==tip.key&&r.available)tip.reading=&r;
         tip.rows=data.available&&data.message.empty();tip.error=classic_error(s);
         // Python: "n/a" once the getter has failed and no last reading is kept for this tile.
-        if(!tip.reading){if(!data.available||!data.message.empty())line=tip.error.empty()?"measured: --":"measured: n/a";}
+        if(!tip.reading){if(!data.available||!data.message.empty())line=tip.error.empty()?tr("measured: --"):tr("measured: n/a");}
         else{
             const auto* found=tip.reading;
             tip.stale=s.paused||!s.data.connected||(s.telemetry_stale_mask&tile_bit(tip.key));
@@ -76,7 +77,7 @@ std::string classic_secondary(const SessionSnapshot& s,const char* key){
 }
 std::string draw_clock_secondary(const SessionSnapshot& s,const char* key,bool classic){
     if(classic)return classic_secondary(s,key);
-    if(!s.data.clock_monitor){ImGui::TextDisabled("B: not read yet");return {};}
+    if(!s.data.clock_monitor){ImGui::TextDisabled(tr("B: not read yet"));return {};}
     const auto& data=*s.data.clock_monitor;
     for(const auto& r:data.readings)if(r.key==key){
         const uint64_t bit=tile_bit(r.key);
@@ -93,26 +94,26 @@ std::string draw_clock_secondary(const SessionSnapshot& s,const char* key,bool c
 }
 namespace {
 void focused_table(const SessionSnapshot& s){
-    if(!ImGui::CollapsingHeader("All clock domains (A / B)",ImGuiTreeNodeFlags_DefaultOpen))return;
-    ImGui::TextWrapped("A / B are driver-reported arrays. Names: plain = confirmed; ? = inferred; -- = unidentified. "
+    if(!ImGui::CollapsingHeader(tr("All clock domains (A / B)"),ImGuiTreeNodeFlags_DefaultOpen))return;
+    ImGui::TextWrapped(tr("A / B are driver-reported arrays. Names: plain = confirmed; ? = inferred; -- = unidentified. "
         "2CLK rows retain doubled MHz here; tile evidence divides by row scale. PCIe domain values retain generation/raw units. "
         "Gap colors compare B - A, adjusted by row scale, with this adapter's measured graphics bin (one / three bins). "
-        "This is a difference policy, not proof that B is a physical measurement.");
-    if(!s.data.clock_monitor){ImGui::TextDisabled("Waiting for clock classification.");return;}
+        "This is a difference policy, not proof that B is a physical measurement."));
+    if(!s.data.clock_monitor){ImGui::TextDisabled(tr("Waiting for clock classification."));return;}
     const auto& data=*s.data.clock_monitor;const bool old=stale(s)||data.stale;
-    if(old)ImGui::TextDisabled("Last reported clock rows (stale); no current gap verdict.");
+    if(old)ImGui::TextDisabled(tr("Last reported clock rows (stale); no current gap verdict."));
     if(!data.message.empty())ImGui::TextWrapped("%s",data.message.c_str());
     if(!data.available)return;
     const auto flags=ImGuiTableFlags_RowBg|ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_ScrollX|ImGuiTableFlags_ScrollY;
     if(ImGui::BeginTable("clock-domain-rows",9,flags,ImVec2(0,u(220.0f)))){
-        ImGui::TableSetupColumn("Dom",ImGuiTableColumnFlags_WidthFixed,u(36));
-        ImGui::TableSetupColumn("Domain",ImGuiTableColumnFlags_WidthFixed,u(125));
-        ImGui::TableSetupColumn("A (reported)",ImGuiTableColumnFlags_WidthFixed,u(102));
-        ImGui::TableSetupColumn("B (reported)",ImGuiTableColumnFlags_WidthFixed,u(102));
+        ImGui::TableSetupColumn(tr("Dom"),ImGuiTableColumnFlags_WidthFixed,u(36));
+        ImGui::TableSetupColumn(tr("Domain"),ImGuiTableColumnFlags_WidthFixed,u(125));
+        ImGui::TableSetupColumn(tr("A (reported)"),ImGuiTableColumnFlags_WidthFixed,u(102));
+        ImGui::TableSetupColumn(tr("B (reported)"),ImGuiTableColumnFlags_WidthFixed,u(102));
         ImGui::TableSetupColumn("B - A (MHz)",ImGuiTableColumnFlags_WidthFixed,u(100));
-        ImGui::TableSetupColumn("Grade",ImGuiTableColumnFlags_WidthFixed,u(100));
-        ImGui::TableSetupColumn("Scale",ImGuiTableColumnFlags_WidthFixed,u(45));
-        ImGui::TableSetupColumn("Flags",ImGuiTableColumnFlags_WidthFixed,u(90));
+        ImGui::TableSetupColumn(tr("Grade"),ImGuiTableColumnFlags_WidthFixed,u(100));
+        ImGui::TableSetupColumn(tr("Scale"),ImGuiTableColumnFlags_WidthFixed,u(45));
+        ImGui::TableSetupColumn(tr("Flags"),ImGuiTableColumnFlags_WidthFixed,u(90));
         ImGui::TableSetupColumn("Srcid",ImGuiTableColumnFlags_WidthFixed,u(90));
         ImGui::TableSetupScrollFreeze(2,1);ImGui::TableHeadersRow();
         for(const auto& row:data.rows){
@@ -156,15 +157,15 @@ float classic_table(const SessionSnapshot& s,float height){
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding,ImVec2(classic_px(8),classic_px(8)));
     if(ImGui::BeginChild("pan_dom",ImVec2(-1,height),ImGuiChildFlags_Borders,ImGuiWindowFlags_HorizontalScrollbar)){
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(classic_colour("accent"),"ALL CLOCK DOMAINS  \xC2\xB7  private NvAPI GetAllClocks (0x1BD69F49)");
-        if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted(domain_tooltip);ImGui::EndTooltip();}
+        ImGui::TextColored(classic_colour("accent"),tr("ALL CLOCK DOMAINS  \xC2\xB7  private NvAPI GetAllClocks (0x1BD69F49)"));
+        if(ImGui::IsItemHovered()){ImGui::BeginTooltip();ImGui::TextUnformatted(tr(domain_tooltip));ImGui::EndTooltip();}
         ImGui::Separator();
         ImGui::PushStyleColor(ImGuiCol_Text,ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-        ImGui::TextWrapped("A / B = driver-reported clock arrays. TU102: target / measured counter; GK104/GM107: identical "
+        ImGui::TextWrapped(tr("A / B = driver-reported clock arrays. TU102: target / measured counter; GK104/GM107: identical "
             "in tested states. 2CLK = doubled clock units. Delta colors: per reading, not gated by load or settling "
             "(dim = within one graphics bin, amber = one bin, red = three; 0.5 MHz tolerance in core MHz, 2CLK rows "
             "halved first; MEM rows use the graphics bin too).\n"
-            "Names: plain = confirmed; '?' = inferred; '--' = unidentified.");
+            "Names: plain = confirmed; '?' = inferred; '--' = unidentified."));
         ImGui::PopStyleColor();
         const ClockMonitorData* data=s.data.clock_monitor.get();
         const bool old=stale(s)||(data&&data->stale);
@@ -176,7 +177,7 @@ float classic_table(const SessionSnapshot& s,float height){
         // be stale, for a retained snapshot or a classifier failure (native only).
         const bool hidden=!keep&&data&&!data->message.empty()&&private_missing(s);
         const bool rows=data&&data->available&&!hidden;
-        if(old&&rows)ImGui::TextDisabled("Last reported clock rows (stale); no current gap verdict.");
+        if(old&&rows)ImGui::TextDisabled(tr("Last reported clock rows (stale); no current gap verdict."));
         const auto flags=ImGuiTableFlags_SizingFixedFit|ImGuiTableFlags_NoHostExtendX|ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_BordersInnerV;
         // Dear PyGui 2.3.1's default table colours (ImGui 1.92.5 dark): header (48,48,51),
         // header underline (79,79,89), inner grid (59,59,64). The vendored 1.93 defaults are
@@ -189,8 +190,8 @@ float classic_table(const SessionSnapshot& s,float height){
         // for each domain the reading classified (none before the first reading).
         if(ImGui::BeginTable("dom_table",7,flags)){
             // Python DOM_COLS, unscaled px.
-            const std::pair<const char*,float> columns[]={{"dom",46.0f},{"domain",165.0f},{"reported  A",145.0f},
-                {"reported  B",145.0f},{"\xCE\x94  B-A",135.0f},{"flags",90.0f},{"srcid",80.0f}};
+            const std::pair<const char*,float> columns[]={{tr("dom"),46.0f},{tr("domain"),165.0f},{tr("reported  A"),145.0f},
+                {tr("reported  B"),145.0f},{"\xCE\x94  B-A",135.0f},{tr("flags"),90.0f},{"srcid",80.0f}};
             for(const auto& c:columns)ImGui::TableSetupColumn(c.first,ImGuiTableColumnFlags_WidthFixed,classic_px(c.second));
             ImGui::TableHeadersRow();
             const auto text=classic_colour("text"),dim=classic_colour("dim");

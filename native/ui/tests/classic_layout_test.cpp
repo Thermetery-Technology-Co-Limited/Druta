@@ -23,15 +23,13 @@ ImGuiWindow* child(const char* id) {
         if (w->ParentWindow && w->ChildId == w->ParentWindow->GetID(id)) return w;
     return nullptr;
 }
-void frame(ViewState& state, float width, float dpi) {
-    ImGui::GetIO().DisplaySize = {width, 1400};
+void frame(ViewState& state, float width, float dpi, float height = 1400) {
+    ImGui::GetIO().DisplaySize = {width, height};
     ImGui::GetStyle().FontScaleDpi = dpi;
     ImGui::NewFrame(); draw(state); ImGui::Render();
 }
-// Python build_control: no horizontal scrollbar at any width. Both columns
-// keep the released widths when they fit; otherwise the right one is narrowed
-// to the window and its cells clip.
-void layout(float width, float dpi, bool both_fit) {
+void layout(float width, float dpi, bool both_fit, float height = 1400) {
+    apply_theme(dpi);
     auto s = std::make_shared<SessionSnapshot>();
     s->generation = 1; s->data.connected = true;
     for (auto& c : s->data.controls) {
@@ -45,7 +43,7 @@ void layout(float width, float dpi, bool both_fit) {
     s->data.rail_controls.push_back({{0, 0}, s->data.controls[0], 950, "alternate-rail-zero"});
     s->log.push_back({1, "Selected request readback retained", true});
     ViewState state; state.preview = false; state.presentation = Presentation::classic; state.live = s;
-    for (int n = 0; n < 5; ++n) frame(state, width, dpi);
+    for (int n = 0; n < 5; ++n) frame(state, width, dpi, height);
     auto* root = ImGui::FindWindowByName("Druta workspace");
     check(root && std::abs(root->WindowPadding.x - 8 * dpi) <= 0.6f && std::abs(root->WindowPadding.y - 8 * dpi) <= 0.6f,
         "Classic workspace uses stock ImGui window padding");
@@ -58,7 +56,8 @@ void layout(float width, float dpi, bool both_fit) {
             check(header->RowPosY2 - header->RowPosY1 >= 52 * dpi - 0.5f, "header row holds the 52 px panic button");
             check(header->Columns[1].MaxX >= header->OuterRect.Max.x - 1 && header->Columns[1].WidthGiven < 360 * dpi,
                 "panic column sits at the right edge and is sized to its label");
-            check(header->Columns[0].WidthGiven > header->Columns[1].WidthGiven, "identity column takes the remaining width");
+            check(header->Columns[0].WidthGiven > 0 && header->Columns[0].MaxX == header->Columns[1].MinX,
+                "identity column takes the space up to the recovery button");
             // Dear PyGui 2.3.1 rebuild of the 1.9.1 header: table at y 36, row 36-124
             // (title line 32, details and empty status lines 22 each, as DPG gives
             // every text a frame-height line), so the profile bar starts at y 128.
@@ -70,24 +69,25 @@ void layout(float width, float dpi, bool both_fit) {
     auto* knobs = child("classic-knob-columns");
     check(knobs != nullptr, "Classic columns have a content-sized region");
     if (!knobs) return;
-    // ImGui still records the fixed columns' fit width as content (as it does for
-    // Python's page child), but without the scrollbar flag none is drawn.
-    check(!knobs->ScrollbarX && !(knobs->Flags & ImGuiWindowFlags_HorizontalScrollbar),
-        "the knob columns never show a horizontal scrollbar");
-    check(both_fit == (knobs->ScrollMax.x < 1), "only a window too narrow for both columns has clipped content");
+    if (height == 800) check(knobs->ParentWindow->ScrollbarY, "test exercises a visible vertical scrollbar");
+    const bool scroll = width < classic_column_width * dpi;
+    check(knobs->ScrollbarX == scroll && (knobs->ScrollMax.x >= 1) == scroll,
+        "only a viewport narrower than one control column scrolls horizontally");
     auto* columns = ImGui::TableFindByID(knobs->GetID("classic-control-columns"));
-    check(columns && columns->ColumnsCount == 2, "Clocks/limits and Rails are one two-column table");
+    check(columns && columns->ColumnsCount == (both_fit ? 2 : 1), "Rails stack only in a constrained viewport");
     if (columns) {
         check(std::abs(columns->Columns[0].WidthGiven - classic_column_width * dpi) <= 1.1f,
             "the left column keeps the released knob column width");
-        check((std::abs(columns->Columns[1].WidthGiven - classic_column_width * dpi) <= 1.1f) == both_fit,
-            "the right column is narrowed only when the window cannot hold both");
-        check(columns->Columns[1].WorkMaxX <= knobs->InnerRect.Max.x + 1 && columns->OuterRect.Max.x <= knobs->InnerRect.Max.x + 1,
-            "the right column's cells end inside the window");
+        const auto* rails = ImGui::TableFindByID(ImHashStr("daily-rail-controls", 0, columns->ID));
+        const auto* limits = ImGui::TableFindByID(ImHashStr("classic-limits", 0, columns->ID));
+        check(rails && limits && (both_fit ? rails->OuterRect.Min.x >= limits->OuterRect.Max.x :
+            rails->OuterRect.Min.y >= limits->OuterRect.Max.y), "Rails appear beside or below Limits without overlap");
+        check(rails && std::abs(rails->Columns[5].WorkMaxX - rails->OuterRect.Min.x - classic_column_width * dpi) <= 1.1f,
+            "the rail table retains its full width");
     }
     check(knobs->ScrollMax.y < 1, "knob region fits its content without a second vertical scrollbar");
     const float settled_height = knobs->Size.y;
-    frame(state, width, dpi);
+    frame(state, width, dpi, height);
     check(std::abs(knobs->Size.y - settled_height) < 1, "auto height settles without growing every frame");
     auto* curve = child("inline-vf-editor");
     check(curve && curve->Pos.y >= knobs->Pos.y + knobs->Size.y,
@@ -98,11 +98,9 @@ void layout(float width, float dpi, bool both_fit) {
         auto* t = pool.GetByIndex(n);
         if (t->OuterWindow != knobs || t->ColumnsCount != 6) continue;
         ++tables;
-        check(t->Columns[5].WorkMaxX <= knobs->InnerRect.Max.x + 1 && t->OuterRect.Max.x <= knobs->InnerRect.Max.x + 1,
-            "knob tables are narrowed to the window, never past it");
-        // A right-column table in a narrowed column is narrowed further, as in Python.
-        const bool left = columns && t->OuterRect.Min.x < columns->Columns[1].MinX;
-        if (!left && !both_fit) continue;
+        const float right = knobs->InnerRect.Max.x + knobs->ScrollMax.x;
+        check(t->Columns[5].WorkMaxX <= right + 1 && t->OuterRect.Max.x <= right + 1,
+            "all knob cells are reachable within the viewport");
         // Released 1.9.1 runs stock CellPadding (4,2) inside a 754 px column, so
         // ImGui keeps the first five widths and narrows only the last column to fit.
         for (int col = 0; col < 5; ++col) {
@@ -120,6 +118,13 @@ void layout(float width, float dpi, bool both_fit) {
     // (power, current, boost, fan) and Rails, as Python builds them.
     check(tables >= 3, "ordinary, domain, limits and rail tables share geometry");
     check(wrapped, "long adapter-derived labels increase row height rather than clipping");
+    if (scroll && columns) {
+        ImGui::SetScrollX(knobs, knobs->ScrollMax.x);
+        frame(state, width, dpi, height);
+        const auto* rails = ImGui::TableFindByID(ImHashStr("daily-rail-controls", 0, columns->ID));
+        check(rails && rails->Columns[5].IsVisibleX && rails->Columns[5].WorkMaxX <= knobs->InnerRect.Max.x + 1,
+            "scrolling to the right reveals the final rail action");
+    }
     check(state.commands.empty(), "layout changes dispatch no backend commands");
     check(state.advanced_view.drafts.size() >= 2, "partial fixture retains independent domain and rail drafts");
 }
@@ -275,20 +280,18 @@ void gate_row_spacing(float dpi) {
     check(std::abs(width(3) - 150 * dpi) <= 1.6f && std::abs(width(4) - 290 * dpi) <= 1.6f, "Reset and Max it keep 1.9.1's widths");
     check(state.commands.empty(), "hovering the gate row dispatches nothing");
 }
-// Released 1.9.1 Druta.run default viewport (outer window) size and Dear
-// PyGui's default viewport position.
 void default_window_placement() {
-    const auto a = classic_default_window_placement(1, 2560, 1440);
-    check(a.width == 1544 && a.height == 1300 && a.x == 100 && a.y == 100, "a large 96 DPI screen gets the released 1544 x 1300 viewport at 100, 100");
-    const auto b = classic_default_window_placement(1, 1366, 768);
+    const auto a = classic_default_window_placement(1, 2560, 1440, 16);
+    check(a.width == 1562 && a.height == 1300 && a.x == 100 && a.y == 100, "96 DPI fits both columns plus the measured frame");
+    const auto b = classic_default_window_placement(1, 1366, 768, 16);
     check(b.width == 1366 && b.height == 698 && b.x == 0 && b.y == 70,
         "a short screen keeps 70 px free below the height, and the width and position on screen");
-    const auto c = classic_default_window_placement(1.5f, 3840, 2160);
-    check(c.width == 2316 && c.height == 1950 && c.x == 100 && c.y == 100, "the size scales with the display; the position does not");
-    const auto d = classic_default_window_placement(1, 1024, 600);
+    const auto c = classic_default_window_placement(1.5f, 3840, 2160, 24);
+    check(c.width == 2343 && c.height == 1950 && c.x == 100 && c.y == 100, "the size scales with the display and keeps its initial position");
+    const auto d = classic_default_window_placement(1, 1024, 600, 16);
     check(d.width == 1024 && d.height == 600 && d.x == 0 && d.y == 0, "the 600 px floor never exceeds the screen");
-    const auto e = classic_default_window_placement(1.25f, 0, 0);
-    check(e.width == 1930 && e.height == 1625 && e.x == 100 && e.y == 100, "an unreadable screen size leaves the scaled default");
+    const auto e = classic_default_window_placement(1.25f, 0, 0, 20);
+    check(e.width == 1953 && e.height == 1625 && e.x == 100 && e.y == 100, "an unreadable screen size leaves the scaled default");
 }
 
 void focused_window_placement() {
@@ -336,9 +339,13 @@ int main() {
     ImFontConfig config; config.SizePixels = 18; io.Fonts->AddFontDefault(&config);
     unsigned char* pixels = nullptr; int width = 0, height = 0;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
-    apply_theme(1);
     // No host fonts: exercising fallback is intentional.
     layout(1900, 1, true); layout(1024, 1, false); layout(1900, 1.5f, false);
+    layout(640, 1, false);
+    layout(1545, 1, false, 800);
+    for (float dpi : {1.0f, 1.25f, 1.5f})
+        layout(float(classic_minimum_client_width(dpi)), dpi, true, 800);
+    apply_theme(1);
     gate_row(1); gate_row(1.5f); gate_row_spacing(1); gate_row_spacing(1.5f); default_window_placement();
     focused_window_placement();
     ImPlot::DestroyContext(); ImGui::DestroyContext();

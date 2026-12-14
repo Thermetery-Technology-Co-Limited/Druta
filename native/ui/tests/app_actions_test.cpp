@@ -324,11 +324,28 @@ void classic_menus(){
     check(text.find("Select saved profile")<text.find("Reset controls")&&text.find("Profile actions")<text.find("Max it"),
         "the profile selector and actions are drawn before Reset controls and Max it");
     v.drafts[0].value=37.5;v.drafts[0].dirty=true;
-    auto* skin=open_menu(v,"Skin");
-    check(skin!=nullptr,"the Skin menu opens directly from the Verbose bar");
+    auto* skin=open_menu(v,"##presentation");
+    check(skin!=nullptr,"the Skin dropdown opens directly from the Verbose bar");
     if(skin){ImGui::ActivateItemByID(skin->GetID("Focused"));frame(v);}
     check(v.presentation==Presentation::focused&&v.drafts[0].dirty&&v.drafts[0].value==37.5
-        &&v.commands.empty()&&!v.select_slot,"the Skin menu changes layout and preserves the session and edits");
+        &&v.commands.empty()&&!v.select_slot,"the Skin dropdown changes layout and preserves the session and edits");
+    close_menus(v);
+    skin=open_menu(v,"##presentation");
+    check(skin!=nullptr,"Focused has the same dropdown");
+    if(skin){ImGui::ActivateItemByID(skin->GetID("Load custom skin..."));frame(v);}
+    check(v.appearance.choose_skin && v.commands.empty() && v.drafts[0].dirty,
+        "the file picker is a display request only");
+    v.appearance.choose_skin=false;
+    for(auto& option:languages) {
+        close_menus(v);
+        auto* language=open_menu(v,"##language");
+        if(language){ImGui::ActivateItemByID(language->GetID(option.name));frame(v);}
+        auto result=frame(v);
+        check(v.appearance.language==option.id && has(result,tr("Expert profiles")) &&
+            has(result,tr("Save profile...")) && v.drafts[0].dirty && v.drafts[0].value==37.5
+            && v.commands.empty() && !v.select_slot,"language changes redraw actual controls and preserve pending edits");
+    }
+    v.appearance.language=Language::english;
     close_menus(v);v.presentation=Presentation::classic;
     ViewState focused;focused.preview=false;focused.live=live;focused.presentation=Presentation::focused;
     const auto focused_text=frame(focused);
@@ -402,7 +419,7 @@ void classic_menus(){
         &&!has(text,"margin mV")&&!has(text,"Restore raised limits now")&&has(text,"VOLTAGE-LIMIT HEADROOM"),
         "a generation without rail-limit control gets the note instead of the setting");
     close_menus(v);live->data.hold_headroom_architecture=true;clocks=open_menu(v,"Clocks");text=frame(v);
-    check(!has(text,"GPU architecture not read yet")&&!has(text,"Not available: Druta")&&has(text,"25 mV is a fixed safe margin for every card")
+    check(!has(text,"GPU architecture not read yet")&&!has(text,"Not available: Druta")&&has(text,"25 mV is a fixed margin for all cards")
         &&has(text,"Restore raised limits now"),"a supported generation shows the setting and 1.9.1's full note");
     // Restore raised limits now: queued on click, locked or not (1.9.1 does not
     // gate it); the core reports when nothing is raised. Unticking restores only

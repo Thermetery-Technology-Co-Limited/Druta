@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "expert_view.h"
+#include "translations.h"
 #include "classic_layout.h"
 #include "session.h"
 #include "ui_view.h"
@@ -58,27 +59,27 @@ void modal_size(float width) {
 
 bool show_terms() {
     modal_size(560);
-    if (!ImGui::BeginPopupModal(terms_title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return false;
+    if (!ImGui::BeginPopupModal(tr_label(terms_title), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return false;
     ImGui::PushStyleColor(ImGuiCol_Text, gold);
-    heading("Overclocking can permanently damage hardware.", 20);
+    heading(tr("Overclocking can permanently damage hardware."), 20);
     ImGui::PopStyleColor();
     ImGui::Spacing();
-    ImGui::TextWrapped("A tune that worked on another card can cause crashes, data loss or damage to your GPU "
-        "or system. Only [DAILY] profiles are intended for daily use. No profile is guaranteed stable.");
+    ImGui::TextWrapped(tr("A tune that worked on another card can cause crashes, data loss or damage to your GPU "
+        "or system. Only [DAILY] profiles are intended for daily use. No profile is guaranteed stable."));
     ImGui::Spacing();
-    ImGui::TextWrapped("I accept these risks. To the fullest extent permitted by law, I release the overclockers "
+    ImGui::TextWrapped(tr("I accept these risks. To the fullest extent permitted by law, I release the overclockers "
         "who supply these settings from liability for my use of them. I agree to indemnify and hold them harmless "
         "against third-party claims, losses and reasonable legal costs arising from my use, including claims of "
-        "their negligence or gross negligence where the law allows. I keep all rights the law does not allow me to waive.");
+        "their negligence or gross negligence where the law allows. I keep all rights the law does not allow me to waive."));
     ImGui::Spacing();
-    ImGui::TextWrapped("Druta comes without warranty under GPLv3. This acknowledgment covers optional expert "
-        "settings only and does not change your GPL rights.");
+    ImGui::TextWrapped(tr("Druta comes without warranty under GPLv3. This acknowledgment covers optional expert "
+        "settings only and does not change your GPL rights."));
     ImGui::Spacing();
-    ImGui::TextWrapped("Opening the catalog checks GitHub for updates. No GPU details are sent.");
+    ImGui::TextWrapped(tr("Opening the catalog checks GitHub for updates. No GPU details are sent."));
     ImGui::Separator();
-    if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
+    if (ImGui::Button(tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) ImGui::CloseCurrentPopup();
     same_line_if_fits(px(260));
-    const bool accepted = ImGui::Button("I agree and accept the risks");
+    const bool accepted = ImGui::Button(tr("I agree and accept the risks"));
     if (accepted) ImGui::CloseCurrentPopup();
     ImGui::EndPopup();
     return accepted;
@@ -103,25 +104,25 @@ void select_for_gpu(ExpertView& e, const ViewState& view) {
 
 void show_mismatch(ExpertView& e, const SessionSnapshot* s) {
     modal_size(480);
-    if (!ImGui::BeginPopupModal(mismatch_title, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
+    if (!ImGui::BeginPopupModal(tr_label(mismatch_title), nullptr, ImGuiWindowFlags_AlwaysAutoResize)) return;
     if (!e.mismatch || !s) {
         ImGui::CloseCurrentPopup();
     } else {
         auto& request = *e.mismatch;
-        ImGui::TextColored(gold, "Load blocked");
-        ImGui::TextWrapped("Written for %s (Device ID %04X)", request.profile.written_for.c_str(), unsigned(request.profile.device_id));
-        ImGui::TextWrapped("Selected %s (Device ID %04X) at %s", s->data.identity.name, unsigned(request.device_id), request.slot.c_str());
+        ImGui::TextColored(gold, tr("Load blocked"));
+        ImGui::TextWrapped(tr("Written for %s (Device ID %04X)"), request.profile.written_for.c_str(), unsigned(request.profile.device_id));
+        ImGui::TextWrapped(tr("Selected %s (Device ID %04X) at %s"), s->data.identity.name, unsigned(request.device_id), request.slot.c_str());
         ImGui::Spacing();
-        ImGui::TextWrapped("Different GPUs can have different power and voltage limits. These settings may crash "
-            "your system or permanently damage it. Override only to stage this profile once. All other checks remain active.");
+        ImGui::TextWrapped(tr("Different GPUs can have different power and voltage limits. These settings may crash "
+            "your system or permanently damage it. Override only to stage this profile once. All other checks remain active."));
         ImGui::Separator();
-        if (ImGui::Button("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (ImGui::Button(tr("Cancel")) || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
             e.mismatch.reset();
             ImGui::CloseCurrentPopup();
         } else {
             same_line_if_fits(px(230));
             ImGui::BeginDisabled(s->busy);
-            if (ImGui::Button("Override and stage once")) {
+            if (ImGui::Button(tr("Override and stage once"))) {
                 request.override_mismatch = true;
                 e.staged = std::make_shared<const ExpertRequest>(std::move(request));
                 e.mismatch.reset();
@@ -173,7 +174,7 @@ void browser_toolbar(ExpertView& e, const ViewState& view) {
     const bool bundled = e.show_bundled || e.downloaded.empty();
     const auto source = [&](bool local, const char* label, std::size_t count) {
         const bool active = bundled == local;
-        const auto caption = std::string(label) + "   " + std::to_string(count) + "###" + label;
+        const auto caption = std::string(tr(label)) + "   " + std::to_string(count) + "###" + label;
         if (active) {
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.12f, .29f, .37f, 1));
             ImGui::PushStyleColor(ImGuiCol_Text, mint);
@@ -193,31 +194,104 @@ void browser_toolbar(ExpertView& e, const ViewState& view) {
     same_line_if_fits(px(120));
     source(true, "Bundled", expert_profiles().size());
     same_line_if_fits(px(180));
-    if (ImGui::Button(fetching ? "Checking GitHub..." : "Refresh from GitHub")) e.refresh_requested = true;
+    if (ImGui::Button(fetching ? tr("Checking GitHub...") : tr("Refresh from GitHub"))) e.refresh_requested = true;
     ImGui::EndDisabled();
     same_line_if_fits(px(330));
-    const float clear_width = ImGui::CalcTextSize("Clear").x + ImGui::GetStyle().FramePadding.x * 2;
+    const float clear_width = ImGui::CalcTextSize(tr("Clear")).x + ImGui::GetStyle().FramePadding.x * 2;
     const bool clear = e.search[0] && ImGui::GetContentRegionAvail().x > clear_width + px(110);
     ImGui::SetNextItemWidth(clear ? -clear_width - ImGui::GetStyle().ItemSpacing.x : -1);
-    if (ImGui::InputTextWithHint("##expert-search", "Search GPU, author, MHz, cooling, VRAM or ID",
+    if (ImGui::InputTextWithHint("##expert-search", tr("Search GPU, author, MHz, cooling, VRAM or ID"),
             e.search, sizeof(e.search), ImGuiInputTextFlags_EscapeClearsAll)) e.reveal_selection = true;
     if (clear) {
         ImGui::SameLine();
-        if (ImGui::Button("Clear")) {
+        if (ImGui::Button(tr("Clear"))) {
             e.search[0] = 0;
             e.reveal_selection = true;
         }
     }
     ImGui::EndDisabled();
     if (!e.source_status.empty()) ImGui::TextWrapped("%s", e.source_status.c_str());
-    if (!e.storage_warning.empty()) ImGui::TextWrapped("%s", e.storage_warning.c_str());
+    if (!e.storage_warning.empty()) ImGui::TextWrapped("%s", tr(e.storage_warning.c_str()));
+}
+
+bool contribution_tab() {
+    bool contribute = false;
+    ImGui::PushStyleColor(ImGuiCol_TabSelectedOverline, gold);
+    if (ImGui::BeginTabBar("expert-tabs", ImGuiTabBarFlags_DrawSelectedOverline)) {
+        const auto flags = ImGui::IsWindowAppearing() ? ImGuiTabItemFlags_SetSelected : ImGuiTabItemFlags_None;
+        if (ImGui::BeginTabItem(tr("Profiles"), nullptr, flags)) ImGui::EndTabItem();
+        if (ImGui::BeginTabItem(tr("Contribute"))) {
+            contribute = true;
+            ImGui::EndTabItem();
+        }
+        ImGui::EndTabBar();
+    }
+    ImGui::PopStyleColor();
+    return contribute;
+}
+
+void show_contribution_guide(ExpertView& e) {
+    // The only external destinations are part of the app, independent of downloaded profiles.
+    constexpr char guide[] = "https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/README.md";
+    constexpr char catalog[] = "https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/catalog.json";
+    const auto open = [&](const char* url) {
+        const auto launch = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+        e.contribution_status.clear();
+        if (!launch || !launch(ImGui::GetCurrentContext(), url))
+            e.contribution_status = url;
+    };
+    ImGui::Spacing();
+    heading(tr("Share a GPU tune"), 24);
+    ImGui::TextWrapped(tr("Share settings you tested on your own card. Druta's maintainers review each tune on GitHub."));
+    ImGui::Spacing();
+    if (gold_button(tr("Open guide on GitHub"))) open(guide);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", guide);
+    same_line_if_fits(px(190));
+    if (ImGui::Button(tr("Open catalog.json"))) open(catalog);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", catalog);
+    same_line_if_fits(px(165));
+    if (ImGui::Button(tr("Copy guide link"))) {
+        ImGui::SetClipboardText(guide);
+        e.contribution_status = "Guide link copied.";
+    }
+    if (e.contribution_status == guide || e.contribution_status == catalog)
+        ImGui::TextWrapped(tr("Could not open your browser. Open this link manually.\n%s"), e.contribution_status.c_str());
+    else if (!e.contribution_status.empty()) ImGui::TextWrapped("%s", tr(e.contribution_status.c_str()));
+
+    const auto step = [](const char* title, const char* body) {
+        ImGui::Spacing();
+        ImGui::PushStyleColor(ImGuiCol_Text, blue);
+        heading(title, 19);
+        ImGui::PopStyleColor();
+        ImGui::TextWrapped("%s", body);
+    };
+    ImGui::Spacing();
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, panel);
+    const auto height = std::max(px(170), ImGui::GetContentRegionAvail().y);
+    if (ImGui::BeginChild("contribution-steps", {0, height}, ImGuiChildFlags_Borders)) {
+        step(tr("1. Copy a profile"),
+             tr("Open catalog.json and click the pencil. Choose Fork if GitHub asks. Copy one profile from { to } "
+             "and paste it before the final ]. Put a comma between the profiles."));
+        step(tr("2. Enter your settings"),
+             tr("Use your public name, GPU model, Device ID and cooling tag. Give each tune a unique title, even "
+             "when you share several tunes for the same GPU. The guide explains each field and its units."));
+        step(tr("3. Send it for review"),
+             tr("Choose Commit changes and open a pull request to Druta's main branch. Tell us which test you ran, "
+             "how long it ran, the result, and any changes you made to the card."));
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::TextWrapped(tr("Your submission will be public. Leave out serial numbers, GPU UUIDs, private files "
+                           "and full Druta backups."));
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
 }
 
 bool profile_row(const ExpertProfile& p, bool selected, bool reveal, bool include_model) {
     const std::string name = p.name();
     const auto byline = "[" + p.cooling + "]  " + p.author + (include_model ? "  /  " + p.written_for : "");
-    const auto targets = p.rail_only ? std::string("Rail limits only") :
-        std::to_string(p.core_mhz) + " MHz   /   " + (p.changes_rails() ? "NVVDD changes" : "Rails unchanged");
+    const auto targets = p.rail_only ? std::string(tr("Rail limits only")) :
+        std::to_string(p.core_mhz) + " MHz   /   " + (p.changes_rails() ? tr("NVVDD changes") : tr("Rails unchanged"));
     const auto origin = ImGui::GetCursorScreenPos();
     const float inset = px(12), gap = px(4);
     const float width = ImGui::GetContentRegionAvail().x, wrap = std::max(1.f, width - inset * 2);
@@ -263,8 +337,8 @@ void profile_list(ExpertView& e, const Groups& groups) {
         ImGui::PopStyleColor();
         same_line_if_fits(px(310));
         ImGui::PushTextWrapPos();
-        ImGui::TextDisabled("%04X   /   %zu profile%s%s", unsigned(gpu.second), rows.size(),
-            rows.size() == 1 ? "" : "s", gpu.first ? "" : "   /   Selected GPU");
+        ImGui::TextDisabled(rows.size() == 1 ? tr("%04X   /   %zu profile%s") : tr("%04X   /   %zu profiles%s"),
+            unsigned(gpu.second), rows.size(), gpu.first ? "" : tr("   /   Selected GPU"));
         ImGui::PopTextWrapPos();
         for (const auto index : rows) {
             const auto& p = catalog[index];
@@ -283,15 +357,15 @@ void show_details(const ExpertProfile& p) {
     heading(p.name().c_str(), 22);
     ImGui::PushTextWrapPos();
     ImGui::TextColored(p.daily() ? mint : gold, "%s", p.daily() ?
-        "Daily use intended. Stability depends on your system." : "Not daily stable. For benchmarking only.");
+        tr("Daily use intended. Stability depends on your system.") : tr("Not daily stable. For benchmarking only."));
     ImGui::PopTextWrapPos();
-    ImGui::TextWrapped("Written for %s   /   Device ID %04X%s", p.written_for.c_str(), unsigned(p.device_id),
-        p.vram.empty() ? "" : ("   /   VRAM used   " + p.vram).c_str());
+    ImGui::TextWrapped(tr("Written for %s   /   Device ID %04X%s"), p.written_for.c_str(), unsigned(p.device_id),
+        p.vram.empty() ? "" : (tr("   /   VRAM used   ") + p.vram).c_str());
 
     ImGui::Spacing();
-    ImGui::SeparatorText("Requested settings");
+    ImGui::SeparatorText(tr("Requested settings"));
     if (p.rail_only) {
-        ImGui::TextWrapped("Rail limits only   /   XOC %s", p.xoc ? "on" : "off");
+        ImGui::TextWrapped(tr("Rail limits only   /   XOC %s"), p.xoc ? tr("on") : tr("off"));
     } else {
         const int columns = ImGui::GetContentRegionAvail().x >= px(440) ? 3 : 2;
         if (ImGui::BeginTable("targets", columns, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_BordersInnerV)) {
@@ -306,56 +380,66 @@ void show_details(const ExpertProfile& p) {
             };
             char voltage[32];
             std::snprintf(voltage, sizeof(voltage), "%.7g mV", p.deflatten_uv / 1000.0);
-            metric("Core", std::to_string(p.core_mhz) + " MHz");
-            metric("Memory (true)", std::to_string(p.memory_mhz) + " MHz");
-            metric("Power limit", std::to_string(p.power_w) + " W");
-            metric("De-flatten", voltage);
-            metric("Cooling", p.fan_text());
-            metric("XOC", p.xoc ? "On" : "Off");
+            metric(tr("Core"), std::to_string(p.core_mhz) + " MHz");
+            metric(tr("Memory (true)"), std::to_string(p.memory_mhz) + " MHz");
+            metric(tr("Power limit"), std::to_string(p.power_w) + " W");
+            metric(tr("De-flatten"), voltage);
+            metric(tr("Cooling"), tr(p.fan_text().c_str()));
+            metric("XOC", p.xoc ? tr("On") : tr("Off"));
             ImGui::EndTable();
         }
     }
     ImGui::Spacing();
     if (p.changes_rails()) {
-        ImGui::TextColored(gold, "Changes NVVDD limits");
+        ImGui::TextColored(gold, tr("Changes NVVDD limits"));
         const auto limit = [](const char* name, int uv) {
             if (uv) ImGui::TextWrapped("%s   %.*f V", name, uv % 1000 ? 6 : 3, uv / 1e6);
-            else ImGui::TextWrapped("%s   Unchanged", name);
+            else ImGui::TextWrapped(tr("%s   Unchanged"), name);
         };
         same_line_if_fits(px(340));
         limit("Vrel", p.vrel_uv);
         same_line_if_fits(px(185));
         limit("Alt-rel", p.alt_rel_uv);
-        ImGui::TextWrapped("These limits use estimated references. Actual voltage may differ. "
-                           "Voltage boost and offsets stay unchanged.");
+        ImGui::TextWrapped(tr("These limits use estimated references. Actual voltage may differ. "
+                           "Voltage boost and offsets stay unchanged."));
     } else {
-        ImGui::TextColored(blue, "Rails unchanged");
-        ImGui::TextWrapped("Start with stock rail voltages. Druta leaves previous limits in place. "
-                           "The curve sets a target and does not lock voltage or change voltage boost.");
+        ImGui::TextColored(blue, tr("Rails unchanged"));
+        ImGui::TextWrapped(tr("Start with stock rail voltages. Druta leaves previous limits in place. "
+                           "The curve sets a target and does not lock voltage or change voltage boost."));
     }
     if (!p.description.empty()) {
-        ImGui::SeparatorText("Description");
+        ImGui::SeparatorText(tr("Description"));
         ImGui::TextWrapped("%s", p.description.c_str());
     }
     if (!p.about.empty()) {
-        ImGui::SeparatorText("About the author");
+        ImGui::SeparatorText(tr("About the author"));
         ImGui::TextWrapped("%s", p.about.c_str());
     }
 }
 
-void show_review(ViewState& view, bool busy) {
+struct ReviewModes {
+    bool xoc_matches;
+    bool rail_ready;
+};
+
+ReviewModes review_modes(ExpertView& e, const SessionSnapshot& s) {
+    const auto& profile = e.staged->profile;
+    const bool xoc_matches = s.data.xoc_known && s.data.xoc_enabled == profile.xoc;
+    const bool rail_ready = !profile.changes_rails() || (s.data.rail_mode_known && s.data.rail_mode_enabled);
+    if (e.checked && (!xoc_matches || !rail_ready)) {
+        e.checked.reset();
+        e.status = "Session mode changed. Run preflight again.";
+    }
+    return {xoc_matches, rail_ready};
+}
+
+void show_review(ViewState& view, bool busy, ReviewModes modes) {
     auto& e = view.experts;
     const auto& s = *view.live;
     const auto& request = *e.staged;
     const auto* hold = hold_write_blocker(s.data.tuning);
-    if (request.override_mismatch) ImGui::TextColored(gold, "Device ID override for this load only");
-    const bool xoc_matches = s.data.xoc_known && s.data.xoc_enabled == request.profile.xoc;
-    const bool needs_rails = request.profile.changes_rails();
-    const bool rail_ready = !needs_rails || (s.data.rail_mode_known && s.data.rail_mode_enabled);
-    if ((!xoc_matches || !rail_ready) && e.checked) {
-        e.checked.reset();
-        e.status = "Session mode changed. Run preflight again.";
-    }
+    if (request.override_mismatch) ImGui::TextColored(gold, tr("Device ID override for this load only"));
+    const auto [xoc_matches, rail_ready] = modes;
     const auto mode = [&](const char* label, Command::Operation op, bool known, bool enabled) {
         ImGui::BeginDisabled(busy || !known || (!view.controls_unlocked && !enabled));
         if (ImGui::Checkbox(label, &enabled)) {
@@ -368,34 +452,34 @@ void show_review(ViewState& view, bool busy) {
         }
         ImGui::EndDisabled();
     };
-    mode("XOC session mode", Command::Operation::set_xoc, s.data.xoc_known, s.data.xoc_enabled);
-    if (needs_rails) {
+    mode(tr("XOC session mode"), Command::Operation::set_xoc, s.data.xoc_known, s.data.xoc_enabled);
+    if (request.profile.changes_rails()) {
         same_line_if_fits(px(130));
-        mode("Rail limits", Command::Operation::set_rail_mode, s.data.rail_mode_known, s.data.rail_mode_enabled);
+        mode(tr("Rail limits"), Command::Operation::set_rail_mode, s.data.rail_mode_known, s.data.rail_mode_enabled);
     }
     same_line_if_fits(px(230));
-    ImGui::TextDisabled("Undo keeps session modes.");
-    if (!s.data.xoc_known) ImGui::TextWrapped("XOC state is unavailable. Refresh the GPU and try again.");
-    else if (!xoc_matches) ImGui::TextWrapped("Turn XOC %s to match this profile. XOC expands the session's request ranges.",
-        request.profile.xoc ? "on" : "off");
+    ImGui::TextDisabled(tr("Undo keeps session modes."));
+    if (!s.data.xoc_known) ImGui::TextWrapped(tr("XOC state is unavailable. Refresh the GPU and try again."));
+    else if (!xoc_matches) ImGui::TextWrapped(tr("Turn XOC %s to match this profile. XOC expands the session's request ranges."),
+        request.profile.xoc ? tr("on") : tr("off"));
     if (!rail_ready) ImGui::TextWrapped(s.data.rail_mode_known ?
-        "Enable Rail limits for preflight, Apply and Undo." : "Rail limits mode is unavailable. Refresh the GPU and try again.");
-    if (hold) ImGui::TextWrapped("%s", hold);
-    if (!view.controls_unlocked) ImGui::TextWrapped("Unlock tuning controls to apply this profile.");
-    if (!e.status.empty()) ImGui::TextWrapped("%s", e.status.c_str());
+        tr("Enable Rail limits for preflight, Apply and Undo.") : tr("Rail limits mode is unavailable. Refresh the GPU and try again."));
+    if (hold) ImGui::TextWrapped("%s", tr(hold));
+    if (!view.controls_unlocked) ImGui::TextWrapped(tr("Unlock tuning controls to apply this profile."));
+    if (!e.status.empty()) ImGui::TextWrapped("%s", tr(e.status.c_str()));
     ImGui::BeginDisabled(busy || !xoc_matches || !rail_ready || hold);
-    if (ImGui::Button("Preflight")) {
+    if (ImGui::Button(tr("Preflight"))) {
         e.checked.reset();
         view.profile_catalog_intents.push_back({ProfileCatalogIntent::Operation::preflight, {}, {}, {}, {}, e.staged});
     }
     same_line_if_fits(px(200));
     ImGui::BeginDisabled(!view.controls_unlocked || !e.checked);
-    if (gold_button("Apply expert profile"))
+    if (gold_button(tr("Apply expert profile")))
         view.profile_catalog_intents.push_back({ProfileCatalogIntent::Operation::apply, {}, *e.checked, {}, {}, e.staged});
     ImGui::EndDisabled();
     ImGui::EndDisabled();
     same_line_if_fits(px(100));
-    if (ImGui::Button("Discard")) e.clear_load();
+    if (ImGui::Button(tr("Discard"))) e.clear_load();
 }
 }
 
@@ -450,13 +534,13 @@ bool ExpertView::can_submit(const SessionSnapshot& s, const ExpertRequest& reque
 }
 
 float expert_button_width() {
-    return ImGui::CalcTextSize(expert_button_label).x + 2 * ImGui::GetStyle().FramePadding.x + px(21);
+    return ImGui::CalcTextSize(tr(expert_button_label)).x + 2 * ImGui::GetStyle().FramePadding.x + px(21);
 }
 
 void draw_expert_button(ViewState& view) {
     ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, px(5));
     ImGui::PushStyleVar(ImGuiStyleVar_ButtonTextAlign, {1, .5f});
-    if (gold_button(expert_button_label, expert_button_width())) view.profile_catalog_view.open_experts = true;
+    if (gold_button(tr(expert_button_label), expert_button_width())) view.profile_catalog_view.open_experts = true;
     ImGui::PopStyleVar(2);
     // Draw the cup directly so Classic and Focused need no extra icon font.
     const float x = ImGui::GetItemRectMin().x + ImGui::GetStyle().FramePadding.x + px(8);
@@ -469,7 +553,7 @@ void draw_expert_button(ViewState& view) {
     draw->AddLine(pt(0,1), pt(0,5), color, px(2));
     draw->AddRectFilled(pt(-4,5), pt(4,7), color, px(1));
     if (!view.experts.open && ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        ImGui::SetTooltip("Browse overclockers' GPU tunes from Druta's GitHub catalog.");
+        ImGui::SetTooltip(tr("Browse overclockers' GPU tunes from Druta's GitHub catalog."));
 }
 
 void draw_expert_profiles(ViewState& view) {
@@ -477,13 +561,14 @@ void draw_expert_profiles(ViewState& view) {
     bool requested = view.profile_catalog_view.open_experts;
     view.profile_catalog_view.open_experts = false;
     if (!e.accepted) {
-        if (requested) ImGui::OpenPopup(terms_title);
+        if (requested) ImGui::OpenPopup(tr_label(terms_title));
         if (!show_terms()) return;
         e.save_acceptance = e.accepted = requested = true;
     }
     if (requested) {
         if (!e.open) {
             e.search[0] = 0;
+            e.contribution_status.clear();
             select_for_gpu(e, view);
             if (!e.loading) e.refresh_requested = true;
         }
@@ -504,11 +589,13 @@ void draw_expert_profiles(ViewState& view) {
         e.search[0] = 0;
         select_for_gpu(e, view);
     }
+    // A checked plan can become invalid while its controls are hidden on Contribute.
+    const auto modes = e.staged ? review_modes(e, *s) : ReviewModes{};
     const auto* vp = ImGui::GetMainViewport();
     const ImVec2 maximum{vp->WorkSize.x * .96f, vp->WorkSize.y * .94f};
     ImGui::SetNextWindowPos(vp->GetWorkCenter(), ImGuiCond_Appearing, {.5f, .5f});
     ImGui::SetNextWindowSizeConstraints({std::min(px(460), maximum.x), std::min(px(475), maximum.y)}, maximum);
-    ImGui::SetNextWindowSize({std::min(px(1000), maximum.x), std::min(px(710), maximum.y)}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({std::min(px(1000), maximum.x), std::min(px(750), maximum.y)}, ImGuiCond_FirstUseEver);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {px(16), px(13)});
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {px(12), px(7)});
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {px(9), px(7)});
@@ -523,7 +610,10 @@ void draw_expert_profiles(ViewState& view) {
     ImGui::PushStyleColor(ImGuiCol_TextDisabled, dim);
     ImGui::PushStyleColor(ImGuiCol_FrameBg, panel);
     ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(.14f, .20f, .27f, 1));
-    if (ImGui::Begin("Expert profiles###druta_experts", &e.open, ImGuiWindowFlags_NoCollapse)) {
+    const bool visible = ImGui::Begin(tr_label("Expert profiles###druta_experts"), &e.open, ImGuiWindowFlags_NoCollapse);
+    if (visible && contribution_tab()) {
+        show_contribution_guide(e);
+    } else if (visible) {
         browser_toolbar(e, view);
         ImGui::Separator();
         const auto groups = matching_groups(e, device);
@@ -535,8 +625,8 @@ void draw_expert_profiles(ViewState& view) {
         const float list_height = split ? height : std::clamp(height * .40f, px(155), px(240));
         if (groups.empty()) {
             ImGui::Spacing();
-            heading("No matching profiles", 20);
-            ImGui::TextWrapped("Try another GPU, author or cooling tag, or clear the search.");
+            heading(tr("No matching profiles"), 20);
+            ImGui::TextWrapped(tr("Try another GPU, author or cooling tag, or clear the search."));
         } else {
             const bool reveal = e.reveal_selection;
             const auto before = e.selected;
@@ -557,30 +647,30 @@ void draw_expert_profiles(ViewState& view) {
             ImGui::Separator();
             if (device) {
                 const bool match = *device == profile.device_id;
-                ImGui::TextColored(match ? mint : gold, "%s", match ? "Device ID matches" : "Device ID mismatch");
+                ImGui::TextColored(match ? mint : gold, "%s", match ? tr("Device ID matches") : tr("Device ID mismatch"));
                 same_line_if_fits(px(320));
                 ImGui::TextWrapped("%s  /  %04X  /  %s", s->data.identity.name, unsigned(*device), s->selected_slot.c_str());
             } else {
-                ImGui::TextWrapped("%s", view.preview ? "Preview only. Connect a GPU to load a profile." :
-                    "Select a connected GPU with a verified Device ID to load a profile.");
+                ImGui::TextWrapped("%s", view.preview ? tr("Preview only. Connect a GPU to load a profile.") :
+                    tr("Select a connected GPU with a verified Device ID to load a profile."));
             }
             if (e.staged) {
-                ImGui::SeparatorText(e.checked ? "Preflight complete" : "Staged for review");
-                show_review(view, busy);
+                ImGui::SeparatorText(e.checked ? tr("Preflight complete") : tr("Staged for review"));
+                show_review(view, busy, modes);
             } else {
-                if (!e.status.empty()) ImGui::TextWrapped("%s", e.status.c_str());
+                if (!e.status.empty()) ImGui::TextWrapped("%s", tr(e.status.c_str()));
                 ImGui::BeginDisabled(busy || e.loading || e.refresh_requested);
-                if (gold_button("Load for review")) {
+                if (gold_button(tr("Load for review"))) {
                     e.clear_load();
                     ExpertRequest candidate{profile, s->generation, s->selected_slot, s->data.identity.uuid, *device};
                     if (*device != profile.device_id) {
                         e.mismatch = std::move(candidate);
-                        ImGui::OpenPopup(mismatch_title);
+                        ImGui::OpenPopup(tr_label(mismatch_title));
                     } else e.staged = std::make_shared<const ExpertRequest>(std::move(candidate));
                 }
                 ImGui::EndDisabled();
                 same_line_if_fits(px(285));
-                ImGui::TextDisabled("Loading does not change settings.");
+                ImGui::TextDisabled(tr("Loading does not change settings."));
             }
         }
         show_mismatch(e, s.get());

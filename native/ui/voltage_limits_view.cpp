@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "voltage_limits_view.h"
+#include "translations.h"
 #include "voltage_tables_view.h"
 #include "classic_layout.h"
 #include "classic_section.h"
@@ -48,51 +49,51 @@ void hold_hint(const char* hold){if(hold&&ImGui::IsItemHovered(ImGuiHoveredFlags
 std::vector<VoltageLimitsIntent> draw_voltage_limits(VoltageLimitsViewState& state,const VoltageLimitsData* data,uint64_t generation,bool busy,bool unlocked,VoltageLimitsPart part,bool shared,const char* hold){
  sync_voltage_limits_view(state,data,generation);std::vector<VoltageLimitsIntent> out;ImGui::PushID("voltage-limits");if(shared)ImGui::PushID(200);else if(part!=VoltageLimitsPart::all)ImGui::PushID(static_cast<int>(part));
  const bool all=!shared&&part==VoltageLimitsPart::all,in_part=!shared&&!all;
- if(shared)ImGui::TextWrapped("Undo and Recover act on this session's last REL bound, constant or switch-delay request, whichever subsection it was in. Apply a staged profile under each subsection.");
+ if(shared)ImGui::TextWrapped(tr("Undo and Recover act on this session's last REL bound, constant or switch-delay request, whichever subsection it was in. Apply a staged profile under each subsection."));
  else {
  const bool equations=part!=VoltageLimitsPart::switch_delay,devices=part==VoltageLimitsPart::all||part==VoltageLimitsPart::switch_delay;
- if(all)ImGui::TextUnformatted("Loaded voltage bounds, constants & switch delays");
- ImGui::TextWrapped("Equation definitions and switch-delay requests apply to this driver session. Reported policy is an independent observation; physical voltage and switching latency are not measured.");
- ImGui::BeginDisabled(busy);if(equations&&ImGui::Button("Read voltage definitions"))out.push_back({VoltageLimitsIntent::Operation::read,1,{},{}});if(equations&&devices)ImGui::SameLine();if(devices&&ImGui::Button("Read voltage device delays"))out.push_back({VoltageLimitsIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
+ if(all)ImGui::TextUnformatted(tr("Loaded voltage bounds, constants & switch delays"));
+ ImGui::TextWrapped(tr("Equation definitions and switch-delay requests apply to this driver session. Reported policy is an independent observation; physical voltage and switching latency are not measured."));
+ ImGui::BeginDisabled(busy);if(equations&&ImGui::Button(tr_label("Read voltage definitions")))out.push_back({VoltageLimitsIntent::Operation::read,1,{},{}});if(equations&&devices)ImGui::SameLine();if(devices&&ImGui::Button(tr_label("Read voltage device delays")))out.push_back({VoltageLimitsIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
  if(data){if(equations)ImGui::TextWrapped("%s",data->equations_message.c_str());if(devices)ImGui::TextWrapped("%s",data->devices_message.c_str());
   for(size_t i=0;i<data->rows.size();++i){const auto& row=data->rows[i];if(!voltage_limits_part_has(part,row.key.kind))continue;auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;ImGui::PushID(static_cast<int>(i));ImGui::Separator();ImGui::TextWrapped("%s",row.label.c_str());
-   if(row.key.kind==VoltageLimitKind::switch_delay)ImGui::TextDisabled("Device %u, domain %u, operation %u",row.key.index,row.voltage_domain,row.operation_type);
-   if(row.value)ImGui::Text("Loaded: %lld %s%s",static_cast<long long>(*row.value),row.key.kind==VoltageLimitKind::switch_delay?"us":"uV",row.stale?" (stale)":"");else ImGui::TextUnformatted("Loaded: unavailable");
-   if(row.lower)ImGui::Text("Loaded lower bound: %lld uV",static_cast<long long>(*row.lower));if(row.reported)ImGui::Text("Independently reported policy: %.3f mV",double(*row.reported)/1000.0);
-   ImGui::Checkbox("Include in saved profile",&draft->include);
+   if(row.key.kind==VoltageLimitKind::switch_delay)ImGui::TextDisabled(tr("Device %u, domain %u, operation %u"),row.key.index,row.voltage_domain,row.operation_type);
+   if(row.value)ImGui::Text(tr("Loaded: %lld %s%s"),static_cast<long long>(*row.value),row.key.kind==VoltageLimitKind::switch_delay?"us":"uV",row.stale?tr(" (stale)"):"");else ImGui::TextUnformatted(tr("Loaded: unavailable"));
+   if(row.lower)ImGui::Text(tr("Loaded lower bound: %lld uV"),static_cast<long long>(*row.lower));if(row.reported)ImGui::Text(tr("Independently reported policy: %.3f mV"),double(*row.reported)/1000.0);
+   ImGui::Checkbox(tr_label("Include in saved profile"),&draft->include);
    const bool ready=!busy&&unlocked&&row.writable&&row.value&&!(data->recovery_pending);
    ImGui::BeginDisabled(!ready);ImGui::SetNextItemWidth(180);
-   if(ImGui::InputScalar(row.key.kind==VoltageLimitKind::switch_delay?"Delay (us)":"Upper / constant (uV)",ImGuiDataType_S64,&draft->value))draft->dirty=true;
-   if(row.key.kind==VoltageLimitKind::rel){ImGui::SetNextItemWidth(180);if(ImGui::InputScalar("Lower (uV)",ImGuiDataType_S64,&draft->lower))draft->dirty=true;}
+   if(ImGui::InputScalar(row.key.kind==VoltageLimitKind::switch_delay?tr("Delay (us)"):tr("Upper / constant (uV)"),ImGuiDataType_S64,&draft->value))draft->dirty=true;
+   if(row.key.kind==VoltageLimitKind::rel){ImGui::SetNextItemWidth(180);if(ImGui::InputScalar(tr_label("Lower (uV)"),ImGuiDataType_S64,&draft->lower))draft->dirty=true;}
    const auto request=[&](bool lower){VoltageLimitRequest r;r.key=row.key;r.value=draft->value;if(lower)r.lower=draft->lower;r.binding=draft->binding;r.expected_value=draft->expected_value;r.expected_lower=draft->expected_lower;return r;};
    // The hold refuses these buttons only; the inputs above stay editable.
    ImGui::BeginDisabled(hold!=nullptr);
-   if(ImGui::Button(row.key.kind==VoltageLimitKind::rel?"Apply upper":"Apply selected"))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(false)},{}});hold_hint(hold);
-   if(row.key.kind==VoltageLimitKind::rel){ImGui::SameLine();if(ImGui::Button("Apply both bounds"))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(true)},{}});hold_hint(hold);ImGui::SameLine();if(ImGui::Button("Fix both bounds")){auto r=request(true);r.lower=r.value;out.push_back({VoltageLimitsIntent::Operation::apply,0,{r},{}});}hold_hint(hold);}
+   if(ImGui::Button(row.key.kind==VoltageLimitKind::rel?tr("Apply upper"):tr("Apply selected")))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(false)},{}});hold_hint(hold);
+   if(row.key.kind==VoltageLimitKind::rel){ImGui::SameLine();if(ImGui::Button(tr_label("Apply both bounds")))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(true)},{}});hold_hint(hold);ImGui::SameLine();if(ImGui::Button(tr_label("Fix both bounds"))){auto r=request(true);r.lower=r.value;out.push_back({VoltageLimitsIntent::Operation::apply,0,{r},{}});}hold_hint(hold);}
    ImGui::EndDisabled();
-   ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button("Use current")){draft->dirty=false;draft->value=row.value.value_or(0);draft->lower=row.lower.value_or(0);draft->binding=row.binding;draft->expected_value=row.value;draft->expected_lower=row.lower;}
-   ImGui::BeginDisabled(!ready||!row.initial_value||hold);if(ImGui::Button("Restore captured initial"))out.push_back({VoltageLimitsIntent::Operation::restore_initial,0,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold);
-   if(row.key.kind!=VoltageLimitKind::switch_delay){ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.stored_value||hold);if(ImGui::Button("Restore current ROM definition"))out.push_back({VoltageLimitsIntent::Operation::restore_rom,0,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold);}
-   if(!row.message.empty())ImGui::TextWrapped("%s",row.message.c_str());if(draft->dirty&&draft->binding!=row.binding)ImGui::TextWrapped("Draft binding changed. Use current before editing this control again.");ImGui::PopID();
+   ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button(tr_label("Use current"))){draft->dirty=false;draft->value=row.value.value_or(0);draft->lower=row.lower.value_or(0);draft->binding=row.binding;draft->expected_value=row.value;draft->expected_lower=row.lower;}
+   ImGui::BeginDisabled(!ready||!row.initial_value||hold);if(ImGui::Button(tr_label("Restore captured initial")))out.push_back({VoltageLimitsIntent::Operation::restore_initial,0,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold);
+   if(row.key.kind!=VoltageLimitKind::switch_delay){ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.stored_value||hold);if(ImGui::Button(tr_label("Restore current ROM definition")))out.push_back({VoltageLimitsIntent::Operation::restore_rom,0,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold);}
+   if(!row.message.empty())ImGui::TextWrapped("%s",row.message.c_str());if(draft->dirty&&draft->binding!=row.binding)ImGui::TextWrapped(tr("Draft binding changed. Use current before editing this control again."));ImGui::PopID();
   }
-  if((part==VoltageLimitsPart::all||part==VoltageLimitsPart::rel)&&!data->definitions.empty()&&ImGui::TreeNode("Loaded VFE definitions (read-only ordinals)")){if(data->definitions_stale)ImGui::TextWrapped("Stale: these are retained last-good definitions; current equation capture failed.");ImGui::TextWrapped("Ordinals and numeric types do not identify a semantic REL/ALT/OV/VMIN role. Current ROM graph and independent policy receipts are required before semantic editing.");
-   if(ImGui::BeginTable("definition-inventory",5,ImGuiTableFlags_ScrollY|ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg,{0,210})){for(auto name:{"Index","Type / next","Lower uV","Upper uV","Qualification"})ImGui::TableSetupColumn(name);ImGui::TableHeadersRow();for(const auto& d:data->definitions){ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::Text("%u",d.index);ImGui::TableNextColumn();ImGui::Text("%u / %u",d.type,d.next);ImGui::TableNextColumn();if(d.lower)ImGui::Text("%lld",static_cast<long long>(*d.lower));ImGui::TableNextColumn();if(d.value)ImGui::Text("%lld",static_cast<long long>(*d.value));ImGui::TableNextColumn();ImGui::TextWrapped("%s",d.message.c_str());}ImGui::EndTable();}ImGui::TreePop();}
+  if((part==VoltageLimitsPart::all||part==VoltageLimitsPart::rel)&&!data->definitions.empty()&&ImGui::TreeNode(tr_label("Loaded VFE definitions (read-only ordinals)"))){if(data->definitions_stale)ImGui::TextWrapped(tr("Stale: these are retained last-good definitions; current equation capture failed."));ImGui::TextWrapped(tr("Ordinals and numeric types do not identify a semantic REL/ALT/OV/VMIN role. Current ROM graph and independent policy receipts are required before semantic editing."));
+   if(ImGui::BeginTable("definition-inventory",5,ImGuiTableFlags_ScrollY|ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg,{0,210})){for(auto name:{tr("Index"),tr("Type / next"),tr("Lower uV"),tr("Upper uV"),tr("Qualification")})ImGui::TableSetupColumn(name);ImGui::TableHeadersRow();for(const auto& d:data->definitions){ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::Text("%u",d.index);ImGui::TableNextColumn();ImGui::Text("%u / %u",d.type,d.next);ImGui::TableNextColumn();if(d.lower)ImGui::Text("%lld",static_cast<long long>(*d.lower));ImGui::TableNextColumn();if(d.value)ImGui::Text("%lld",static_cast<long long>(*d.value));ImGui::TableNextColumn();ImGui::TextWrapped("%s",d.message.c_str());}ImGui::EndTable();}ImGui::TreePop();}
  }
- if(in_part&&data&&data->recovery_pending)ImGui::TextWrapped("A voltage limit request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.");
+ if(in_part&&data&&data->recovery_pending)ImGui::TextWrapped(tr("A voltage limit request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
  ImGui::Separator();
  }
- ImGui::BeginDisabled(busy);if(!shared&&ImGui::Button("Save selected voltage profile...")){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;for(const auto& d:state.drafts)if(d.include&&voltage_limits_part_has(part,d.key.kind))intent.selection.push_back(d.key);out.push_back(std::move(intent));}if(all)ImGui::SameLine();if(!in_part&&ImGui::Button("Load voltage profile..."))out.push_back({VoltageLimitsIntent::Operation::load_profile,0,{},{}});ImGui::EndDisabled();
+ ImGui::BeginDisabled(busy);if(!shared&&ImGui::Button(tr_label("Save selected voltage profile..."))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;for(const auto& d:state.drafts)if(d.include&&voltage_limits_part_has(part,d.key.kind))intent.selection.push_back(d.key);out.push_back(std::move(intent));}if(all)ImGui::SameLine();if(!in_part&&ImGui::Button(tr_label("Load voltage profile...")))out.push_back({VoltageLimitsIntent::Operation::load_profile,0,{},{}});ImGui::EndDisabled();
  // Classic: each subsection's Save writes all its rows, as 1.9.1 does; a profile holding a
  // chosen subset, or rows of several subsections, stays available here, folded away.
- if(shared&&ImGui::TreeNode("Save a selection of requests")){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;
+ if(shared&&ImGui::TreeNode(tr_label("Save a selection of requests"))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;
   if(data)for(size_t i=0;i<data->rows.size();++i){const auto& row=data->rows[i];auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;
    ImGui::PushID(static_cast<int>(i));ImGui::Checkbox(row.label.c_str(),&draft->include);ImGui::PopID();if(draft->include)intent.selection.push_back(row.key);}
-  ImGui::BeginDisabled(busy||intent.selection.empty());if(ImGui::Button("Save selected voltage profile..."))out.push_back(std::move(intent));ImGui::EndDisabled();ImGui::TreePop();}
+  ImGui::BeginDisabled(busy||intent.selection.empty());if(ImGui::Button(tr_label("Save selected voltage profile...")))out.push_back(std::move(intent));ImGui::EndDisabled();ImGui::TreePop();}
  std::vector<VoltageLimitRequest> staged;for(const auto& r:state.staged)if(shared||voltage_limits_part_has(part,r.key.kind))staged.push_back(r);
- if(!staged.empty()){ImGui::Text("Staged profile: %u selected requests",unsigned(staged.size()));for(const auto& r:staged){ImGui::Text("Target %u/%u/%u: %lld%s",unsigned(r.key.kind),r.key.rail,r.key.index,static_cast<long long>(r.value),r.key.kind==VoltageLimitKind::switch_delay?" us":" uV");if(r.lower)ImGui::Text("  Lower: %lld uV",static_cast<long long>(*r.lower));}
-  if(!shared){ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||hold);if(ImGui::Button(all?"Apply staged voltage profile":"Apply staged requests"))out.push_back({VoltageLimitsIntent::Operation::apply,0,staged,{}});ImGui::EndDisabled();hold_hint(hold);}}
- if(!in_part){ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available||data->recovery_pending||hold);if(ImGui::Button("Undo voltage limits"))out.push_back({VoltageLimitsIntent::Operation::undo,0,{},{}});ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending||hold);if(ImGui::Button("Recover selected voltage limit"))out.push_back({VoltageLimitsIntent::Operation::recover,0,{},{}});ImGui::EndDisabled();hold_hint(hold);}
- if(!unlocked)ImGui::TextDisabled("Unlock controls for writes. Inspection and profile staging remain read-only.");if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());if(!all)ImGui::PopID();ImGui::PopID();return out;
+ if(!staged.empty()){ImGui::Text(tr("Staged profile: %u selected requests"),unsigned(staged.size()));for(const auto& r:staged){ImGui::Text(tr("Target %u/%u/%u: %lld%s"),unsigned(r.key.kind),r.key.rail,r.key.index,static_cast<long long>(r.value),r.key.kind==VoltageLimitKind::switch_delay?" us":" uV");if(r.lower)ImGui::Text(tr("  Lower: %lld uV"),static_cast<long long>(*r.lower));}
+  if(!shared){ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||hold);if(ImGui::Button(all?tr("Apply staged voltage profile"):tr("Apply staged requests")))out.push_back({VoltageLimitsIntent::Operation::apply,0,staged,{}});ImGui::EndDisabled();hold_hint(hold);}}
+ if(!in_part){ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available||data->recovery_pending||hold);if(ImGui::Button(tr_label("Undo voltage limits")))out.push_back({VoltageLimitsIntent::Operation::undo,0,{},{}});ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending||hold);if(ImGui::Button(tr_label("Recover selected voltage limit")))out.push_back({VoltageLimitsIntent::Operation::recover,0,{},{}});ImGui::EndDisabled();hold_hint(hold);}
+ if(!unlocked)ImGui::TextDisabled(tr("Unlock controls for writes. Inspection and profile staging remain read-only."));if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());if(!all)ImGui::PopID();ImGui::PopID();return out;
 }
 }
 namespace {
@@ -120,7 +121,7 @@ std::string classic_label(const VoltageLimitRow& row){
 const char* role_name(VoltageLimitKind kind){return kind==VoltageLimitKind::alt?"ALT":kind==VoltageLimitKind::ov?"OV":kind==VoltageLimitKind::vmin?"VMIN":"REL";}
 bool row_ready(const VoltageLimitRow& r){return r.value&&!r.stale&&r.availability==VoltagePolicyAvailability::available;}
 const char* availability_name(VoltagePolicyAvailability a){switch(a){case VoltagePolicyAvailability::available:return "ready";case VoltagePolicyAvailability::transient:return "transient";
- case VoltagePolicyAvailability::unsupported:return "unsupported";case VoltagePolicyAvailability::invalid:return "invalid";case VoltagePolicyAvailability::unknown:break;}return "unknown";}
+ case VoltagePolicyAvailability::unsupported:return "unsupported";case VoltagePolicyAvailability::invalid:return "invalid";case VoltagePolicyAvailability::unknown:break;}return tr("unknown");}
 // The released per-row statuses: a REL or constant row that is not ready is "unsupported"
 // (voltage_rel_live.py / voltage_constants_live.py _summary), a device record "malformed" or
 // "unsupported" (voltage_device_runtime.py). A failed read is native-only (Python clears the
@@ -144,14 +145,14 @@ size_t part_index(VoltageLimitsPart part){return static_cast<size_t>(part);}
 // follows that line, marked as the last successful read.
 std::string voltage_limits_inventory(const VoltageLimitsData* data,VoltageLimitsPart part){
  const bool rel=part==VoltageLimitsPart::rel,delay=part==VoltageLimitsPart::switch_delay;
- const auto mv=[](const std::optional<int64_t>& v){return v?voltage_limits_mv_text(*v):std::string("unavailable");};
+ const auto mv=[](const std::optional<int64_t>& v){return v?voltage_limits_mv_text(*v):std::string(tr("unavailable"));};
  const auto body=[&](const VoltageLimitRow& r){
   if(delay)return std::to_string(*r.value)+" us request";
   if(rel){std::string text="loaded bounds "+mv(r.lower)+" to "+mv(r.value)+" mV; stored bounds "+mv(r.stored_lower)+" to "+mv(r.stored_value)+" mV";
-   const char* names[]={"reliability","alt_reliability","effective"};const size_t fields[]={0,1,4};
-   for(size_t i=0;i<3;++i)text+=std::string(i?", ":"; ")+names[i]+": "+(r.rail_policy[fields[i]]?mv(r.rail_policy[fields[i]])+" mV":std::string("unavailable"));
+   const char* names[]={tr("reliability"),"alt_reliability","effective"};const size_t fields[]={0,1,4};
+   for(size_t i=0;i<3;++i)text+=std::string(i?", ":"; ")+names[i]+": "+(r.rail_policy[fields[i]]?mv(r.rail_policy[fields[i]])+" mV":std::string(tr("unavailable")));
    return text;}
-  std::string text="current "+mv(r.value)+" mV; stored "+mv(r.stored_value)+" mV; reported "+role_name(r.key.kind)+" "+(r.reported?mv(r.reported)+" mV":std::string("unavailable"));
+  std::string text="current "+mv(r.value)+" mV; stored "+mv(r.stored_value)+" mV; reported "+role_name(r.key.kind)+" "+(r.reported?mv(r.reported)+" mV":std::string(tr("unavailable")));
   if(r.key.kind==VoltageLimitKind::vmin&&r.vmin_maximum)text+="; current maximum VMIN input "+mv(r.vmin_maximum)+" mV";
   return text;};
  std::string lines;const auto add=[&](const std::string& text){lines+=(lines.empty()?"":"\n")+text;};
@@ -159,7 +160,7 @@ std::string voltage_limits_inventory(const VoltageLimitsData* data,VoltageLimits
  for(const auto* r:rows){
   const std::string label=delay?"Device "+classic_label(*r):classic_label(*r);
   if(row_ready(*r)){add(label+": "+body(*r));continue;}
-  const std::string head=delay?"Device "+std::to_string(r->key.index)+", type "+(r->device_type?std::to_string(*r->device_type):std::string("unknown")):classic_label(*r);
+  const std::string head=delay?"Device "+std::to_string(r->key.index)+", type "+(r->device_type?std::to_string(*r->device_type):std::string(tr("unknown"))):classic_label(*r);
   add(head+": "+row_status(*r,delay)+"; "+(r->message.empty()?std::string("no reason reported"):r->message));
   if(r->value)add("  Last successful read: "+body(*r));
  }
@@ -255,9 +256,9 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits_part(VoltageLimitsViewState
  const VoltageLimitRow* row=chosen!=rows.end()?*chosen:rows.empty()?nullptr:rows.front();
  auto draft=row?std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row->key;}):state.drafts.end();
  VoltageLimitsDraft* d=draft!=state.drafts.end()?&*draft:nullptr;
- ImGui::BeginDisabled(busy);if(ImGui::Button(delay?"Read device delays":"Read"))out.push_back({VoltageLimitsIntent::Operation::read,delay?2u:1u,{},{}});ImGui::EndDisabled();
+ ImGui::BeginDisabled(busy);if(ImGui::Button(delay?tr("Read device delays"):tr("Read")))out.push_back({VoltageLimitsIntent::Operation::read,delay?2u:1u,{},{}});ImGui::EndDisabled();
  ImGui::SameLine();ImGui::BeginDisabled(busy||rows.empty());
- if(ImGui::Button(rel?"Save bounds profile":delay?"Save delays profile":"Save constants profile")){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;for(const auto* r:rows)intent.selection.push_back(r->key);out.push_back(std::move(intent));}
+ if(ImGui::Button(rel?tr("Save bounds profile"):delay?tr("Save delays profile"):tr("Save constants profile"))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;for(const auto* r:rows)intent.selection.push_back(r->key);out.push_back(std::move(intent));}
  ImGui::EndDisabled();
  ImGui::SameLine();ImGui::SetNextItemWidth(classic_px(rel?220.0f:delay?310.0f:240.0f));ImGui::BeginDisabled(rows.empty());
  if(ImGui::BeginCombo("##select",row?classic_label(*row).c_str():"")){for(size_t i=0;i<rows.size();++i){ImGui::PushID(static_cast<int>(i));if(ImGui::Selectable(classic_label(*rows[i]).c_str(),rows[i]==row)){choice=rows[i]->key;picked=!failure.empty();}ImGui::PopID();}ImGui::EndCombo();}
@@ -265,7 +266,7 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits_part(VoltageLimitsViewState
  const bool ready=row&&d&&!busy&&unlocked&&row->writable&&row->value&&!data->recovery_pending;
  static std::array<char,32> empty{};
  ImGui::SameLine();ImGui::SetNextItemWidth(classic_px(130));ImGui::BeginDisabled(!ready);
- if(ImGui::InputText(rel?"Bound value (mV)":delay?"Delay request (us)":"Value (mV)",d?d->value_text.data():empty.data(),d?d->value_text.size():empty.size())&&d){
+ if(ImGui::InputText(rel?tr("Bound value (mV)"):delay?tr("Delay request (us)"):tr("Value (mV)"),d?d->value_text.data():empty.data(),d?d->value_text.size():empty.size())&&d){
   d->dirty=true;std::optional<int64_t> parsed;if(delay)parsed=parse_us(d->value_text.data());else if(const auto uv=parse_voltage_table_mv(d->value_text.data()))parsed=*uv;
   d->value_invalid=!parsed;if(parsed)d->value=*parsed;}
  ImGui::EndDisabled();
@@ -273,17 +274,17 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits_part(VoltageLimitsViewState
  const auto request=[&](bool lower){VoltageLimitRequest r;r.key=row->key;r.value=d->value;if(lower)r.lower=d->lower;r.binding=d->binding;r.expected_value=d->expected_value;r.expected_lower=d->expected_lower;return r;};
  const bool value_ok=d&&!d->value_invalid;
  if(!delay)ImGui::SameLine();
- ImGui::BeginDisabled(!ready||!value_ok||hold);if(ImGui::Button(rel?"Apply upper":delay?"Apply delay now":"Apply now"))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(false)},{}});ImGui::EndDisabled();hold_hint(hold);
+ ImGui::BeginDisabled(!ready||!value_ok||hold);if(ImGui::Button(rel?tr("Apply upper"):delay?tr("Apply delay now"):tr("Apply now")))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(false)},{}});ImGui::EndDisabled();hold_hint(hold);
  ImGui::SameLine();ImGui::BeginDisabled(!ready||!row->initial_value||hold);
- if(ImGui::Button(rel?"Restore initial upper":delay?"Restore initial delay":"Restore initial value"))out.push_back({VoltageLimitsIntent::Operation::restore_initial,0,{},{row->key}});ImGui::EndDisabled();hold_hint(hold);
- if(rel){ImGui::BeginDisabled(!ready||!value_ok||hold);if(ImGui::Button("Fix both bounds")){auto r=request(true);r.lower=r.value;out.push_back({VoltageLimitsIntent::Operation::apply,0,{r},{}});}ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();}
- if(!delay){if(!rel)ImGui::SameLine();ImGui::BeginDisabled(!ready||!row->stored_value||hold);if(ImGui::Button(rel?"Restore BIOS bounds":"Restore BIOS value"))out.push_back({VoltageLimitsIntent::Operation::restore_rom,0,{},{row->key}});ImGui::EndDisabled();hold_hint(hold);}
+ if(ImGui::Button(rel?tr("Restore initial upper"):delay?tr("Restore initial delay"):tr("Restore initial value")))out.push_back({VoltageLimitsIntent::Operation::restore_initial,0,{},{row->key}});ImGui::EndDisabled();hold_hint(hold);
+ if(rel){ImGui::BeginDisabled(!ready||!value_ok||hold);if(ImGui::Button(tr_label("Fix both bounds"))){auto r=request(true);r.lower=r.value;out.push_back({VoltageLimitsIntent::Operation::apply,0,{r},{}});}ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();}
+ if(!delay){if(!rel)ImGui::SameLine();ImGui::BeginDisabled(!ready||!row->stored_value||hold);if(ImGui::Button(rel?tr("Restore BIOS bounds"):tr("Restore BIOS value")))out.push_back({VoltageLimitsIntent::Operation::restore_rom,0,{},{row->key}});ImGui::EndDisabled();hold_hint(hold);}
  if(rel){// The lower bound alone is native only; Python edits it only through Fix both bounds.
   ImGui::SetNextItemWidth(classic_px(130));ImGui::BeginDisabled(!ready);
-  if(ImGui::InputText("Lower bound (mV)",d?d->lower_text.data():empty.data(),d?d->lower_text.size():empty.size())&&d){d->dirty=true;const auto uv=parse_voltage_table_mv(d->lower_text.data());d->lower_invalid=!uv;if(uv)d->lower=*uv;}
-  ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(!ready||!value_ok||d->lower_invalid||hold);if(ImGui::Button("Apply both bounds"))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(true)},{}});ImGui::EndDisabled();hold_hint(hold);}
+  if(ImGui::InputText(tr_label("Lower bound (mV)"),d?d->lower_text.data():empty.data(),d?d->lower_text.size():empty.size())&&d){d->dirty=true;const auto uv=parse_voltage_table_mv(d->lower_text.data());d->lower_invalid=!uv;if(uv)d->lower=*uv;}
+  ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(!ready||!value_ok||d->lower_invalid||hold);if(ImGui::Button(tr_label("Apply both bounds")))out.push_back({VoltageLimitsIntent::Operation::apply,0,{request(true)},{}});ImGui::EndDisabled();hold_hint(hold);}
  ImGui::SameLine();ImGui::BeginDisabled(!d);
- if(ImGui::Button("Use current")&&d){d->dirty=false;d->value=row->value.value_or(0);d->lower=row->lower.value_or(0);d->binding=row->binding;d->expected_value=row->value;d->expected_lower=row->lower;}
+ if(ImGui::Button(tr_label("Use current"))&&d){d->dirty=false;d->value=row->value.value_or(0);d->lower=row->lower.value_or(0);d->binding=row->binding;d->expected_value=row->value;d->expected_lower=row->lower;}
  ImGui::EndDisabled();
  ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+wrap);
  // registry_panel.py's single status line: an entry that does not parse (apply_*_live's own
@@ -294,20 +295,20 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits_part(VoltageLimitsViewState
   :!result.empty()?result:voltage_limits_status(data,part,row,picked);
  classic_text(line);
  if(data&&ImGui::IsItemHovered()){const auto& account=delay?data->devices_message:data->equations_message;if(!account.empty()&&account!=line)ImGui::SetTooltip("%s",account.c_str());}
- if(d&&d->dirty&&d->binding!=row->binding)ImGui::TextUnformatted("Draft binding changed. Use current before editing this control again.");
- if(data&&data->recovery_pending)ImGui::TextUnformatted("A voltage limit request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.");
- if(!unlocked)ImGui::TextDisabled("Unlock controls for writes. Inspection and profile staging remain read-only.");
+ if(d&&d->dirty&&d->binding!=row->binding)ImGui::TextUnformatted(tr("Draft binding changed. Use current before editing this control again."));
+ if(data&&data->recovery_pending)ImGui::TextUnformatted(tr("A voltage limit request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
+ if(!unlocked)ImGui::TextDisabled(tr("Unlock controls for writes. Inspection and profile staging remain read-only."));
  if(!state.status.empty())ImGui::TextUnformatted(state.status.c_str());
  ImGui::PopTextWrapPos();
  std::vector<VoltageLimitRequest> staged;for(const auto& r:state.staged)if(voltage_limits_part_has(part,r.key.kind))staged.push_back(r);
- if(!staged.empty()){ImGui::Text("Staged profile: %u selected requests",unsigned(staged.size()));
-  for(const auto& r:staged){const auto label=std::find_if(rows.begin(),rows.end(),[&](const auto* x){return x->key==r.key;});const std::string name=label!=rows.end()?classic_label(**label):"Target "+std::to_string(r.key.rail)+"/"+std::to_string(r.key.index);
+ if(!staged.empty()){ImGui::Text(tr("Staged profile: %u selected requests"),unsigned(staged.size()));
+  for(const auto& r:staged){const auto label=std::find_if(rows.begin(),rows.end(),[&](const auto* x){return x->key==r.key;});const std::string name=label!=rows.end()?classic_label(**label):tr("Target ")+std::to_string(r.key.rail)+"/"+std::to_string(r.key.index);
    if(delay)ImGui::Text("%s: %lld us",name.c_str(),static_cast<long long>(r.value));
-   else ImGui::Text("%s: %s mV%s%s",name.c_str(),voltage_limits_mv_text(r.value).c_str(),r.lower?", lower ":"",r.lower?(voltage_limits_mv_text(*r.lower)+" mV").c_str():"");}
-  ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||hold);if(ImGui::Button("Apply staged requests"))out.push_back({VoltageLimitsIntent::Operation::apply,0,staged,{}});ImGui::EndDisabled();hold_hint(hold);}
+   else ImGui::Text("%s: %s mV%s%s",name.c_str(),voltage_limits_mv_text(r.value).c_str(),r.lower?tr(", lower "):"",r.lower?(voltage_limits_mv_text(*r.lower)+" mV").c_str():"");}
+  ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||hold);if(ImGui::Button(tr_label("Apply staged requests")))out.push_back({VoltageLimitsIntent::Operation::apply,0,staged,{}});ImGui::EndDisabled();hold_hint(hold);}
  readback_box(voltage_limits_inventory(data,part),rel?110.0f:delay?100.0f:130.0f);
- if(rel&&data&&!data->definitions.empty()&&ImGui::TreeNode("Loaded VFE definitions (read-only ordinals)")){if(data->definitions_stale)ImGui::TextWrapped("Stale: these are retained last-good definitions; current equation capture failed.");ImGui::TextWrapped("Ordinals and numeric types do not identify a semantic REL/ALT/OV/VMIN role. Current ROM graph and independent policy receipts are required before semantic editing.");
-  if(ImGui::BeginTable("definition-inventory",5,ImGuiTableFlags_ScrollY|ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg,{0,210})){for(auto name:{"Index","Type / next","Lower uV","Upper uV","Qualification"})ImGui::TableSetupColumn(name);ImGui::TableHeadersRow();for(const auto& def:data->definitions){ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::Text("%u",def.index);ImGui::TableNextColumn();ImGui::Text("%u / %u",def.type,def.next);ImGui::TableNextColumn();if(def.lower)ImGui::Text("%lld",static_cast<long long>(*def.lower));ImGui::TableNextColumn();if(def.value)ImGui::Text("%lld",static_cast<long long>(*def.value));ImGui::TableNextColumn();ImGui::TextWrapped("%s",def.message.c_str());}ImGui::EndTable();}ImGui::TreePop();}
+ if(rel&&data&&!data->definitions.empty()&&ImGui::TreeNode(tr_label("Loaded VFE definitions (read-only ordinals)"))){if(data->definitions_stale)ImGui::TextWrapped(tr("Stale: these are retained last-good definitions; current equation capture failed."));ImGui::TextWrapped(tr("Ordinals and numeric types do not identify a semantic REL/ALT/OV/VMIN role. Current ROM graph and independent policy receipts are required before semantic editing."));
+  if(ImGui::BeginTable("definition-inventory",5,ImGuiTableFlags_ScrollY|ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg,{0,210})){for(auto name:{tr("Index"),tr("Type / next"),tr("Lower uV"),tr("Upper uV"),tr("Qualification")})ImGui::TableSetupColumn(name);ImGui::TableHeadersRow();for(const auto& def:data->definitions){ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::Text("%u",def.index);ImGui::TableNextColumn();ImGui::Text("%u / %u",def.type,def.next);ImGui::TableNextColumn();if(def.lower)ImGui::Text("%lld",static_cast<long long>(*def.lower));ImGui::TableNextColumn();if(def.value)ImGui::Text("%lld",static_cast<long long>(*def.value));ImGui::TableNextColumn();ImGui::TextWrapped("%s",def.message.c_str());}ImGui::EndTable();}ImGui::TreePop();}
  ImGui::PopID();ImGui::PopID();remember(state,data,part,out);return out;
 }
 }

@@ -612,11 +612,12 @@ void front_page_clocks(Presentation presentation) {
     check(text.find("1729.0 MHz") != std::string::npos, "A fresh V/F read restores the ratio estimate");
 
     auto* window = advanced_window(Presentation::focused);
-    if (classic && window) {
+    if (window) {
         auto* workspace = window;
         window = nullptr;
         for (auto* w : ImGui::GetCurrentContext()->Windows)
-            if (w->ParentWindow == workspace && w->ChildId == workspace->GetID("classic-knob-columns")) window = w;
+            if (w->ParentWindow == workspace && w->ChildId == workspace->GetID(
+                classic ? "classic-knob-columns" : "focused-clocks")) window = w;
     }
     check(window != nullptr, "The front-page clock controls have a content window");
     if (!window) return;

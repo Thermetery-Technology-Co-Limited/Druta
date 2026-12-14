@@ -7,6 +7,7 @@
 #include "timings_view.h"
 #include "shunt_view.h"
 #include "app_actions.h"
+#include "appearance.h"
 #include "scoped_profile_view.h"
 #include "profile_catalog_view.h"
 #include "expert_view.h"
@@ -45,9 +46,11 @@ struct ControlDraft {
 struct ViewState {
     Page page = Page::daily;
     Presentation presentation = default_presentation;
+    Appearance appearance;
     bool always_refresh = false;
     bool pause_requested = false;
     bool hotkey_available = true;
+    bool focused_log_open = true;
     AppActionsState app_actions;
     ScopedProfileViewState scoped_profile_view;
     ProfileCatalogViewState profile_catalog_view;

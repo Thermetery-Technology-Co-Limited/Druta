@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_saving_view.h"
+#include "translations.h"
 #include "classic_layout.h"
 #include "classic_section.h"
 #include <imgui.h>
@@ -19,44 +20,44 @@ enum class Scope {all,family,shared};
 std::vector<PowerSavingIntent> draw_power_saving(PowerSavingViewState& state,const PowerSavingData* data,uint64_t generation,bool busy,bool unlocked,Scope scope,std::optional<PowerSavingFamily> only){sync_power_saving_view(state,data,generation);std::vector<PowerSavingIntent> out;ImGui::PushID("power-saving");if(scope==Scope::family)ImGui::PushID(100+static_cast<int>(*only));else if(scope==Scope::shared)ImGui::PushID(200);
     const bool all=scope==Scope::all,in_family=scope==Scope::family,shared=scope==Scope::shared;
     const auto shown=[&](PowerSavingFamily f){return !in_family||*only==f;};
-    if(shared)ImGui::TextWrapped("These act on this session's requests in every power-saving family.");
-    if(!shared){ImGui::BeginDisabled(busy);if(ImGui::Button("Read power saving"))out.push_back({PowerSavingIntent::Operation::read,in_family?1u<<static_cast<uint32_t>(*only):31u,{},{}});ImGui::EndDisabled();}
-    const char* headings[]={"GR ELPG","Individual power gating","Idle thresholds (us)","Adaptive power","DIFR"};
-    if(!shared)for(int family=0;family<5;++family){if(!shown(PowerSavingFamily(family)))continue;ImGui::PushID(family);if((in_family||ImGui::CollapsingHeader(headings[family],ImGuiTreeNodeFlags_DefaultOpen))&&data){for(const auto& row:data->rows){if(static_cast<int>(row.key.family)!=family)continue;auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;ImGui::PushID(static_cast<int>(row.key.index));ImGui::TextWrapped("%s%s",row.label.c_str(),row.stale?" [stale]":"");
-        if(row.key.family==PowerSavingFamily::idle_threshold){if(!row.binding.empty())ImGui::Text("Raw %u / %u; applied %u / %u us",row.raw_first,row.raw_second,row.scaled_first,row.scaled_second);else ImGui::TextDisabled("Threshold readings unavailable");ImGui::SetNextItemWidth(140);if(ImGui::InputText("Request us",draft->text.data(),draft->text.size()))draft->dirty=true;const auto value=parse_power_saving_us(draft->text.data());ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row.writable||row.stale||!value||!data||data->recovery_pending||(value&&*value>row.maximum_us));if(ImGui::Button("Apply")){out.push_back({PowerSavingIntent::Operation::apply,31,{{row.key,*value,draft->binding,draft->expected}}, {}});draft->dirty=false;}ImGui::EndDisabled();}
-        else {if(row.aggregate_enabled)ImGui::Text("Aggregate: %s",*row.aggregate_enabled?"enabled":"disabled");if(row.key.family==PowerSavingFamily::adaptive)ImGui::Text("This app: %s",row.value?(*row.value?"Allow":"Disable"):"unknown");else ImGui::Text("This app: %s",row.uncertain?"uncertain":row.owned?"holds disable":"released");const bool adaptive=row.key.family==PowerSavingFamily::adaptive;ImGui::BeginDisabled(busy||!unlocked||(!adaptive&&(!row.writable||row.stale||data->recovery_pending))||(adaptive&&!row.supported));if(ImGui::Button(adaptive?"Disable":"Hold disable"))out.push_back({PowerSavingIntent::Operation::apply,31,{{row.key,adaptive?0u:1u,row.binding,row.value}}, {}});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||(adaptive?!row.supported:(!row.owned||row.uncertain)));if(ImGui::Button(adaptive?"Allow":"Release"))out.push_back({PowerSavingIntent::Operation::apply,31,{{row.key,adaptive?1u:0u,row.binding,row.value}}, {},!adaptive});ImGui::EndDisabled();}
-        ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row.initial||row.stale||!row.writable||data->recovery_pending);if(ImGui::Button("Restore initial"))out.push_back({PowerSavingIntent::Operation::restore_initial,31,{}, {row.key}});ImGui::EndDisabled();ImGui::SameLine();ImGui::Checkbox("Profile",&draft->include);if(!row.message.empty())ImGui::TextWrapped("%s",row.message.c_str());ImGui::PopID();}}ImGui::PopID();}
-    if(in_family&&data&&data->recovery_pending)ImGui::TextWrapped("A power-saving request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.");
+    if(shared)ImGui::TextWrapped(tr("These act on this session's requests in every power-saving family."));
+    if(!shared){ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read power saving")))out.push_back({PowerSavingIntent::Operation::read,in_family?1u<<static_cast<uint32_t>(*only):31u,{},{}});ImGui::EndDisabled();}
+    const char* headings[]={"GR ELPG",tr("Individual power gating"),tr("Idle thresholds (us)"),tr("Adaptive power"),"DIFR"};
+    if(!shared)for(int family=0;family<5;++family){if(!shown(PowerSavingFamily(family)))continue;ImGui::PushID(family);if((in_family||ImGui::CollapsingHeader(headings[family],ImGuiTreeNodeFlags_DefaultOpen))&&data){for(const auto& row:data->rows){if(static_cast<int>(row.key.family)!=family)continue;auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;ImGui::PushID(static_cast<int>(row.key.index));ImGui::TextWrapped("%s%s",row.label.c_str(),row.stale?tr(" [stale]"):"");
+        if(row.key.family==PowerSavingFamily::idle_threshold){if(!row.binding.empty())ImGui::Text(tr("Raw %u / %u; applied %u / %u us"),row.raw_first,row.raw_second,row.scaled_first,row.scaled_second);else ImGui::TextDisabled(tr("Threshold readings unavailable"));ImGui::SetNextItemWidth(140);if(ImGui::InputText(tr_label("Request us"),draft->text.data(),draft->text.size()))draft->dirty=true;const auto value=parse_power_saving_us(draft->text.data());ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row.writable||row.stale||!value||!data||data->recovery_pending||(value&&*value>row.maximum_us));if(ImGui::Button(tr_label("Apply"))){out.push_back({PowerSavingIntent::Operation::apply,31,{{row.key,*value,draft->binding,draft->expected}}, {}});draft->dirty=false;}ImGui::EndDisabled();}
+        else {if(row.aggregate_enabled)ImGui::Text(tr("Aggregate: %s"),*row.aggregate_enabled?tr("enabled"):tr("disabled"));if(row.key.family==PowerSavingFamily::adaptive)ImGui::Text(tr("This app: %s"),row.value?(*row.value?tr("Allow"):tr("Disable")):tr("unknown"));else ImGui::Text(tr("This app: %s"),row.uncertain?tr("uncertain"):row.owned?tr("holds disable"):tr("released"));const bool adaptive=row.key.family==PowerSavingFamily::adaptive;ImGui::BeginDisabled(busy||!unlocked||(!adaptive&&(!row.writable||row.stale||data->recovery_pending))||(adaptive&&!row.supported));if(ImGui::Button(adaptive?tr("Disable"):tr("Hold disable")))out.push_back({PowerSavingIntent::Operation::apply,31,{{row.key,adaptive?0u:1u,row.binding,row.value}}, {}});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||(adaptive?!row.supported:(!row.owned||row.uncertain)));if(ImGui::Button(adaptive?tr("Allow"):tr("Release")))out.push_back({PowerSavingIntent::Operation::apply,31,{{row.key,adaptive?1u:0u,row.binding,row.value}}, {},!adaptive});ImGui::EndDisabled();}
+        ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row.initial||row.stale||!row.writable||data->recovery_pending);if(ImGui::Button(tr_label("Restore initial")))out.push_back({PowerSavingIntent::Operation::restore_initial,31,{}, {row.key}});ImGui::EndDisabled();ImGui::SameLine();ImGui::Checkbox(tr_label("Profile"),&draft->include);if(!row.message.empty())ImGui::TextWrapped("%s",row.message.c_str());ImGui::PopID();}}ImGui::PopID();}
+    if(in_family&&data&&data->recovery_pending)ImGui::TextWrapped(tr("A power-saving request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
     if(!in_family){
-        ImGui::BeginDisabled(busy||!unlocked||!data||!data->owned_requests);if(ImGui::Button("Release owned power-saving requests"))out.push_back({PowerSavingIntent::Operation::release_owned,31,{},{}});ImGui::EndDisabled();
-        ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available);if(ImGui::Button("Undo power-saving request"))out.push_back({PowerSavingIntent::Operation::undo,31,{},{}});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending);if(ImGui::Button("Recover power-saving request"))out.push_back({PowerSavingIntent::Operation::recover,31,{},{}});ImGui::EndDisabled();
+        ImGui::BeginDisabled(busy||!unlocked||!data||!data->owned_requests);if(ImGui::Button(tr_label("Release owned power-saving requests")))out.push_back({PowerSavingIntent::Operation::release_owned,31,{},{}});ImGui::EndDisabled();
+        ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available);if(ImGui::Button(tr_label("Undo power-saving request")))out.push_back({PowerSavingIntent::Operation::undo,31,{},{}});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending);if(ImGui::Button(tr_label("Recover power-saving request")))out.push_back({PowerSavingIntent::Operation::recover,31,{},{}});ImGui::EndDisabled();
     }
-    if(!shared){std::vector<PowerSavingKey> selection;for(const auto& d:state.drafts)if(d.include&&shown(d.key.family))selection.push_back(d.key);ImGui::BeginDisabled(busy||!data||selection.empty());if(ImGui::Button("Save power-saving profile"))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},selection});ImGui::EndDisabled();}
+    if(!shared){std::vector<PowerSavingKey> selection;for(const auto& d:state.drafts)if(d.include&&shown(d.key.family))selection.push_back(d.key);ImGui::BeginDisabled(busy||!data||selection.empty());if(ImGui::Button(tr_label("Save power-saving profile")))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},selection});ImGui::EndDisabled();}
     if(all)ImGui::SameLine();
-    if(!in_family){ImGui::BeginDisabled(busy);if(ImGui::Button("Load power-saving profile"))out.push_back({PowerSavingIntent::Operation::load_profile,31,{},{}});ImGui::EndDisabled();}
-    if(!shared&&std::any_of(state.staged.begin(),state.staged.end(),[&](const auto& r){return shown(r.key.family);})){ImGui::TextDisabled("Staged requests apply individually; Undo restores the previous edit");for(size_t n=0;n<state.staged.size();++n){const auto& r=state.staged[n];if(!shown(r.key.family))continue;ImGui::PushID(static_cast<int>(n));ImGui::Text("Staged family %u / controller %u: %u",static_cast<uint32_t>(r.key.family),r.key.index,r.value);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||(data->recovery_pending&&r.key.family!=PowerSavingFamily::adaptive));if(ImGui::Button("Apply staged request"))out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});ImGui::EndDisabled();ImGui::PopID();}if(all&&ImGui::Button("Discard staged power-saving profile"))state.staged.clear();}
-    if(shared&&!state.staged.empty()){ImGui::Text("%u staged requests; apply each under its family.",unsigned(state.staged.size()));if(ImGui::Button("Discard staged power-saving profile"))state.staged.clear();}
+    if(!in_family){ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load power-saving profile")))out.push_back({PowerSavingIntent::Operation::load_profile,31,{},{}});ImGui::EndDisabled();}
+    if(!shared&&std::any_of(state.staged.begin(),state.staged.end(),[&](const auto& r){return shown(r.key.family);})){ImGui::TextDisabled(tr("Staged requests apply individually; Undo restores the previous edit"));for(size_t n=0;n<state.staged.size();++n){const auto& r=state.staged[n];if(!shown(r.key.family))continue;ImGui::PushID(static_cast<int>(n));ImGui::Text(tr("Staged family %u / controller %u: %u"),static_cast<uint32_t>(r.key.family),r.key.index,r.value);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||(data->recovery_pending&&r.key.family!=PowerSavingFamily::adaptive));if(ImGui::Button(tr_label("Apply staged request")))out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});ImGui::EndDisabled();ImGui::PopID();}if(all&&ImGui::Button(tr_label("Discard staged power-saving profile")))state.staged.clear();}
+    if(shared&&!state.staged.empty()){ImGui::Text(tr("%u staged requests; apply each under its family."),unsigned(state.staged.size()));if(ImGui::Button(tr_label("Discard staged power-saving profile")))state.staged.clear();}
     if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());    // Classic's shared subsection is native-only already, so its notes are plain text there,
     // not another collapsed header; a saved selection spanning families is folded beneath.
     constexpr const char* details="Requests last only this session. Initial means the first qualified request, never factory defaults. Aggregate enabled state is not request ownership or physical residency. Adaptive Allow does not restore idle thresholds. Counted operations with uncertain outcomes cannot be blindly repeated. Profiles contain explicit values and load as drafts; nothing is reapplied at startup or after driver reset.";
     if(shared){ImGui::TextWrapped("%s",details);
-        if(ImGui::TreeNode("Save a selection of requests")){
+        if(ImGui::TreeNode(tr_label("Save a selection of requests"))){
             std::vector<PowerSavingKey> selection;
             if(data)for(const auto& row:data->rows){auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;
                 ImGui::PushID(static_cast<int>(row.key.family));ImGui::PushID(static_cast<int>(row.key.index));ImGui::Checkbox(row.label.c_str(),&draft->include);ImGui::PopID();ImGui::PopID();
                 if(draft->include)selection.push_back(row.key);}
-            ImGui::BeginDisabled(busy||!data||selection.empty());if(ImGui::Button("Save power-saving profile"))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},selection});ImGui::EndDisabled();
+            ImGui::BeginDisabled(busy||!data||selection.empty());if(ImGui::Button(tr_label("Save power-saving profile")))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},selection});ImGui::EndDisabled();
             ImGui::TreePop();}
         // Native Restore initial for each controller; the released family panels have none.
-        if(ImGui::TreeNode("Restore initial requests")){
+        if(ImGui::TreeNode(tr_label("Restore initial requests"))){
             if(data)for(const auto& row:data->rows){if(std::none_of(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;}))continue;
                 ImGui::PushID(static_cast<int>(row.key.family));ImGui::PushID(static_cast<int>(row.key.index));
                 ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(row.label.c_str());ImGui::SameLine();
                 ImGui::BeginDisabled(busy||!unlocked||!row.initial||row.stale||!row.writable||data->recovery_pending);
-                if(ImGui::Button("Restore initial"))out.push_back({PowerSavingIntent::Operation::restore_initial,31,{},{row.key}});ImGui::EndDisabled();
+                if(ImGui::Button(tr_label("Restore initial")))out.push_back({PowerSavingIntent::Operation::restore_initial,31,{},{row.key}});ImGui::EndDisabled();
                 ImGui::PopID();ImGui::PopID();}
             ImGui::TreePop();}}
-    else if(all&&ImGui::CollapsingHeader("Power-saving details"))ImGui::TextWrapped("%s",details);if(!all)ImGui::PopID();ImGui::PopID();
+    else if(all&&ImGui::CollapsingHeader(tr_label("Power-saving details")))ImGui::TextWrapped("%s",details);if(!all)ImGui::PopID();ImGui::PopID();
     // A family's status line names only the operations its own buttons sent; after
     // these, a failure is reported by its reason alone.
     for(const auto& intent:out){using O=PowerSavingIntent::Operation;
@@ -90,7 +91,7 @@ void settle(PowerSavingViewState& state,const PowerSavingData* data){
 std::string power_saving_readback(const PowerSavingRow& row){
     const auto name=controller_name(row.label);
     const auto unavailable=[&](const char* fallback){return "Unavailable: "+(row.message.empty()?std::string(fallback):row.message);};
-    const char* support=row.supported?"available":"unavailable";
+    const char* support=row.supported?"available":tr("unavailable");
     const std::string held=std::string("This instance's disable request: ")+(row.owned?"held":"not held");
     const bool attempted=!row.binding.empty()||!row.message.empty()||row.availability!=VoltagePolicyAvailability::unknown;
     if(!attempted)return {};
@@ -102,14 +103,14 @@ std::string power_saving_readback(const PowerSavingRow& row){
         if(row.binding.empty()){if(row.availability!=VoltagePolicyAvailability::unsupported)return {};text=unavailable("No verified threshold readback.");break;}
         // An adaptive request marks the thresholds stale without a failed read (invalidate_related).
         if(row.stale&&row.availability==VoltagePolicyAvailability::available)return "Readback may have changed; refresh required.";
-        if(!row.supported){text=std::string("Unavailable: ")+(row.control_present?"unsupported":"unavailable");break;}
-        const auto known=[](uint32_t v){return v?std::to_string(v):std::string("unknown");};
+        if(!row.supported){text=std::string("Unavailable: ")+(row.control_present?"unsupported":tr("unavailable"));break;}
+        const auto known=[](uint32_t v){return v?std::to_string(v):std::string(tr("unknown"));};
         text=name+" driver readback: "+std::to_string(row.scaled_first)+" \xC2\xB5s; scaled pair: ["+std::to_string(row.scaled_first)+", "+std::to_string(row.scaled_second)
             +"]; raw pair: ["+std::to_string(row.raw_first)+", "+std::to_string(row.raw_second)+"]; scale: "+known(row.scale)
             +"; allowed: 1\xE2\x80\x93"+known(row.maximum_us)+" \xC2\xB5s";break;}
     case PowerSavingFamily::adaptive:
         if(row.binding.empty()){if(row.availability!=VoltagePolicyAvailability::unsupported)return {};text=unavailable("No verified readback.");break;}
-        text=name+" aggregate adaptive-power policy: "+(row.aggregate_enabled?(*row.aggregate_enabled?"enabled":"disabled"):"unknown")+".";break;
+        text=name+" aggregate adaptive-power policy: "+(row.aggregate_enabled?(*row.aggregate_enabled?tr("enabled"):tr("disabled")):tr("unknown"))+".";break;
     case PowerSavingFamily::gr_elpg:{
         if(row.binding.empty())return {};
         // Python's uncertain line ends "; use Release". Release stays disabled here for an
@@ -121,7 +122,7 @@ std::string power_saving_readback(const PowerSavingRow& row){
         for(const auto& c:row.controllers){const auto head="\nLPWR controller "+std::to_string(c.index);
             if(!c.available){text+=head+": support readback unavailable";continue;}
             if(!c.supported){text+=head+": unsupported";continue;}
-            text+=head+", latest enabled predicate: "+(c.enabled?"enabled":"disabled");
+            text+=head+", latest enabled predicate: "+(c.enabled?tr("enabled"):tr("disabled"));
             if(row.owned&&!row.uncertain)text+=observed(c.index)?"; request transition observed":"; no new request transition observed";}
         break;}
     case PowerSavingFamily::individual:{
@@ -129,17 +130,17 @@ std::string power_saving_readback(const PowerSavingRow& row){
         if(row.binding.empty()&&row.availability!=VoltagePolicyAvailability::unsupported)return {};
         text=name+" request support: "+support+"\n"+(row.uncertain?"This instance's request outcome is uncertain; refresh status. Release may already have been attempted.":held);
         if(row.supported){char masks[96];std::snprintf(masks,sizeof(masks),"Reason masks: 0x48=0x%08X, 0x49=0x%08X",row.reason_a,row.reason_b);
-            text+=std::string("\nReason-zero inhibit readback: ")+((row.reason_a&1)?"present":"not present")+" (may include other owners)\n"+masks;}
+            text+=std::string("\nReason-zero inhibit readback: ")+((row.reason_a&1)?tr("present"):tr("not present"))+" (may include other owners)\n"+masks;}
         // Native: why this read found no request support (the status line says only "Status refreshed.").
         if(row.binding.empty()&&!row.message.empty())text+="\n"+row.message;
         break;}
     case PowerSavingFamily::difr:
         if(row.binding.empty())return {};
-        text=std::string("DIFR request support: ")+(row.request_support?(*row.request_support?"available":"unavailable"):support);
-        text+=std::string("\nDisable request control: ")+(row.control_present.value_or(false)?"present":"unavailable");
+        text=std::string("DIFR request support: ")+(row.request_support?(*row.request_support?"available":tr("unavailable")):support);
+        text+=std::string("\nDisable request control: ")+(row.control_present.value_or(false)?tr("present"):tr("unavailable"));
         // Python reads the enabled predicate even without request support; this read takes it
         // only for a supported controller, so the line says unknown otherwise.
-        text+=std::string("\nDriver-enabled readback (not residency): ")+(row.aggregate_enabled?(*row.aggregate_enabled?"yes":"no"):"unknown");
+        text+=std::string("\nDriver-enabled readback (not residency): ")+(row.aggregate_enabled?(*row.aggregate_enabled?tr("yes"):tr("no")):tr("unknown"));
         text+=row.uncertain?"\nThis Druta instance's request outcome is uncertain.\nDo not send another Hold or Release request."
             :"\nThis Druta instance's disable request: "+std::string(row.owned?"held":"not held");
         if(!row.uncertain&&!row.owned&&((row.reason_a|row.reason_b)&1))text+="\nA disable request already exists; this instance cannot release it.";
@@ -151,7 +152,7 @@ std::string power_saving_readback(const PowerSavingRow& row){
 std::string power_saving_status(const PowerSavingViewState& state,const PowerSavingData* data,const PowerSavingRow* row,PowerSavingFamily family){
     using Kind=PowerSavingLastAction::Kind;using A=VoltagePolicyAvailability;
     const bool difr=family==PowerSavingFamily::difr,idle=family==PowerSavingFamily::idle_threshold,adaptive=family==PowerSavingFamily::adaptive;
-    const std::string prompt=difr?"Read DIFR status before requesting a change.":"Refresh status before requesting a change.";
+    const std::string prompt=difr?"Read DIFR status before requesting a change.":tr("Refresh status before requesting a change.");
     if(!row)return prompt;
     // gr_idle_threshold_panel.py _show names the controller in every status it sets.
     const auto name=controller_name(row->label);
@@ -164,7 +165,7 @@ std::string power_saving_status(const PowerSavingViewState& state,const PowerSav
     // suggests Release only while this view's Release is enabled for the row.
     const auto failed=[&](Kind kind,const std::string& reason){
         const bool refresh=kind==Kind::read;
-        const std::string operation=refresh?(difr?"read":"refresh"):kind==Kind::hold?"hold":kind==Kind::release?"release":adaptive?"request":"apply";
+        const std::string operation=refresh?(difr?"read":"refresh"):kind==Kind::hold?"hold":kind==Kind::release?tr("release"):adaptive?"request":"apply";
         switch(family){
         case PowerSavingFamily::gr_elpg:return "Engine-level power gating (ELPG) "+operation+" failed: "+reason+". "
             +(refresh||!row->owned||row->uncertain?"Refresh status.":"Use Release or refresh status.");
@@ -188,7 +189,7 @@ std::string power_saving_status(const PowerSavingViewState& state,const PowerSav
     if(idle&&row->stale&&row->availability==A::available)return "Refresh status before applying.";
     if(!read_ok(*row))return prompt;
     const std::string refreshed=family==PowerSavingFamily::gr_elpg?"Engine-level power-gating (ELPG) status refreshed.":difr?"DIFR status read."
-        :!idle?"Status refreshed.":!row->supported?named(row->control_present?"unsupported":"unavailable")
+        :!idle?"Status refreshed.":!row->supported?named(row->control_present?"unsupported":tr("unavailable"))
         :!row->scale?named("Current scale could not be determined; Apply is unavailable."):named("Status refreshed.");
     if(!last||last->kind==Kind::read||!published)return refreshed;
     switch(last->kind){
@@ -197,7 +198,7 @@ std::string power_saving_status(const PowerSavingViewState& state,const PowerSav
         return difr?"This Druta instance's disable request was released.":family==PowerSavingFamily::individual?"This instance's request was released.":"This instance's disable request was released.";
     case Kind::set:
         if(idle)return named("Requested "+std::to_string(last->value)+" \xC2\xB5s; driver readback "+std::to_string(row->scaled_first)+" \xC2\xB5s.");
-        if(adaptive){const char* now=row->aggregate_enabled?(*row->aggregate_enabled?"enabled":"disabled"):"unknown";
+        if(adaptive){const char* now=row->aggregate_enabled?(*row->aggregate_enabled?tr("enabled"):tr("disabled")):tr("unknown");
             const bool transition=row->aggregate_enabled&&last->aggregate_before!=row->aggregate_enabled&&*row->aggregate_enabled==(last->value!=0);
             return std::string("Request accepted; aggregate policy is ")+now+"."+(transition?"":" Other reasons may affect the aggregate state; the request effect is not independently verified.");}
         break;
@@ -246,7 +247,7 @@ std::vector<PowerSavingIntent> draw_power_saving_family(PowerSavingViewState& st
     // A family read re-reads every row of the family, so each row's status describes it.
     const auto read=[&](const char* label){ImGui::BeginDisabled(busy);if(ImGui::Button(label)){out.push_back({PowerSavingIntent::Operation::read,read_mask,{},{}});
         for(const auto* r:rows)remember(state,data,r->key,Kind::read);}ImGui::EndDisabled();};
-    const auto save=[&](const PowerSavingRow* row){ImGui::BeginDisabled(busy||!row);if(ImGui::Button("Save request profile"))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},{row->key}});ImGui::EndDisabled();};
+    const auto save=[&](const PowerSavingRow* row){ImGui::BeginDisabled(busy||!row);if(ImGui::Button(tr_label("Save request profile")))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},{row->key}});ImGui::EndDisabled();};
     const auto status=[&](const PowerSavingRow* row){ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+wrap);
         classic_text(power_saving_status(state,data,row,family).c_str());ImGui::PopTextWrapPos();};
     const auto hold_release=[&](const PowerSavingRow* row,const char* hold,const char* release){
@@ -265,45 +266,45 @@ std::vector<PowerSavingIntent> draw_power_saving_family(PowerSavingViewState& st
         if(idle){auto draft=row?std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row->key;}):state.drafts.end();
             static std::array<char,32> empty{};const bool has=draft!=state.drafts.end();
             ImGui::SameLine();ImGui::SetNextItemWidth(classic_px(180));ImGui::BeginDisabled(!has);
-            if(ImGui::InputText("Idle threshold (\xC2\xB5s)",has?draft->text.data():empty.data(),has?draft->text.size():empty.size())&&has)draft->dirty=true;ImGui::EndDisabled();
+            if(ImGui::InputText(tr_label("Idle threshold (\xC2\xB5s)"),has?draft->text.data():empty.data(),has?draft->text.size():empty.size())&&has)draft->dirty=true;ImGui::EndDisabled();
             const auto value=has?parse_power_saving_us(draft->text.data()):std::nullopt;
-            ImGui::SameLine();read("Refresh");
+            ImGui::SameLine();read(tr("Refresh"));
             ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row||!row->writable||row->stale||!value||data->recovery_pending||(value&&*value>row->maximum_us));
-            if(ImGui::Button("Apply")){out.push_back({PowerSavingIntent::Operation::apply,31,{{row->key,*value,draft->binding,draft->expected}},{}});draft->dirty=false;remember(state,data,row->key,Kind::set,*value);}ImGui::EndDisabled();}
-        else{ImGui::SameLine();read("Refresh");
+            if(ImGui::Button(tr_label("Apply"))){out.push_back({PowerSavingIntent::Operation::apply,31,{{row->key,*value,draft->binding,draft->expected}},{}});draft->dirty=false;remember(state,data,row->key,Kind::set,*value);}ImGui::EndDisabled();}
+        else{ImGui::SameLine();read(tr("Refresh"));
             ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row||!row->supported);
-            if(ImGui::Button("Allow")){out.push_back({PowerSavingIntent::Operation::apply,31,{{row->key,1u,row->binding,row->value}},{},false});remember(state,data,row->key,Kind::set,1u,row->aggregate_enabled);}ImGui::EndDisabled();
+            if(ImGui::Button(tr_label("Allow"))){out.push_back({PowerSavingIntent::Operation::apply,31,{{row->key,1u,row->binding,row->value}},{},false});remember(state,data,row->key,Kind::set,1u,row->aggregate_enabled);}ImGui::EndDisabled();
             ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!row||!row->supported);
-            if(ImGui::Button("Disable")){out.push_back({PowerSavingIntent::Operation::apply,31,{{row->key,0u,row->binding,row->value}},{}});remember(state,data,row->key,Kind::set,0u,row->aggregate_enabled);}ImGui::EndDisabled();}
+            if(ImGui::Button(tr_label("Disable"))){out.push_back({PowerSavingIntent::Operation::apply,31,{{row->key,0u,row->binding,row->value}},{}});remember(state,data,row->key,Kind::set,0u,row->aggregate_enabled);}ImGui::EndDisabled();}
         // Restore initial and the one-controller profile are native extras: they sit
         // under Undo, recovery and profiles at the end of this section.
         status(row);readback_box(row?power_saving_readback(*row):std::string(),idle?70.0f:65.0f);
     }else{
         // GR ELPG and DIFR hold one request; individual gating lists every controller.
         const auto controls=[&](const PowerSavingRow* row){
-            read(difr?"Read":"Refresh");ImGui::SameLine();save(row);ImGui::SameLine();
-            hold_release(row,difr?"Hold disable request":"Hold disabled",difr?"Release this request":"Release");
+            read(difr?tr("Read"):tr("Refresh"));ImGui::SameLine();save(row);ImGui::SameLine();
+            hold_release(row,difr?tr("Hold disable request"):tr("Hold disabled"),difr?tr("Release this request"):tr("Release"));
             status(row);readback_box(row?power_saving_readback(*row):std::string(),family==PowerSavingFamily::individual?65.0f:difr?90.0f:100.0f);};
         if(family==PowerSavingFamily::individual){for(const auto* row:rows){ImGui::PushID(static_cast<int>(row->key.index));
                 ImGui::TextUnformatted(controller_name(row->label).c_str());controls(row);ImGui::PopID();}
             if(rows.empty()){ImGui::PushID(-1);controls(nullptr);ImGui::PopID();}}
         else controls(rows.empty()?nullptr:rows.front());
     }
-    if(data&&data->recovery_pending)ImGui::TextWrapped("A power-saving request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.");
-    if(!unlocked)ImGui::TextDisabled("Unlock controls to request, release or restore. Reading is available while locked.");
+    if(data&&data->recovery_pending)ImGui::TextWrapped(tr("A power-saving request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
+    if(!unlocked)ImGui::TextDisabled(tr("Unlock controls to request, release or restore. Reading is available while locked."));
     // Python's single status line already carries a failure's reason; the service's own
     // account of the last operation is shown under Undo, recovery and profiles.
     if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());
     if(std::any_of(state.staged.begin(),state.staged.end(),[&](const auto& r){return r.key.family==family;})){
-        ImGui::TextDisabled("Staged requests apply individually; Undo restores the previous edit");
+        ImGui::TextDisabled(tr("Staged requests apply individually; Undo restores the previous edit"));
         for(size_t n=0;n<state.staged.size();++n){const auto& r=state.staged[n];if(r.key.family!=family)continue;ImGui::PushID(static_cast<int>(n));
             const auto row=std::find_if(rows.begin(),rows.end(),[&](const auto* x){return x->key==r.key;});
             const std::string name=row!=rows.end()?controller_name((*row)->label):"Controller "+std::to_string(r.key.index);
-            if(idle)ImGui::Text("Staged %s: %u us",name.c_str(),r.value);
-            else if(adaptive)ImGui::Text("Staged %s: %s",name.c_str(),r.value?"Allow":"Disable");
-            else ImGui::Text("Staged %s: %s",name.c_str(),r.value?"hold disabled":"release");
+            if(idle)ImGui::Text(tr("Staged %s: %u us"),name.c_str(),r.value);
+            else if(adaptive)ImGui::Text(tr("Staged %s: %s"),name.c_str(),r.value?tr("Allow"):tr("Disable"));
+            else ImGui::Text(tr("Staged %s: %s"),name.c_str(),r.value?tr("hold disabled"):tr("release"));
             ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||(data->recovery_pending&&!adaptive));
-            if(ImGui::Button("Apply staged request")){out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});
+            if(ImGui::Button(tr_label("Apply staged request"))){out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});
                 const auto current=row!=rows.end()?(*row)->aggregate_enabled:std::nullopt;
                 remember(state,data,r.key,idle||adaptive?Kind::set:r.value?Kind::hold:Kind::release,r.value,current);}
             ImGui::EndDisabled();ImGui::PopID();}

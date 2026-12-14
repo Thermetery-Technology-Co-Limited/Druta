@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "profile_catalog_view.h"
+#include "translations.h"
 #include <imgui.h>
 #include <algorithm>
 #include <stdexcept>
@@ -43,9 +44,9 @@ bool stage_profile_library_item(ProfileCatalogViewState& state,const std::string
 bool stage_newest_profile_history(ProfileCatalogViewState& state){
  state.staged.reset();state.preflight_ok=false;for(auto& item:state.items)item.included=false;
  const auto* newest=newest_profile_autosave(state.library);if(!newest){state.status="No Undo snapshots found.";return false;}
- const auto name=newest->name;if(!newest->error.empty()||!newest->document){state.status="Newest Undo snapshot '"+name+"' is unreadable: "+(newest->error.empty()?std::string("no profile document"):newest->error);return false;}
- const auto description=inspect_profile(*newest->document);if(!description.valid){state.status="Newest Undo snapshot '"+name+"' cannot be staged: "+description.error;return false;}
- if(!stage_profile_library_item(state,newest->id)){state.status="Newest Undo snapshot '"+name+"' cannot be staged: "+state.status;return false;}
+ const auto name=newest->name;if(!newest->error.empty()||!newest->document){state.status=tr("Newest Undo snapshot '")+name+tr("' is unreadable: ")+(newest->error.empty()?std::string(tr("no profile document")):newest->error);return false;}
+ const auto description=inspect_profile(*newest->document);if(!description.valid){state.status=tr("Newest Undo snapshot '")+name+tr("' cannot be staged: ")+description.error;return false;}
+ if(!stage_profile_library_item(state,newest->id)){state.status=tr("Newest Undo snapshot '")+name+tr("' cannot be staged: ")+state.status;return false;}
  return true;
 }
 void record_profile_catalog_preflight(ProfileCatalogViewState& state,uint64_t generation,const ProfileJson& document,bool ok,const std::string& message){
@@ -74,7 +75,7 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
     ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_FirstUseEver, {0.5f, 0.5f});
     ImGui::SetNextWindowSize({std::min(760.0f * dpi, viewport->WorkSize.x * 0.94f),
                              std::min(640.0f * dpi, viewport->WorkSize.y * 0.9f)}, ImGuiCond_FirstUseEver);
-    if (!ImGui::Begin("Profile catalog###druta_profile_catalog", &state.open)) {
+    if (!ImGui::Begin(tr_label("Profile catalog###druta_profile_catalog"), &state.open)) {
         ImGui::End();
         return out;
     }
@@ -98,12 +99,12 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
         constexpr size_t suffix_length = 35;
         if (entry.library_owned && entry.name.size() > prefix.size() + suffix_length) {
             auto action = entry.name.substr(prefix.size(), entry.name.size() - prefix.size() - suffix_length);
-            if (action == "vf-curve") return std::string("Before V/F curve edit");
-            if (action == "max-it") return std::string("Before Max it");
+            if (action == "vf-curve") return std::string(tr("Before V/F curve edit"));
+            if (action == "max-it") return std::string(tr("Before Max it"));
             std::replace(action.begin(), action.end(), '-', ' ');
-            return std::string("Before ") + action;
+            return std::string(tr("Before ")) + action;
         }
-        return std::string("Undo snapshot");
+        return std::string(tr("Undo snapshot"));
     };
     const auto visible_entry = [&](const ProfileLibraryEntry& entry) {
         return state.library_filter == ProfileLibraryFilter::all ||
@@ -111,17 +112,17 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
     };
 
     ImGui::PushID("profile-catalog");
-    if (ImGui::Button("Expert profiles...")) state.open_experts = true;
-    ImGui::SeparatorText("Saved profiles");
-    if (ImGui::Button("Choose profile files..."))
+    if (ImGui::Button(tr("Expert profiles..."))) state.open_experts = true;
+    ImGui::SeparatorText(tr("Saved profiles"));
+    if (ImGui::Button(tr("Choose profile files...")))
         out.intents.push_back({ProfileCatalogIntent::Operation::choose_files});
-    same_line_if_fits("Refresh###Refresh saved profiles");
+    same_line_if_fits(tr_label("Refresh###Refresh saved profiles"));
     ImGui::BeginDisabled(state.library_loading);
-    if (ImGui::Button("Refresh###Refresh saved profiles")) refresh_library();
+    if (ImGui::Button(tr_label("Refresh###Refresh saved profiles"))) refresh_library();
     ImGui::EndDisabled();
-    same_line_if_fits("Stage latest Undo###Undo from history...");
+    same_line_if_fits(tr_label("Stage latest Undo###Undo from history..."));
     ImGui::BeginDisabled(busy || state.library_loading);
-    if (ImGui::Button("Stage latest Undo###Undo from history...")) {
+    if (ImGui::Button(tr_label("Stage latest Undo###Undo from history..."))) {
         state.staged.reset();
         state.preflight_ok = false;
         for (auto& item : state.items) item.included = false;
@@ -130,16 +131,16 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
     }
     ImGui::EndDisabled();
 
-    if (ImGui::RadioButton("Named", state.library_filter == ProfileLibraryFilter::named))
+    if (ImGui::RadioButton(tr("Named"), state.library_filter == ProfileLibraryFilter::named))
         state.library_filter = ProfileLibraryFilter::named;
     ImGui::SameLine();
-    if (ImGui::RadioButton("Undo history", state.library_filter == ProfileLibraryFilter::autosaves))
+    if (ImGui::RadioButton(tr("Undo history"), state.library_filter == ProfileLibraryFilter::autosaves))
         state.library_filter = ProfileLibraryFilter::autosaves;
     ImGui::SameLine();
-    if (ImGui::RadioButton("All", state.library_filter == ProfileLibraryFilter::all))
+    if (ImGui::RadioButton(tr("All"), state.library_filter == ProfileLibraryFilter::all))
         state.library_filter = ProfileLibraryFilter::all;
 
-    if (state.library_loading) ImGui::TextDisabled("Reading saved profiles...");
+    if (state.library_loading) ImGui::TextDisabled(tr("Reading saved profiles..."));
     else if (!state.library_status.empty()) ImGui::TextWrapped("%s", state.library_status.c_str());
 
     const auto visible_count = std::count_if(state.library.begin(), state.library.end(), visible_entry);
@@ -149,14 +150,14 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
         std::max(3 * line, static_cast<float>(visible_count) * (2 * line + style.CellPadding.y * 2) + style.WindowPadding.y * 2));
     if (ImGui::BeginChild("saved-profile-library", ImVec2(0, list_height), ImGuiChildFlags_Borders)) {
         if (!visible_count && !state.library_loading) {
-            const char* message = state.library_filter == ProfileLibraryFilter::named ? "No named profiles." :
-                state.library_filter == ProfileLibraryFilter::autosaves ? "No Undo snapshots." : "No saved profiles.";
+            const char* message = state.library_filter == ProfileLibraryFilter::named ? tr("No named profiles.") :
+                state.library_filter == ProfileLibraryFilter::autosaves ? tr("No Undo snapshots.") : tr("No saved profiles.");
             ImGui::TextDisabled("%s", message);
         }
         if (visible_count && ImGui::BeginTable("saved-profile-rows", 2,
                 ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
-            ImGui::TableSetupColumn("Profile", ImGuiTableColumnFlags_WidthStretch);
-            ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthFixed);
+            ImGui::TableSetupColumn(tr("Profile"), ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn(tr("Action"), ImGuiTableColumnFlags_WidthFixed);
             for (const auto& entry : state.library) {
                 if (!visible_entry(entry)) continue;
                 const auto& description = entry.description;
@@ -170,12 +171,12 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
                     ImGui::SetTooltip("%s", entry.name.c_str());
                 std::string detail;
                 if (valid) {
-                    detail = profile_scope_name(description.scope);
+                    detail = tr(profile_scope_name(description.scope));
                     detail += "  |  " + std::to_string(description.targets.size());
-                    detail += description.targets.size() == 1 ? " target" : " targets";
+                    detail += description.targets.size() == 1 ? tr(" target") : tr(" targets");
                 } else {
                     detail = !entry.error.empty() ? entry.error :
-                        !entry.document ? "Unreadable profile" : description.error;
+                        !entry.document ? tr("Unreadable profile") : description.error;
                 }
                 if (!entry.saved_at.empty()) detail += "  |  " + entry.saved_at;
                 if (!entry.source.empty()) detail += "  |  " + entry.source;
@@ -183,7 +184,7 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
 
                 ImGui::TableNextColumn();
                 ImGui::BeginDisabled(!valid);
-                if (ImGui::Button("Stage###Stage profile")) stage_profile_library_item(state, entry.id);
+                if (ImGui::Button(tr_label("Stage###Stage profile"))) stage_profile_library_item(state, entry.id);
                 ImGui::EndDisabled();
                 ImGui::PopID();
             }
@@ -192,25 +193,25 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
     }
     ImGui::EndChild();
 
-    ImGui::SeparatorText("Review");
+    ImGui::SeparatorText(tr("Review"));
     if (state.items.empty() && !state.staged)
-        ImGui::TextDisabled("Stage a saved profile or choose profile files.");
+        ImGui::TextDisabled(tr("Stage a saved profile or choose profile files."));
     for (auto& item : state.items) {
         ImGui::PushID(item.id.c_str());
         ImGui::BeginDisabled(!item.description.valid);
         if (ImGui::Checkbox("##include", &item.included)) invalidate(state);
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && item.description.valid)
-            ImGui::SetTooltip("Include in the composed profile");
+            ImGui::SetTooltip(tr("Include in the composed profile"));
         ImGui::SameLine();
         const auto entry = std::find_if(state.library.begin(), state.library.end(),
             [&](const auto& saved) { return saved.id == item.id; });
         const auto title = entry != state.library.end() ? library_title(*entry) : item.name;
         if (item.description.valid) {
             if (ImGui::TreeNodeEx("profile-targets", ImGuiTreeNodeFlags_SpanAvailWidth,
-                    "%s  (%zu of %zu targets)", title.c_str(), item.selected_targets.size(), item.description.targets.size())) {
+                    tr("%s  (%zu of %zu targets)"), title.c_str(), item.selected_targets.size(), item.description.targets.size())) {
                 if (item.description.uuid) dimmed("GPU " + *item.description.uuid);
-                if (item.description.slot) dimmed("Slot " + *item.description.slot);
+                if (item.description.slot) dimmed(tr("Slot ") + *item.description.slot);
                 for (const auto& target : item.description.targets) {
                     const auto found = std::find(item.selected_targets.begin(), item.selected_targets.end(), target);
                     bool selected = found != item.selected_targets.end();
@@ -233,10 +234,10 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
             return item.included && item.description.valid && !item.selected_targets.empty();
         });
         ImGui::BeginDisabled(!has_selection);
-        if (ImGui::Button("Compose and stage selection")) stage_profile_catalog_selection(state);
+        if (ImGui::Button(tr("Compose and stage selection"))) stage_profile_catalog_selection(state);
         ImGui::EndDisabled();
-        same_line_if_fits("Clear review###Clear list");
-        if (ImGui::Button("Clear review###Clear list")) {
+        same_line_if_fits(tr_label("Clear review###Clear list"));
+        if (ImGui::Button(tr_label("Clear review###Clear list"))) {
             state.items.clear();
             invalidate(state);
             state.status.clear();
@@ -244,59 +245,59 @@ ProfileCatalogViewOutput draw_profile_catalog_workspace(ProfileCatalogViewState&
     }
     if (state.staged) {
         const auto staged_info = inspect_profile(*state.staged);
-        ImGui::Text("Staged for review  |  %zu %s", staged_info.targets.size(),
-            staged_info.targets.size() == 1 ? "target" : "targets");
+        ImGui::Text(tr("Staged for review  |  %zu %s"), staged_info.targets.size(),
+            staged_info.targets.size() == 1 ? tr("target") : tr("targets"));
         ImGui::BeginDisabled(busy);
-        if (ImGui::Button("Preflight staged profile"))
+        if (ImGui::Button(tr("Preflight staged profile")))
             out.intents.push_back({ProfileCatalogIntent::Operation::preflight, ProfileScope::combined, *state.staged});
         ImGui::EndDisabled();
-        same_line_if_fits("Apply staged profile");
+        same_line_if_fits(tr("Apply staged profile"));
         const bool metadata_only = staged_info.valid && staged_info.targets == std::vector<std::string>{"annotation:power"};
         // During a V/F hold only targets that cannot move the held point may apply.
         const bool hold_gated = hold_blocker && !metadata_only && !hold_compatible_targets(staged_info.targets);
         ImGui::BeginDisabled(busy || (!unlocked && !metadata_only) || !state.preflight_ok || hold_gated);
-        if (ImGui::Button("Apply staged profile")) {
+        if (ImGui::Button(tr("Apply staged profile"))) {
             out.intents.push_back({ProfileCatalogIntent::Operation::apply, ProfileScope::combined, *state.staged});
             state.preflight_ok = false;
             state.status = "Applying profile...";
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) && !busy) {
-            if (!unlocked && !metadata_only) ImGui::SetTooltip("Unlock controls to apply this profile.");
-            else if (hold_gated) ImGui::SetTooltip("%s", hold_blocker);
-            else if (!state.preflight_ok) ImGui::SetTooltip("Run preflight before applying this profile.");
+            if (!unlocked && !metadata_only) ImGui::SetTooltip(tr("Unlock controls to apply this profile."));
+            else if (hold_gated) ImGui::SetTooltip("%s", tr(hold_blocker));
+            else if (!state.preflight_ok) ImGui::SetTooltip(tr("Run preflight before applying this profile."));
         }
-        same_line_if_fits("Save composed profile...");
-        if (ImGui::Button("Save composed profile..."))
+        same_line_if_fits(tr("Save composed profile..."));
+        if (ImGui::Button(tr("Save composed profile...")))
             out.intents.push_back({ProfileCatalogIntent::Operation::save_composed, ProfileScope::combined, *state.staged});
     }
-    if (!state.status.empty()) ImGui::TextWrapped("%s", state.status.c_str());
+    if (!state.status.empty()) ImGui::TextWrapped("%s", tr(state.status.c_str()));
 
-    if (ImGui::CollapsingHeader("Capture a profile")) {
+    if (ImGui::CollapsingHeader(tr("Capture a profile"))) {
         constexpr ProfileScope scopes[] = {ProfileScope::full_tune, ProfileScope::daily, ProfileScope::curve,
             ProfileScope::scoped, ProfileScope::timing, ProfileScope::icx, ProfileScope::fan,
             ProfileScope::voltage_policy, ProfileScope::power_integral, ProfileScope::voltage_tables,
             ProfileScope::voltage_limits, ProfileScope::power_saving, ProfileScope::clock_gating};
         const float input_width = std::min(230.0f * dpi, ImGui::GetContentRegionAvail().x);
         ImGui::SetNextItemWidth(input_width);
-        if (ImGui::BeginCombo("Capture scope", profile_scope_name(state.capture_scope))) {
+        if (ImGui::BeginCombo(tr("Capture scope"), tr(profile_scope_name(state.capture_scope)))) {
             for (auto scope : scopes) {
-                if (ImGui::Selectable(profile_scope_name(scope), scope == state.capture_scope)) state.capture_scope = scope;
+                if (ImGui::Selectable(tr(profile_scope_name(scope)), scope == state.capture_scope)) state.capture_scope = scope;
             }
             ImGui::EndCombo();
         }
-        same_line_if_fits("Save configured scope...");
+        same_line_if_fits(tr("Save configured scope..."));
         ImGui::BeginDisabled(busy);
-        if (ImGui::Button("Save configured scope..."))
+        if (ImGui::Button(tr("Save configured scope...")))
             out.intents.push_back({ProfileCatalogIntent::Operation::save_capture, state.capture_scope});
         ImGui::EndDisabled();
 
         ImGui::SetNextItemWidth(input_width);
-        ImGui::InputTextWithHint("##Profile name", "Profile name", state.save_name.data(), state.save_name.size());
-        same_line_if_fits("Save named profile");
+        ImGui::InputTextWithHint("##Profile name", tr("Profile name"), state.save_name.data(), state.save_name.size());
+        same_line_if_fits(tr("Save named profile"));
         const std::string name(state.save_name.data());
         ImGui::BeginDisabled(busy || name.find_first_not_of(" \t\r\n") == std::string::npos);
-        if (ImGui::Button("Save named profile"))
+        if (ImGui::Button(tr("Save named profile")))
             out.intents.push_back({ProfileCatalogIntent::Operation::save_named, state.capture_scope, {}, name});
         ImGui::EndDisabled();
     }

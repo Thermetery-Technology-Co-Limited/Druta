@@ -3,6 +3,7 @@
 Notes are listed newest first. Historical prerelease and unpublished-build notes
 remain available with their original scope and validation claims.
 
+- [2.0.0a](RELEASE-NOTES-2.0.0a.md) — Focused dashboard prerelease
 - [1.11.0](RELEASE-NOTES-1.11.0.md) — Expert profile browser prerelease
 - [1.10.5](RELEASE-NOTES-1.10.5.md) — Expert profiles prerelease
 - [1.10.4](RELEASE-NOTES-1.10.4.md) — latest stable native release

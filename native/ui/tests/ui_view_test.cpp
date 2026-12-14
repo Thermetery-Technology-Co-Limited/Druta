@@ -58,22 +58,24 @@ ImGuiID header_button(const char* name) {
     return window ? window->GetID(name) : 0;
 }
 
-ImGuiID control_button(ControlId control, const char* name) {
+ImGuiWindow* focused_panel_window(const char* name) {
     auto* root = ImGui::FindWindowByName("Druta workspace");
-    if (root) {
-        const auto child_id = root->GetID("workspace");
-        for (auto* window : ImGui::GetCurrentContext()->Windows) {
-            if (window->ParentWindow == root && window->ChildId == child_id) {
-                const int row = static_cast<int>(control);
-                const auto table_id = window->GetID("daily_controls");
-                const auto row_seed = ImHashStr("control-row", 0, table_id);
-                const auto row_id = ImHashData(&row, sizeof(row), row_seed);
-                return ImHashStr(name, 0, row_id);
-            }
-        }
+    for (auto* window : ImGui::GetCurrentContext()->Windows) {
+        auto* body = window->ParentWindow;
+        if (root && body && body->ParentWindow == root && body->ChildId == root->GetID("workspace")
+            && window->Active && window->ChildId == body->GetID(name)) return window;
     }
-    check(false, "control workspace exists for stable-ID activation");
-    return 0;
+    return nullptr;
+}
+
+ImGuiID control_button(ControlId control, const char* name) {
+    auto* panel = focused_panel_window("focused-controls");
+    check(panel != nullptr, "control panel exists for stable-ID activation");
+    if (!panel) return 0;
+    const int row = static_cast<int>(control);
+    const auto table_id = panel->GetID("daily_controls");
+    const auto row_seed = ImHashStr("control-row", 0, table_id);
+    return ImHashStr(name, 0, ImHashData(&row, sizeof(row), row_seed));
 }
 
 // Classic shows 1.9.1's wording for the same editor actions.
@@ -181,6 +183,13 @@ void expert_profiles_ui(Presentation presentation) {
     const char* terms = "Before you use expert profiles";
     const char* experts = "Expert profiles###druta_experts";
     const char* warning = "Device ID mismatch";
+    const auto tab = [&](const char* label) {
+        auto* window = ImGui::FindWindowByName(experts);
+        check(window && window->Active, "expert tab bar is visible");
+        if (window) ImGui::ActivateItemByID(ImHashStr(label, 0, window->GetID("expert-tabs")));
+        render();
+        return render();
+    };
     render();
     check(contains(render(), "Expert profiles"), "expert profiles are visible on the main interface");
     view.profile_catalog_intents.clear();
@@ -199,6 +208,36 @@ void expert_profiles_ui(Presentation presentation) {
     check(contains(text, "[AIR] Jiacheng's Titan Xp") && contains(text, "GDDR5X D9VRN") &&
           contains(text, "Not daily stable") && contains(text, "1999 W") && contains(text, "1093.75 mV"),
           "the first profile shows its non-daily warning, target and requested settings");
+    {
+        auto& platform = ImGui::GetPlatformIO();
+        const auto launch = platform.Platform_OpenInShellFn;
+        const auto copy = platform.Platform_SetClipboardTextFn;
+        static std::string opened, copied;
+        opened.clear();
+        copied.clear();
+        platform.Platform_OpenInShellFn = [](ImGuiContext*, const char* url) { opened = url; return true; };
+        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* value) { copied = value; };
+        text = tab("Contribute");
+        check(contains(text, "Share a GPU tune") && contains(text, "pull request") && contains(text, "Device ID") &&
+              !contains(text, "Load for review") && opened.empty() && copied.empty() && !e.refresh_requested,
+              "the offline contribution steps need no browser, clipboard, catalog download or GPU request");
+        const std::string folder = "https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/";
+        click(experts, "Open guide on GitHub");
+        check(opened == folder + "README.md", "the guide opens the main branch contribution instructions");
+        click(experts, "Copy guide link");
+        check(copied == opened, "copying the guide link sends only its public URL to the clipboard");
+        click(experts, "Open catalog.json");
+        check(opened == folder + "catalog.json", "the catalog opens the editable GitHub page");
+        platform.Platform_OpenInShellFn = nullptr;
+        text = click(experts, "Open guide on GitHub");
+        check(contains(text, "Could not open") && contains(text, (folder + "README.md").c_str()),
+              "the guide URL remains accessible when the desktop cannot launch a browser");
+        platform.Platform_OpenInShellFn = launch;
+        platform.Platform_SetClipboardTextFn = copy;
+        text = tab("Profiles");
+        check(contains(text, "1093.75 mV") && !e.staged && !e.mismatch && view.commands.empty() &&
+              view.profile_catalog_intents.empty(), "leaving the guide returns to the same unstaged profile");
+    }
     click(experts, "Load for review");
     text = render();
     check(e.mismatch && !e.staged && contains(text, "1B02") && contains(text, "3456"), "different device is blocked");
@@ -283,7 +322,13 @@ void expert_profiles_ui(Presentation presentation) {
           "enabled rail limits allow read-only preflight");
     view.profile_catalog_intents.clear();
     e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "checked plan"}});
+    const auto reviewed = e.staged;
+    tab("Contribute");
+    check(e.checked && e.staged == reviewed, "opening the guide preserves the review");
     live->data.rail_mode_enabled = false;
+    render();
+    check(!e.checked && e.staged == reviewed, "mode changes invalidate preflight even while reading the guide");
+    tab("Profiles");
     click(experts, "Apply expert profile");
     check(!e.checked && view.profile_catalog_intents.empty(), "disabling rail limits invalidates a reviewed plan");
     other.cooling = "DAILY";
@@ -559,19 +604,109 @@ void compact_layout() {
     for (auto& control : live->data.controls) control.current = 1.25;
     frame(state, 1024, 768, false);
     frame(state, 1024, 768, false);
-    auto* root = ImGui::FindWindowByName("Druta workspace");
-    bool visible = false;
-    if (root) {
-        const auto child_id = root->GetID("workspace");
-        for (auto* window : ImGui::GetCurrentContext()->Windows) {
-            if (window->ParentWindow == root && window->ChildId == child_id) {
-                const auto* table = ImGui::TableFindByID(window->GetID("daily_controls"));
-                visible = table && table->OuterRect.Min.y >= window->ClipRect.Min.y
-                    && table->OuterRect.Max.y <= window->ClipRect.Max.y;
-            }
-        }
+    auto* panel = focused_panel_window("focused-controls");
+    const auto* table = panel ? ImGui::TableFindByID(panel->GetID("daily_controls")) : nullptr;
+    check(table && table->OuterRect.Min.y >= panel->ClipRect.Min.y
+        && table->OuterRect.Max.y <= panel->ClipRect.Max.y,
+        "Focused Daily fits all five control rows at 1024x768 with global profiles and operation log");
+}
+
+void focused_dashboard() {
+    ViewState state;
+    state.presentation = Presentation::focused;
+    state.preview = false;
+    auto live = snapshot();
+    state.live = live;
+    state.app_actions.administrator = true;
+    live->data.telemetry_valid = true;
+    live->data.telemetry.present = DC_T_CORE | DC_T_MEM | DC_T_UTIL_GPU;
+    live->data.telemetry.core = 1530;
+    live->data.telemetry.mem = 11200;
+    live->data.memory_divisor = 8;
+    live->telemetry_stale_mask = DC_T_CORE;
+    live->data.controls[static_cast<size_t>(ControlId::memory)].current = 10;
+    const auto settle = [&](float width, float height) {
+        for (int n = 0; n < 4; ++n) frame(state, width, height, false);
+    };
+    settle(2068, 1240);
+    auto* controls = focused_panel_window("focused-controls");
+    auto* sensors = focused_panel_window("focused-telemetry");
+    auto* curve = focused_panel_window("focused-curve");
+    auto* session = focused_panel_window("focused-session");
+    check(controls && sensors && curve && session, "Focused Daily exposes controls, telemetry, V/F preview and session information");
+    if (!controls || !sensors || !curve || !session) return;
+    auto* body = controls->ParentWindow;
+    const auto* table = ImGui::TableFindByID(controls->GetID("daily_controls"));
+    check(controls->Pos.y == sensors->Pos.y && controls->Pos.x + controls->Size.x < sensors->Pos.x
+        && curve->Pos.x == sensors->Pos.x && curve->Pos.y >= sensors->Pos.y + sensors->Size.y
+        && session->Pos.y >= curve->Pos.y + curve->Size.y && session->Pos.x == curve->Pos.x,
+        "wide Daily puts telemetry, curve and session next to the controls without overlapping");
+    check(table && table->Columns[2].WidthGiven < body->Size.x * 0.4f &&
+        table->Columns[4].WorkMaxX <= controls->InnerRect.Max.x && sensors->Pos.x + sensors->Size.x <= body->InnerRect.Max.x,
+        "the draft slider shares the width with readouts and the rightmost actions fit");
+    const auto plot_id = curve->GetID("##focused_curve_preview");
+    const auto* plot = ImPlot::GetCurrentContext()->Plots.GetByKey(plot_id);
+    check(plot && (plot->Flags & ImPlotFlags_NoInputs) && plot->FrameRect.GetHeight() >= 150,
+        "the visible V/F preview is read-only");
+    auto text = frame(state, 2068, 1240);
+    check(contains(text, "Core (stale)") && contains(text, "1530 MHz") && contains(text, "1400 MHz"),
+        "telemetry preserves stale markers and derives the memory clock using this adapter's divisor");
+    auto& draft = state.drafts[static_cast<size_t>(ControlId::memory)];
+    draft.value = 25; draft.dirty = true;
+    check(state.curve_draft.stage_mhz(1, 30), "stage a curve change for the dashboard");
+    settle(2068, 1240);
+    plot = ImPlot::GetCurrentContext()->Plots.GetByKey(plot_id);
+    check(plot && plot->Items.GetLegendCount() == 2, "the matching curve draft has a separate preview series");
+    const float open_height = body->Size.y;
+    ImGui::ActivateItemByID(header_button("Operation log###focused-log"));
+    settle(2068, 1240);
+    // LogToBuffer expands the header's Session details. Compare uncaptured frames.
+    check(!state.focused_log_open && body->Size.y > open_height, "collapsing the operation log gives the dashboard more height");
+    text = frame(state, 2068, 1240);
+    check(!state.focused_log_open && contains(text, "Refused request; captured Undo retained"),
+        "the collapsed operation log keeps the latest failure visible");
+    for (const auto& language : languages) {
+        state.appearance.language = language.id;
+        apply_theme(1.5f);
+        ImGui::GetStyle().FontScaleDpi = 1.5f;
+        settle(1920, 1200);
+        check(controls->Pos.x == sensors->Pos.x && controls->Pos.y >= sensors->Pos.y + sensors->Size.y
+            && controls->ScrollMax.x < 1 && curve->Pos.y >= controls->Pos.y + controls->Size.y,
+            "narrow logical widths stack the panels with no hidden horizontal controls");
+        settle(2560, 1600);
+        check(controls->Pos.y == sensors->Pos.y && sensors->Pos.x > controls->Pos.x &&
+            controls->ScrollMax.x < 1 && sensors->ScrollMax.x < 1,
+            "scaled wide windows keep both columns in every language");
     }
-    check(visible, "Focused Daily fits all five control rows at 1024x768 with global profiles and operation log");
+    state.appearance.language = Language::english;
+    apply_theme(1);
+    live->curve_stale = true;
+    text = frame(state, 2068, 1240);
+    check(contains(text, "Curve read unavailable") && state.curve_draft.dirty() && draft.dirty && near(draft.value, 25),
+        "a stale curve hides the preview and retains pending edits through layout changes");
+    ImGui::ActivateItemByID(curve->GetID("Open V/F curve"));
+    frame(state, 2068, 1240, false);
+    check(state.curve_window_open && state.commands.empty() && state.power_weights_intents.empty(),
+        "opening the full editor from the dashboard issues no GPU commands");
+    state.curve_window_open = false;
+    live->curve_stale = false;
+    live->data.clock_architecture = 4;
+    live->data.pascal_clock_availability = Availability::available;
+    live->data.pascal_clock_fresh = true;
+    auto clocks = std::make_shared<PascalClockTable>();
+    clocks->ok = true;
+    clocks->fields = {{PascalClockDomain::gpc, 0, 3800, 3200, 4200}};
+    live->data.pascal_clocks = clocks;
+    settle(2068, 1240);
+    auto* limits = focused_panel_window("focused-limits");
+    auto* clock_panel = focused_panel_window("focused-clocks");
+    check(limits && clock_panel && session->Pos.x == controls->Pos.x &&
+        session->Pos.y >= limits->Pos.y + limits->Size.y && clock_panel->Pos.x == curve->Pos.x &&
+        clock_panel->Pos.y >= curve->Pos.y + curve->Size.y,
+        "with firmware clock controls below the curve, session details fill the space under Limits");
+    settle(1024, 768);
+    check(clock_panel && session->Pos.y >= clock_panel->Pos.y + clock_panel->Size.y,
+        "compact Daily keeps session information below the clock controls");
 }
 
 void daily_header_hover_conflict() {
@@ -583,10 +718,7 @@ void daily_header_hover_conflict() {
         control.writable = control.stock_writable = true;
     }
     frame(state, 1366, 900, false); frame(state, 1366, 900, false);
-    auto* root = ImGui::FindWindowByName("Druta workspace");
-    ImGuiWindow* body = nullptr;
-    if (root) for (auto* window : ImGui::GetCurrentContext()->Windows)
-        if (window->ParentWindow == root && window->ChildId == root->GetID("workspace")) body = window;
+    auto* body = focused_panel_window("focused-controls");
     check(body != nullptr, "Daily body exists for real Apply-header hover regression");
     if (!body) return;
     const auto table_id = body->GetID("daily_controls");
@@ -865,8 +997,8 @@ void original_classic_layout_and_daily_companions() {
     const float rounding = ImGui::GetStyle().FrameRounding;
     // Actual tab bars defer new-tab layout, and the horizontal knob region
     // measures its automatic height. Inspect the settled production frame.
-    for (int n = 0; n < 4; ++n) frame(state, 1501, 1125, false);
-    auto text = frame(state, 1501, 1125);
+    for (int n = 0; n < 4; ++n) frame(state, 1546, 1125, false);
+    auto text = frame(state, 1546, 1125);
     check(contains(text, "Thermetery Druta " DRUTA_APP_VERSION) && contains(text, "card") && contains(text, "driver") && contains(text, "vbios"),
         "Classic shows the current version and card metadata");
     check(contains(text, "Clock offsets") && contains(text, "Limits") && contains(text, "Rails")
@@ -894,12 +1026,11 @@ void original_classic_layout_and_daily_companions() {
             columns_match = columns && columns->ColumnsCount == 2 && offsets && offsets->ColumnsCount == 6
                 && rails && rails->ColumnsCount == 6 && offsets->OuterRect.Min.x < rails->OuterRect.Min.x
                 && !knobs->ScrollbarX && !(knobs->Flags & ImGuiWindowFlags_HorizontalScrollbar)
-                && knobs->ScrollMax.x > 0 && knobs->ScrollMax.y == 0;
+                && rails->OuterRect.Max.x <= knobs->InnerRect.Max.x + 1
+                && knobs->ScrollMax.x < 1 && knobs->ScrollMax.y == 0;
         }
     }
-    // Python build_control at 1501 px: both columns do not fit, so ImGui narrows the
-    // right one and its cells clip; no horizontal scrollbar is drawn.
-    check(columns_match && !active_sidebar, "Classic preserves six-column left/right groups, clipping the narrowed right column without a horizontal scrollbar");
+    check(columns_match && !active_sidebar, "Classic fits both six-column groups at minimum width without clipping Rails");
     check(near(ImGui::GetStyle().FrameRounding, rounding), "Classic restores scoped style after drawing instead of mutating Focused theme");
     check(state.advanced_view.drafts.count(2027) && !state.advanced_view.drafts.count(2003),
         "Daily selects uniquely API-qualified core current, not a matching label or fixed policy ID");
@@ -1021,11 +1152,32 @@ void shunt_display_and_raw_power_apply() {
     state.page = Page::monitor; text = frame(state, 1920, 1400);
     check(contains(text, "BOARD POWER") && contains(text, "240.0 W corrected") && contains(text, "120.0 W raw"),
         "monitor power tile identifies corrected watts and retains the raw reading");
+    ImGuiID shunt_toggle = 0;
     for (auto* window : ImGui::GetCurrentContext()->Windows)
-        if (window->ParentWindow && window->ChildId == window->ParentWindow->GetID("workspace"))
+        if (window->ParentWindow && window->ChildId == window->ParentWindow->GetID("workspace")) {
             window->StateStorage.SetInt(window->GetID("History"), 1);
+            shunt_toggle = ImHashStr("Shunt mod", 0, window->GetID("monitor-sensor-tiles"));
+        }
     text = frame(state, 1920, 1400);
     check(contains(text, "CORRECTED"), "expanded Monitor history identifies corrected power");
+    ImGui::ActivateItemByID(shunt_toggle);
+    frame(state, 1920, 1400);
+    text = frame(state, 1920, 1400);
+    check(contains(text, "120.0 W") && contains(text, "Showing driver-reported power") &&
+          !contains(text, "CORRECTED") && !contains(text, "240.0 W corrected") &&
+          contains(text, "Requested limit: reported 150.0 W"),
+          "the Monitor toggle switches the tile, history and limit summary to reported watts together");
+    state.page = Page::daily; text = frame(state, 1920, 1400);
+    check(contains(text, "240 W corrected (120 W raw)") && draft.dirty && near(draft.value, 175),
+          "Monitor display choice preserves Daily correction and the pending power request");
+    state.page = Page::monitor;
+    frame(state, 1920, 1400);
+    ImGui::ActivateItemByID(shunt_toggle);
+    frame(state, 1920, 1400);
+    text = frame(state, 1920, 1400);
+    check(contains(text, "CORRECTED") && contains(text, "240.0 W corrected") &&
+          contains(text, "Requested limit: reported 150.0 W | corrected 300.0 W"),
+          "the previous correction can be restored from the power tile after switching pages");
     state.page = Page::daily; frame(state, 1920, 1400);
     check(state.commands.empty() && !state.shunt.save_requested && !state.save_profile_requested
         && !state.load_profile_requested && !state.refresh_requested && !state.reconnect_requested,
@@ -3046,6 +3198,7 @@ int main() {
     adapter_selection_with_curve_hold(Presentation::focused);
     adapter_selection_with_curve_hold(Presentation::classic);
     compact_layout();
+    focused_dashboard();
     daily_header_hover_conflict();
     original_classic_layout_and_daily_companions();
     classic_power_request_footer();

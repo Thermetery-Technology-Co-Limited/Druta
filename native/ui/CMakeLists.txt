@@ -12,6 +12,7 @@ if(NOT WIN32)
 endif()
 
 # UI requirements are deliberately separate from druta_options/core's XP audit.
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_library(druta_ui_options INTERFACE)
 target_compile_features(druta_ui_options INTERFACE cxx_std_17)
 target_include_directories(druta_ui_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
@@ -22,6 +23,15 @@ if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_options(druta_ui_options INTERFACE /utf-8 /permissive-)
 endif()
+
+file(GLOB translation_tables CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/translations/*.tsv")
+add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/translations.inc"
+  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_translations.py"
+          "${CMAKE_CURRENT_BINARY_DIR}/translations.inc" ${translation_tables}
+  DEPENDS tools/build_translations.py ${translation_tables} VERBATIM)
+add_library(druta_ui_translations STATIC translations.cpp "${CMAKE_CURRENT_BINARY_DIR}/translations.inc")
+target_include_directories(druta_ui_translations PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
+target_link_libraries(druta_ui_translations PUBLIC druta_ui_options)
 
 # FreeType rasterises the Classic presentation's text, as it does in released
 # 1.9.1. Only the modules TrueType faces need are built (freetype_config).
@@ -77,7 +87,7 @@ add_library(druta_ui_clock_effect STATIC clock_effect_verify.cpp)
 target_link_libraries(druta_ui_clock_effect PUBLIC druta_ui_options)
 target_include_directories(druta_ui_clock_effect PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(druta_ui_session PUBLIC druta_ui_clock_effect)
-target_link_libraries(druta_ui_clock_monitor PUBLIC druta_ui_options)
+target_link_libraries(druta_ui_clock_monitor PUBLIC druta_ui_options druta_ui_translations)
 target_include_directories(druta_ui_clock_monitor PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 add_library(druta_ui_risk STATIC risk_policy.cpp)
 add_library(druta_ui_planner STATIC curve_planner.cpp)
@@ -105,9 +115,17 @@ add_library(druta_ui_shunt STATIC shunt_model.cpp shunt_view.cpp)
 target_link_libraries(druta_ui_shunt PUBLIC druta_ui_session druta_ui_vendor)
 add_library(druta_ui_monitor STATIC monitor_model.cpp monitor_view.cpp clock_monitor_view.cpp)
 target_link_libraries(druta_ui_monitor PUBLIC druta_ui_shunt)
-add_library(druta_ui_app_actions STATIC app_actions.cpp app_actions_view.cpp expert_view.cpp bug_report.cpp perf_diagnostics_view.cpp frequency_lock_view.cpp
+add_library(druta_ui_app_actions STATIC app_actions.cpp app_actions_view.cpp appearance.cpp custom_skin.cpp expert_view.cpp bug_report.cpp perf_diagnostics_view.cpp frequency_lock_view.cpp
   power_arbitration_view.cpp power_integral_view.cpp power_weights_view.cpp pascal_clock_view.cpp voltage_policy_view.cpp voltage_tables_view.cpp voltage_limits_view.cpp power_saving_view.cpp clock_gating_view.cpp)
 target_link_libraries(druta_ui_app_actions PUBLIC druta_ui_monitor druta_ui_vendor)
+add_executable(druta-ui-custom-skin-test tests/custom_skin_test.cpp)
+target_link_libraries(druta-ui-custom-skin-test PRIVATE druta_ui_app_actions)
+add_test(NAME druta-ui-custom-skin COMMAND druta-ui-custom-skin-test "${CMAKE_CURRENT_SOURCE_DIR}/example.druta-theme")
+add_executable(druta-ui-appearance-test tests/appearance_test.cpp)
+target_link_libraries(druta-ui-appearance-test PRIVATE druta_ui_app_actions)
+add_test(NAME druta-ui-appearance COMMAND druta-ui-appearance-test "${CMAKE_CURRENT_SOURCE_DIR}/example.druta-theme")
+add_test(NAME druta-ui-translations COMMAND ${Python3_EXECUTABLE} -m pytest -q ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_translations.py)
+set_tests_properties(druta-ui-translations PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 add_executable(druta-ui-bug-report-test tests/bug_report_test.cpp)
 target_link_libraries(druta-ui-bug-report-test PRIVATE druta_ui_app_actions)
 add_test(NAME druta-ui-bug-report COMMAND druta-ui-bug-report-test)
@@ -140,6 +158,9 @@ target_link_libraries(druta-ui PRIVATE druta_ui_vendor d3d9 user32 gdi32 dwmapi 
 target_link_libraries(druta-ui PRIVATE druta_ui_app_actions druta_ui_scoped_profile_view)
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/Native-README.md
   INPUT ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
+foreach(extra IN ITEMS THEMES.md example.druta-theme TRANSLATIONS.md)
+  file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/${extra} INPUT ${CMAKE_CURRENT_SOURCE_DIR}/${extra})
+endforeach()
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/Druta-Recovery-Boot.cmd
   INPUT ${CMAKE_CURRENT_SOURCE_DIR}/Druta-Recovery-Boot.cmd)
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/COPYING
@@ -467,7 +488,6 @@ target_include_directories(druta-ui-policy-test PRIVATE ${CMAKE_CURRENT_SOURCE_D
 add_test(NAME druta-ui-policy COMMAND druta-ui-policy-test)
 
 # Audit the actual output, not a remembered developer SDK/driver combination.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(package_dir "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
 function(druta_ui_audit binary audit report subsystem)
   set(stamp "${package_dir}/${report}-ok")
@@ -495,6 +515,7 @@ if(DRUTA_LEGACY_X64)
     COMMAND ${CMAKE_COMMAND} -E tar cf "${CMAKE_BINARY_DIR}/Druta-native-legacy-x64-$<CONFIG>.zip" --format=zip
       druta-ui.exe drutacore.dll druta-probe.exe druta-ui-timing-cuda.exe
       imports.json core-imports.json probe-imports.json cuda-imports.json Native-README.md Druta-Recovery-Boot.cmd COPYING
+      THEMES.md example.druta-theme TRANSLATIONS.md
       ImGui-LICENSE.txt ImPlot-LICENSE.txt FreeType-LICENSE.txt FreeType-FTL.txt JSON-LICENSE.txt YY-Thunks-LICENSE.txt
     DEPENDS druta-ui-import-audit druta-ui-cuda-import-audit druta-core-legacy-import-audit druta-probe-legacy-import-audit
     WORKING_DIRECTORY "${package_dir}" VERBATIM)

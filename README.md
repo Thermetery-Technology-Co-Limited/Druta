@@ -12,8 +12,12 @@ available when approval is declined. See the
 
 See the [release-note archive](releases/README.md) for earlier versions.
 
-**[1.11.0 prerelease](releases/RELEASE-NOTES-1.11.0.md)** adds a searchable
-Expert profiles browser. Use the gold trophy button in Classic or Focused
+**[2.0.0a prerelease](releases/RELEASE-NOTES-2.0.0a.md)** introduces a
+responsive Focused dashboard. Choose **Skin → Focused** to see live readings
+and a voltage/frequency curve beside the tuning controls. The panels stack
+in smaller windows.
+
+Use the gold trophy button in Classic or Focused
 to see all tunes for a GPU together. Read the
 [guide to using a tune](native/ui/README.md#expert-profiles) or
 [share your own profile](expert-profiles/README.md).

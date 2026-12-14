@@ -4,14 +4,29 @@ The native Win32/D3D9 application now has a live Session, Daily tuning, a V/F
 point editor and owned holds, Monitor, qualified Advanced controls, native I2C
 manual commands and a Timings helper workflow. **Focused** and
 **Classic / Verbose** share drafts, snapshots, command queue and Undo. Druta
-opens in Verbose by default. Choose **Skin → Focused** on the Verbose
-menu bar, or use the layout selector in Focused to switch back. Classic uses a
+opens in Verbose by default. Use the **Skin** dropdown on the top bar to
+switch layouts in either direction. Classic uses a
 composition based on Druta 1.9.1; it is more than a verbose-text option. Both
 presentations retain the resizable V/F editor popup; Classic also embeds the
 editable curve below the tuning controls, as in the Python interface. Opening
 the separate window moves the shared editor there until it closes. Changing
 presentation never opens another GPU or applies a draft. The fixture shell remains available with
 `--preview`.
+
+## Skin and language
+
+Both layouts have the same two dropdowns on the top right. In narrow windows,
+open **View** to find them.
+
+- **Skin** switches between Verbose (Classic) and Focused. Choose **Load custom
+  skin...** to try [the example](example.druta-theme) or **Default colors** to
+  reset the palette. See [Make a Druta skin](THEMES.md).
+- The language dropdown offers English, Brazilian Portuguese, Simplified Chinese
+  and Traditional Chinese. See [Translate Druta](TRANSLATIONS.md).
+
+Live mode remembers the language and custom skin file path in
+`%LOCALAPPDATA%/Druta/appearance.json`. Preview mode keeps these
+choices in memory. The controls do not apply GPU settings.
 
 An interactive native launch requests UAC elevation before it opens the GPU.
 Declining the prompt keeps monitoring available; **Restart as administrator**
@@ -193,6 +208,14 @@ restarting Druta does not reset driver-held GPU settings.
   scopes/kinds, full-tune/combined profiles and unknown native fields are
   refused by this action. Use the Profile catalog for the broader import scopes below.
 
+**Focused → Daily tuning** puts controls on the left and live readings
+and a V/F preview on the right. If your card has a firmware clock table,
+it appears below the preview and session details move below **Limits**.
+Narrow windows stack the panels. Resizing keeps your drafts. The preview
+shows the current curve in teal and a matching draft in amber. Select
+**Open V/F curve** to edit. Collapse **Operation log** to keep only the
+latest message in view.
+
 **Focused Daily** exposes independently qualified Crossbar, SYS, Video and LTC
 offsets. **Advanced** contains additional memory offset and available
 power-policy/current-request rows; **Rails** contains NVVDD/MSVDD offsets and
@@ -222,6 +245,13 @@ Connector layout and starting resistances are templates, not detected values.
 Focused shows corrected watts for uniform ratios and a capacity-weighted
 estimate for mixed ones; Classic Daily shows raw watts, with the corrected value
 in the tooltip and on Monitor. Raw driver watts are always used for power Apply.
+
+In **Monitor**, use **Shunt mod** under **Power** (Classic) or **Board power**
+(Focused) to switch the tile and power history between corrected and
+driver-reported watts. Choose **Edit** to open the resistance calculator.
+If you have no correction set up, checking **Shunt mod** opens it for you.
+This switch lasts for the session. It leaves Daily readings, saved
+resistances and power requests alone.
 
 ### Firmware clock controls
 
@@ -456,7 +486,7 @@ python -m pytest -q native/ui/tests/test_audit_imports.py
 | `--gpu PCI_SLOT` | Select by PCI slot; the live adapter picker can change it later. |
 | `--width N`, `--height N` | Initial client size in physical pixels, each 640–7680. Focused scales each unspecified dimension from its 1280×800 default at 100% and fits the window to the monitor's work area. |
 | `--scale N` | Explicit UI scale from 1 through 3, including fractional values. |
-| `--verbose`, `--classic` | Start in the default Verbose (Classic) layout. Without an explicit size it opens at 1544×1300 at 100% scale, clamped to the screen. |
+| `--verbose`, `--classic` | Start in the default Verbose (Classic) layout. At 100% scale the minimum width is 1,546 pixels plus the Windows frame. This keeps Rails beside Clock offsets and Limits, even with the scrollbar visible. The minimum scales with the UI. On narrower screens, the window fits the work area and Rails moves below Limits. |
 | `--focused` | Start in the Focused layout. |
 | `--page daily\|curve\|advanced\|monitor\|timings` | Choose the initial page. |
 | `--capture FILE.bmp` | Save the rendered view and exit; parent directory must exist. Live mode reads the GPU. |
@@ -692,8 +722,13 @@ over HTTPS. It sends no GPU details. A failed or invalid update keeps the
 last catalog for this session, or the bundled copy when offline. The numbers
 on **GitHub** and **Bundled** count all tunes in each copy. Choose **Bundled**
 to see the copy from your build. A successful refresh switches back to
-**GitHub**. You can
-[submit a tune on GitHub](https://github.com/Thermetery-Technology-Co-Limited/Druta/tree/main/expert-profiles).
+**GitHub**.
+
+Use **Expert profiles → Contribute** to see how to share a tune. The three
+steps are available offline. Open the
+[full guide](https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/README.md)
+or `catalog.json` on GitHub, or copy the guide link for later.
+Return to **Profiles** to continue reviewing your selection.
 
 Druta groups profiles by PCI Device ID and shows your GPU's group first
 when it has a match. Search by GPU name, Device ID, author, title, cooling,

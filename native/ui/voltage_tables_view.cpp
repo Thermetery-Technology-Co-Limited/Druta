@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "voltage_tables_view.h"
+#include "translations.h"
 #include "voltage_offsets_profile.h"
 #include "classic_layout.h"
 #include "classic_section.h"
@@ -62,14 +63,14 @@ VoltageTablesDraft* draft_for(VoltageTablesViewState& state,const VoltageTableKe
     auto found=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==key;});return found==state.drafts.end()?nullptr:&*found;}
 constexpr const char* offset_roles[]={"REL","ALT","OV","VMIN"};
 // voltage_offsets_panel.py _label: "Rail 0 REL".
-std::string offset_label(const VoltageTableKey& key){return "Rail "+std::to_string(key.rail)+" "+(key.field<4?offset_roles[key.field]:"unknown");}
+std::string offset_label(const VoltageTableKey& key){return tr("Rail ")+std::to_string(key.rail)+" "+(key.field<4?offset_roles[key.field]:tr("unknown"));}
 // voltage_bios_runtime.py _request_name: NVVDD for rail 0 and MSVDD for rail 1 when the
 // rail's identity is the one those names belong to, otherwise "Rail N".
 std::string request_rail_label(const VoltageTablesData* data,uint32_t rail){
-    std::string name="Rail "+std::to_string(rail);
+    std::string name=tr("Rail ")+std::to_string(rail);
     if(data)for(const auto& r:data->rows)if(r.key.family==VoltageTableFamily::requests&&r.key.rail==rail){
         if(rail<2&&r.policy_type==(rail==0?1u:3u))name=rail==0?"NVVDD":"MSVDD";break;}
-    return "Rail "+std::to_string(rail)+" ("+name+")";}
+    return tr("Rail ")+std::to_string(rail)+" ("+name+")";}
 }
 // voltage_offsets_panel.py refresh: each offset, the unavailable ones, then the reported policy.
 // A failed Read clears the box (refresh's except branch).
@@ -77,12 +78,12 @@ std::string voltage_offsets_inventory(const VoltageTablesData* data){
     if(!data||!data->offsets_read_error.empty())return {};
     std::string lines;const auto add=[&](const std::string& text){lines+=(lines.empty()?"":"\n")+text;};
     std::vector<const VoltageTableRow*> rows;for(const auto& r:data->rows)if(r.key.family==VoltageTableFamily::offsets)rows.push_back(&r);
-    for(const auto* r:rows)if(r->value)add(offset_label(r->key)+" offset: "+mv_text(*r->value)+" mV"+(r->stale?" (stale)":""));
-    for(const auto* r:rows)if(!r->value)add(offset_label(r->key)+": unavailable");
+    for(const auto* r:rows)if(r->value)add(offset_label(r->key)+tr(" offset: ")+mv_text(*r->value)+" mV"+(r->stale?tr(" (stale)"):""));
+    for(const auto* r:rows)if(!r->value)add(offset_label(r->key)+tr(": unavailable"));
     // Every present rail's reported policy from the same read, effective included.
     constexpr const char* reported_names[]={"REL","ALT","OV","VMIN","effective"};
     for(uint32_t rail=0;rail<2;++rail)if(const auto& policy=data->offset_policy_uv[rail])
-        for(size_t i=0;i<5;++i)add("Rail "+std::to_string(rail)+" reported "+reported_names[i]+": "+mv_text((*policy)[i])+" mV");
+        for(size_t i=0;i<5;++i)add(tr("Rail ")+std::to_string(rail)+" reported "+reported_names[i]+": "+mv_text((*policy)[i])+" mV");
     return lines;
 }
 // voltage_requests_panel.py _show: each request, then the preserved boost request. A failed
@@ -92,15 +93,15 @@ std::string voltage_requests_inventory(const VoltageTablesData* data){
     std::string lines;const auto add=[&](const std::string& text){lines+=(lines.empty()?"":"\n")+text;};
     bool any=false;
     for(const auto& r:data->rows)if(r.key.family==VoltageTableFamily::requests){any=true;
-        add("Rail "+std::to_string(r.key.rail)+" "+(r.key.field<6?request_fields[r.key.field]:"unknown")+": "+(r.value?mv_text(*r.value)+" mV":std::string("unavailable"))
-            +(r.key.field>=4?std::string(" (")+vcrit_note+")":"")+(r.stale?" (stale)":""));}
+        add(tr("Rail ")+std::to_string(r.key.rail)+" "+(r.key.field<6?tr(request_fields[r.key.field]):tr("unknown"))+": "+(r.value?mv_text(*r.value)+" mV":std::string(tr("unavailable")))
+            +(r.key.field>=4?std::string(" (")+vcrit_note+")":"")+(r.stale?tr(" (stale)"):""));}
     if(!any)return lines;
     // Each present rail's reported policy, then the boost, then the active rails the
     // read could not pair (Python prints the list as [i, ...]).
     constexpr const char* reported_names[]={"REL","ALT/OP","OV","VMIN","effective"};
     for(uint32_t rail=0;rail<2;++rail)if(const auto& policy=data->request_policy_uv[rail])
-        for(size_t i=0;i<5;++i)add("Rail "+std::to_string(rail)+" reported "+reported_names[i]+" policy: "+mv_text((*policy)[i])+" mV");
-    add("Preserved voltage boost request: "+(data->boost_percent?std::to_string(*data->boost_percent)+"%":std::string("unknown")));
+        for(size_t i=0;i<5;++i)add(tr("Rail ")+std::to_string(rail)+" reported "+reported_names[i]+" policy: "+mv_text((*policy)[i])+" mV");
+    add("Preserved voltage boost request: "+(data->boost_percent?std::to_string(*data->boost_percent)+"%":std::string(tr("unknown"))));
     if(!data->missing_rails.empty()){std::string list;for(const auto rail:data->missing_rails)list+=(list.empty()?"":", ")+std::to_string(rail);
         add("Active rails unavailable for complete preservation: ["+list+"]; applying disabled");}
     return lines;
@@ -179,7 +180,7 @@ void draw_offsets_part(VoltageTablesViewState& state,const VoltageTablesData* da
         "installed; this build does not install them or restart the GPU. Live changes do not restart the GPU. "
         "Voltage boost can recompute REL and effective limits. Reported values are not measured rail voltage. "
         "These settings are separate from legacy voltage requests.");
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Read offsets"))out.push_back({VoltageTablesIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read offsets")))out.push_back({VoltageTablesIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
     std::vector<const VoltageTableRow*> rows;if(data&&!offsets_cleared(data))for(const auto& row:data->rows)if(row.key.family==VoltageTableFamily::offsets&&draft_for(state,row.key))rows.push_back(&row);
     const auto chosen=std::find_if(rows.begin(),rows.end(),[&](const auto* r){return state.offsets_choice&&r->key==*state.offsets_choice;});
     const VoltageTableRow* row=chosen!=rows.end()?*chosen:rows.empty()?nullptr:rows.front();
@@ -189,26 +190,26 @@ void draw_offsets_part(VoltageTablesViewState& state,const VoltageTablesData* da
     ImGui::EndDisabled();
     auto* draft=row?draft_for(state,row->key):nullptr;static std::array<char,64> empty{};
     ImGui::SameLine();ImGui::SetNextItemWidth(classic_px(130));ImGui::BeginDisabled(busy||!draft);
-    if(ImGui::InputText("Offset (mV)",draft?draft->text.data():empty.data(),draft?draft->text.size():empty.size())&&draft)draft->dirty=true;ImGui::EndDisabled();
+    if(ImGui::InputText(tr_label("Offset (mV)"),draft?draft->text.data():empty.data(),draft?draft->text.size():empty.size())&&draft)draft->dirty=true;ImGui::EndDisabled();
     // The selected offset's own account (why it is not writable) is the input's tooltip.
     if(row&&!row->message.empty()&&ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("%s",row->message.c_str());
     const auto parsed=draft?parse_voltage_table_mv(draft->text.data()):std::nullopt;
     const bool ready=row&&!busy&&unlocked&&row->writable&&!row->stale&&!data->offset_recovery_pending;
     ImGui::SameLine();ImGui::BeginDisabled(!ready||!parsed||hold);
-    if(ImGui::Button("Apply now")){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->dirty=false;}
+    if(ImGui::Button(tr_label("Apply now"))){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->dirty=false;}
     ImGui::EndDisabled();hold_hint(hold);
     // Save offset profile saves every listed offset; loading stages it for review here.
     std::vector<VoltageTableKey> keys;for(const auto* r:rows)keys.push_back(r->key);
-    ImGui::BeginDisabled(busy||!data||keys.empty());if(ImGui::Button("Save offset profile"))out.push_back({VoltageTablesIntent::Operation::save_profile,2,{},keys});ImGui::EndDisabled();
-    ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button("Load offset profile..."))out.push_back({VoltageTablesIntent::Operation::load_profile,2,{},{}});ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy||!data||keys.empty());if(ImGui::Button(tr_label("Save offset profile")))out.push_back({VoltageTablesIntent::Operation::save_profile,2,{},keys});ImGui::EndDisabled();
+    ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load offset profile...")))out.push_back({VoltageTablesIntent::Operation::load_profile,2,{},{}});ImGui::EndDisabled();
     if(!state.offsets_staged.empty()){
-        ImGui::Text("Staged offsets: %zu selected fields",state.offsets_staged.size());
-        for(const auto& r:state.offsets_staged)ImGui::Text("Rail %u %s: %s mV",r.key.rail,r.key.field<4?std::array<const char*,4>{"REL","ALT","OV","VMIN"}[r.key.field]:"unknown",mv_text(r.value).c_str());
+        ImGui::Text(tr("Staged offsets: %zu selected fields"),state.offsets_staged.size());
+        for(const auto& r:state.offsets_staged)ImGui::Text(tr("Rail %u %s: %s mV"),r.key.rail,r.key.field<4?std::array<const char*,4>{"REL","ALT","OV","VMIN"}[r.key.field]:tr("unknown"),mv_text(r.value).c_str());
         const bool staged_ready=!busy&&unlocked&&data&&data->offsets_recognized&&!data->offset_recovery_pending&&std::all_of(state.offsets_staged.begin(),state.offsets_staged.end(),[&](const auto& r){return std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& x){return x.key==r.key&&x.writable&&!x.stale;});});
-        ImGui::BeginDisabled(!staged_ready||hold);if(ImGui::Button("Apply staged offsets"))out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();if(ImGui::Button("Discard staged offsets"))state.offsets_staged.clear();
+        ImGui::BeginDisabled(!staged_ready||hold);if(ImGui::Button(tr_label("Apply staged offsets")))out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged offsets")))state.offsets_staged.clear();
     }
     status_line(voltage_offsets_status(state,data),data?data->offsets_message:std::string());
-    if(data&&data->offset_recovery_pending)ImGui::TextUnformatted("An offset request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.");
+    if(data&&data->offset_recovery_pending)ImGui::TextUnformatted(tr("An offset request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
     if(!state.status.empty())ImGui::TextUnformatted(state.status.c_str());
     ImGui::PopTextWrapPos();
     readback_box(voltage_offsets_inventory(data),160);
@@ -222,11 +223,11 @@ void draw_requests_part(VoltageTablesViewState& state,const VoltageTablesData* d
     classic_text("Signed offsets in mV for the driver's stored legacy rail requests. Readback confirms requests, "
         "not measured voltage. The request gate is read separately; applying here never enables it.");
     ImGui::PopTextWrapPos();
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Read requests"))out.push_back({VoltageTablesIntent::Operation::read,1,{},{}});ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read requests")))out.push_back({VoltageTablesIntent::Operation::read,1,{},{}});ImGui::EndDisabled();
     std::vector<VoltageTableKey> keys;std::vector<uint32_t> rails;
     if(data&&!requests_cleared(data))for(const auto& row:data->rows)if(row.key.family==VoltageTableFamily::requests&&draft_for(state,row.key)){keys.push_back(row.key);
         if(std::find(rails.begin(),rails.end(),row.key.rail)==rails.end())rails.push_back(row.key.rail);}
-    ImGui::SameLine();ImGui::BeginDisabled(busy||!data||keys.empty());if(ImGui::Button("Save requests profile"))out.push_back({VoltageTablesIntent::Operation::save_profile,1,{},keys});ImGui::EndDisabled();
+    ImGui::SameLine();ImGui::BeginDisabled(busy||!data||keys.empty());if(ImGui::Button(tr_label("Save requests profile")))out.push_back({VoltageTablesIntent::Operation::save_profile,1,{},keys});ImGui::EndDisabled();
     const std::optional<uint32_t> rail=std::find(rails.begin(),rails.end(),state.requests_rail.value_or(UINT32_MAX))!=rails.end()?state.requests_rail:rails.empty()?std::nullopt:std::optional<uint32_t>(rails.front());
     const std::string preview=rail?request_rail_label(data,*rail):std::string();
     ImGui::SameLine();ImGui::SetNextItemWidth(classic_px(260));ImGui::BeginDisabled(rails.empty());
@@ -237,13 +238,13 @@ void draw_requests_part(VoltageTablesViewState& state,const VoltageTablesData* d
     for(uint32_t field=0;field<6;++field){ImGui::PushID(static_cast<int>(field));
         const VoltageTableRow* row=nullptr;if(data&&rail)for(const auto& r:data->rows)if(r.key.family==VoltageTableFamily::requests&&r.key.rail==*rail&&r.key.field==field)row=&r;
         auto* draft=row?draft_for(state,row->key):nullptr;
-        char label[48];std::snprintf(label,sizeof(label),"%s offset (mV)",request_fields[field]);
+        char label[48];std::snprintf(label,sizeof(label),tr("%s offset (mV)"),tr(request_fields[field]));
         ImGui::SetNextItemWidth(classic_px(130));ImGui::BeginDisabled(busy||!draft);
         if(ImGui::InputText(label,draft?draft->text.data():empty.data(),draft?draft->text.size():empty.size())&&draft)draft->dirty=true;ImGui::EndDisabled();
         if(row&&!row->message.empty()&&ImGui::IsItemHovered())ImGui::SetTooltip("%s",row->message.c_str());
         const auto parsed=draft?parse_voltage_table_mv(draft->text.data()):std::nullopt;
         const bool ready=row&&!busy&&unlocked&&row->writable&&!row->stale&&!data->recovery_pending;
-        std::snprintf(label,sizeof(label),"Apply %s",request_fields[field]);
+        std::snprintf(label,sizeof(label),tr("Apply %s"),tr(request_fields[field]));
         ImGui::SameLine();ImGui::BeginDisabled(!ready||!parsed||hold);
         if(ImGui::Button(label)){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->dirty=false;}
         ImGui::EndDisabled();hold_hint(hold);
@@ -253,7 +254,7 @@ void draw_requests_part(VoltageTablesViewState& state,const VoltageTablesData* d
     status_line(voltage_requests_status(state,data),data?data->requests_message:std::string());
     classic_text("Apply saves a field-only undo point. Load saved requests manually from Profiles; "
         "they are never applied at startup or after a driver reset.");
-    if(data&&data->recovery_pending)ImGui::TextUnformatted("A voltage request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.");
+    if(data&&data->recovery_pending)ImGui::TextUnformatted(tr("A voltage request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
     if(!state.status.empty())ImGui::TextUnformatted(state.status.c_str());
     ImGui::PopTextWrapPos();
     readback_box(voltage_requests_inventory(data),140);
@@ -266,87 +267,87 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
         ImGui::PopID();ImGui::PopID();remember(state,data,out);return out;}
     ImGui::PushID("voltage-tables");if(part!=VoltageTablesPart::all)ImGui::PushID(static_cast<int>(part));
     if(part!=VoltageTablesPart::offsets){
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Read voltage requests"))out.push_back({VoltageTablesIntent::Operation::read,1,{},{}});ImGui::EndDisabled();
-    if(data){ImGui::SameLine();ImGui::TextDisabled("Admission: %s | inventory: %s",data->gate_enabled?(*data->gate_enabled?"On":"Off"):"unreadable",data->requests_complete?"complete":"partial / unreadable");}
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read voltage requests")))out.push_back({VoltageTablesIntent::Operation::read,1,{},{}});ImGui::EndDisabled();
+    if(data){ImGui::SameLine();ImGui::TextDisabled(tr("Admission: %s | inventory: %s"),data->gate_enabled?(*data->gate_enabled?tr("On"):tr("Off")):tr("unreadable"),data->requests_complete?tr("complete"):tr("partial / unreadable"));}
     if(data&&ImGui::BeginTable("voltage-request-fields",5,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_BordersInnerH)){
-        ImGui::TableSetupColumn("Field",ImGuiTableColumnFlags_WidthStretch,1.3f);ImGui::TableSetupColumn("Readback (mV)",ImGuiTableColumnFlags_WidthStretch,1.0f);
-        ImGui::TableSetupColumn("Stage (mV)",ImGuiTableColumnFlags_WidthStretch,1.0f);ImGui::TableSetupColumn("Action",ImGuiTableColumnFlags_WidthStretch,1.5f);ImGui::TableSetupColumn("Profile",ImGuiTableColumnFlags_WidthFixed,65);ImGui::TableHeadersRow();
+        ImGui::TableSetupColumn(tr("Field"),ImGuiTableColumnFlags_WidthStretch,1.3f);ImGui::TableSetupColumn(tr("Readback (mV)"),ImGuiTableColumnFlags_WidthStretch,1.0f);
+        ImGui::TableSetupColumn(tr("Stage (mV)"),ImGuiTableColumnFlags_WidthStretch,1.0f);ImGui::TableSetupColumn(tr("Action"),ImGuiTableColumnFlags_WidthStretch,1.5f);ImGui::TableSetupColumn(tr("Profile"),ImGuiTableColumnFlags_WidthFixed,65);ImGui::TableHeadersRow();
         for(const auto& row:data->rows){if(row.key.family!=VoltageTableFamily::requests)continue;
             auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;
             ImGui::PushID(static_cast<int>(row.key.rail));ImGui::PushID(static_cast<int>(row.key.field));ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);ImGui::TextWrapped("%s",row.label.c_str());
-            if(row.key.field>=4)ImGui::TextDisabled("Threshold unverified");
-            ImGui::TableSetColumnIndex(1);if(row.value)ImGui::Text("%s%s",mv(*row.value).c_str(),row.stale?" *":"");else ImGui::TextDisabled("unavailable");
+            if(row.key.field>=4)ImGui::TextDisabled(tr("Threshold unverified"));
+            ImGui::TableSetColumnIndex(1);if(row.value)ImGui::Text("%s%s",mv(*row.value).c_str(),row.stale?" *":"");else ImGui::TextDisabled(tr("unavailable"));
             if(!row.message.empty()&&ImGui::IsItemHovered())ImGui::SetTooltip("%s",row.message.c_str());
             ImGui::TableSetColumnIndex(2);ImGui::SetNextItemWidth(-1);ImGui::BeginDisabled(busy);
             if(ImGui::InputText("##mv",draft->text.data(),draft->text.size()))draft->dirty=true;ImGui::EndDisabled();
             const auto parsed=parse_voltage_table_mv(draft->text.data());const bool ready=!busy&&unlocked&&row.writable&&!row.stale&&!data->recovery_pending;
             ImGui::TableSetColumnIndex(3);ImGui::BeginDisabled(!ready||!parsed||hold_blocker);
-            if(ImGui::Button("Apply")){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->dirty=false;}
+            if(ImGui::Button(tr_label("Apply"))){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->dirty=false;}
             ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.initial||hold_blocker);
-            if(ImGui::Button("Restore initial"))out.push_back({VoltageTablesIntent::Operation::restore_initial,1,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
-            ImGui::TableSetColumnIndex(4);ImGui::Checkbox("Include",&draft->include);ImGui::PopID();ImGui::PopID();
+            if(ImGui::Button(tr_label("Restore initial")))out.push_back({VoltageTablesIntent::Operation::restore_initial,1,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
+            ImGui::TableSetColumnIndex(4);ImGui::Checkbox(tr_label("Include"),&draft->include);ImGui::PopID();ImGui::PopID();
         }ImGui::EndTable();
     }
     std::vector<VoltageTableKey> selected;for(const auto& draft:state.drafts)if(draft.include&&draft.key.family==VoltageTableFamily::requests)selected.push_back(draft.key);
-    ImGui::BeginDisabled(busy||!data||selected.empty());if(ImGui::Button("Save selected requests profile"))out.push_back({VoltageTablesIntent::Operation::save_profile,1,{},selected});ImGui::EndDisabled();
-    ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button("Load requests profile"))out.push_back({VoltageTablesIntent::Operation::load_profile,1,{},{}});ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy||!data||selected.empty());if(ImGui::Button(tr_label("Save selected requests profile")))out.push_back({VoltageTablesIntent::Operation::save_profile,1,{},selected});ImGui::EndDisabled();
+    ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load requests profile")))out.push_back({VoltageTablesIntent::Operation::load_profile,1,{},{}});ImGui::EndDisabled();
     if(!state.staged.empty()){
-        ImGui::Text("Staged profile: %zu selected fields",state.staged.size());
-        if(ImGui::CollapsingHeader("Staged voltage requests"))for(const auto& request:state.staged)ImGui::Text("Rail %u %s: %s mV",request.key.rail,request.key.field<6?std::array<const char*,6>{"REL","ALT/OP","OV","VMIN","VCRIT low","VCRIT high"}[request.key.field]:"unknown",mv(static_cast<int32_t>(request.value)).c_str());
+        ImGui::Text(tr("Staged profile: %zu selected fields"),state.staged.size());
+        if(ImGui::CollapsingHeader(tr_label("Staged voltage requests")))for(const auto& request:state.staged)ImGui::Text(tr("Rail %u %s: %s mV"),request.key.rail,request.key.field<6?std::array<const char*,6>{"REL","ALT/OP","OV","VMIN",tr("VCRIT low"),tr("VCRIT high")}[request.key.field]:tr("unknown"),mv(static_cast<int32_t>(request.value)).c_str());
         ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||!data->requests_complete||data->gate_enabled!=true||hold_blocker);
-        if(ImGui::Button("Apply staged profile"))out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);
-        ImGui::SameLine();if(ImGui::Button("Discard staged profile"))state.staged.clear();
+        if(ImGui::Button(tr_label("Apply staged profile")))out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+        ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged profile")))state.staged.clear();
     }
     ImGui::BeginDisabled(busy||!data||!data->undo_available||data->recovery_pending||hold_blocker);
-    if(ImGui::Button("Undo voltage requests"))out.push_back({VoltageTablesIntent::Operation::undo,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+    if(ImGui::Button(tr_label("Undo voltage requests")))out.push_back({VoltageTablesIntent::Operation::undo,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
     ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->recovery_pending||hold_blocker);
-    if(ImGui::Button("Recover selected voltage requests"))out.push_back({VoltageTablesIntent::Operation::recover,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+    if(ImGui::Button(tr_label("Recover selected voltage requests")))out.push_back({VoltageTablesIntent::Operation::recover,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
     if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());
     }
     if(part==VoltageTablesPart::offsets&&!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());
-    if(part==VoltageTablesPart::all?ImGui::CollapsingHeader("Policy scaffold offsets"):part==VoltageTablesPart::offsets){
+    if(part==VoltageTablesPart::all?ImGui::CollapsingHeader(tr_label("Policy scaffold offsets")):part==VoltageTablesPart::offsets){
         ImGui::PushID("installed-offsets");
-        ImGui::BeginDisabled(busy);if(ImGui::Button("Read installed offsets"))out.push_back({VoltageTablesIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
+        ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read installed offsets")))out.push_back({VoltageTablesIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
         if(data){ImGui::TextWrapped("%s",data->offsets_message.c_str());
             if(ImGui::BeginTable("offset-fields",5,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_BordersInnerH)){
-                ImGui::TableSetupColumn("Policy");ImGui::TableSetupColumn("Offset / reported (mV)");ImGui::TableSetupColumn("Stage (mV)");ImGui::TableSetupColumn("Action");ImGui::TableSetupColumn("Profile");ImGui::TableHeadersRow();
+                ImGui::TableSetupColumn(tr("Policy"));ImGui::TableSetupColumn(tr("Offset / reported (mV)"));ImGui::TableSetupColumn(tr("Stage (mV)"));ImGui::TableSetupColumn(tr("Action"));ImGui::TableSetupColumn(tr("Profile"));ImGui::TableHeadersRow();
                 for(const auto& row:data->rows)if(row.key.family==VoltageTableFamily::offsets){auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;
                     ImGui::PushID(static_cast<int>(row.key.rail));ImGui::PushID(static_cast<int>(row.key.field));ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);ImGui::TextWrapped("%s",row.label.c_str());
-                    ImGui::TableSetColumnIndex(1);ImGui::Text("%s%s",row.value?mv(*row.value).c_str():"unavailable",row.stale?" (stale)":"");if(!row.message.empty()&&ImGui::IsItemHovered())ImGui::SetTooltip("%s",row.message.c_str());if(row.reported)ImGui::TextDisabled("Policy %s",policy_mv(*row.reported).c_str());
+                    ImGui::TableSetColumnIndex(1);ImGui::Text("%s%s",row.value?mv(*row.value).c_str():tr("unavailable"),row.stale?tr(" (stale)"):"");if(!row.message.empty()&&ImGui::IsItemHovered())ImGui::SetTooltip("%s",row.message.c_str());if(row.reported)ImGui::TextDisabled(tr("Policy %s"),policy_mv(*row.reported).c_str());
                     ImGui::TableSetColumnIndex(2);ImGui::SetNextItemWidth(-1);ImGui::BeginDisabled(busy);if(ImGui::InputText("##mv",draft->text.data(),draft->text.size()))draft->dirty=true;ImGui::EndDisabled();
                     const auto parsed=parse_voltage_table_mv(draft->text.data());const bool ready=!busy&&unlocked&&row.writable&&!row.stale&&!data->offset_recovery_pending;
-                    ImGui::TableSetColumnIndex(3);ImGui::BeginDisabled(!ready||!parsed||hold_blocker);if(ImGui::Button("Apply")){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->dirty=false;}ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.initial||hold_blocker);if(ImGui::Button("Restore initial"))out.push_back({VoltageTablesIntent::Operation::restore_initial,2,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
-                    ImGui::TableSetColumnIndex(4);ImGui::Checkbox("Include",&draft->include);ImGui::PopID();ImGui::PopID();
+                    ImGui::TableSetColumnIndex(3);ImGui::BeginDisabled(!ready||!parsed||hold_blocker);if(ImGui::Button(tr_label("Apply"))){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->dirty=false;}ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.initial||hold_blocker);if(ImGui::Button(tr_label("Restore initial")))out.push_back({VoltageTablesIntent::Operation::restore_initial,2,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
+                    ImGui::TableSetColumnIndex(4);ImGui::Checkbox(tr_label("Include"),&draft->include);ImGui::PopID();ImGui::PopID();
                 }ImGui::EndTable();
             }
         }
         std::vector<VoltageTableKey> offsets_selected;for(const auto& d:state.drafts)if(d.include&&d.key.family==VoltageTableFamily::offsets)offsets_selected.push_back(d.key);
-        ImGui::BeginDisabled(busy||!data||offsets_selected.empty());if(ImGui::Button("Save selected offsets profile"))out.push_back({VoltageTablesIntent::Operation::save_profile,2,{},offsets_selected});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button("Load offsets profile"))out.push_back({VoltageTablesIntent::Operation::load_profile,2,{},{}});ImGui::EndDisabled();
+        ImGui::BeginDisabled(busy||!data||offsets_selected.empty());if(ImGui::Button(tr_label("Save selected offsets profile")))out.push_back({VoltageTablesIntent::Operation::save_profile,2,{},offsets_selected});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load offsets profile")))out.push_back({VoltageTablesIntent::Operation::load_profile,2,{},{}});ImGui::EndDisabled();
         if(!state.offsets_staged.empty()){
-            ImGui::Text("Staged offsets: %zu selected fields",state.offsets_staged.size());if(ImGui::CollapsingHeader("Review staged offsets"))for(const auto& r:state.offsets_staged)ImGui::Text("Rail %u %s: %s mV",r.key.rail,r.key.field<4?std::array<const char*,4>{"REL","ALT","OV","VMIN"}[r.key.field]:"unknown",mv(static_cast<int32_t>(r.value)).c_str());
+            ImGui::Text(tr("Staged offsets: %zu selected fields"),state.offsets_staged.size());if(ImGui::CollapsingHeader(tr_label("Review staged offsets")))for(const auto& r:state.offsets_staged)ImGui::Text(tr("Rail %u %s: %s mV"),r.key.rail,r.key.field<4?std::array<const char*,4>{"REL","ALT","OV","VMIN"}[r.key.field]:tr("unknown"),mv(static_cast<int32_t>(r.value)).c_str());
             const bool ready=!busy&&unlocked&&data&&data->offsets_recognized&&!data->offset_recovery_pending&&std::all_of(state.offsets_staged.begin(),state.offsets_staged.end(),[&](const auto& r){return std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& row){return row.key==r.key&&row.writable&&!row.stale;});});
-            ImGui::BeginDisabled(!ready||hold_blocker);if(ImGui::Button("Apply staged offsets"))out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();if(ImGui::Button("Discard staged offsets"))state.offsets_staged.clear();
+            ImGui::BeginDisabled(!ready||hold_blocker);if(ImGui::Button(tr_label("Apply staged offsets")))out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged offsets")))state.offsets_staged.clear();
         }
-        ImGui::BeginDisabled(busy||!data||!data->offset_undo_available||data->offset_recovery_pending||hold_blocker);if(ImGui::Button("Undo installed offsets"))out.push_back({VoltageTablesIntent::Operation::undo,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->offset_recovery_pending||hold_blocker);if(ImGui::Button("Recover installed offsets"))out.push_back({VoltageTablesIntent::Operation::recover,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
-        ImGui::TextDisabled("Signed definition requests; reported policy is not measured voltage.");ImGui::PopID();
+        ImGui::BeginDisabled(busy||!data||!data->offset_undo_available||data->offset_recovery_pending||hold_blocker);if(ImGui::Button(tr_label("Undo installed offsets")))out.push_back({VoltageTablesIntent::Operation::undo,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->offset_recovery_pending||hold_blocker);if(ImGui::Button(tr_label("Recover installed offsets")))out.push_back({VoltageTablesIntent::Operation::recover,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+        ImGui::TextDisabled(tr("Signed definition requests; reported policy is not measured voltage."));ImGui::PopID();
     }
-    if(part!=VoltageTablesPart::offsets&&ImGui::CollapsingHeader("Voltage table details"))ImGui::TextWrapped("Signed whole-microvolt software requests, shown in mV. Readback is not measured voltage; VCRIT effective thresholds remain unverified. Every Apply preserves boost, the other five fields and every other active rail from a fresh complete capture. Admission is separate and is never enabled here. Initial means this session's first qualified read. Profiles load as drafts and require explicit Apply; no startup or post-reset replay occurs.");
+    if(part!=VoltageTablesPart::offsets&&ImGui::CollapsingHeader(tr_label("Voltage table details")))ImGui::TextWrapped(tr("Signed whole-microvolt software requests, shown in mV. Readback is not measured voltage; VCRIT effective thresholds remain unverified. Every Apply preserves boost, the other five fields and every other active rail from a fresh complete capture. Admission is separate and is never enabled here. Initial means this session's first qualified read. Profiles load as drafts and require explicit Apply; no startup or post-reset replay occurs."));
     if(part!=VoltageTablesPart::all)ImGui::PopID();
     ImGui::PopID();return out;
 }
 std::vector<VoltageTablesIntent> draw_voltage_tables_shared_controls(VoltageTablesViewState& state,const VoltageTablesData* data,uint64_t generation,bool busy,bool unlocked,const char* hold_blocker){
     sync_voltage_tables_view(state,data,generation);std::vector<VoltageTablesIntent> out;
     ImGui::PushID("voltage-tables");ImGui::PushID(200);
-    ImGui::TextWrapped("Offsets and rail requests keep separate Undo and recovery. Each acts on this session's last request in its own family.");
+    ImGui::TextWrapped(tr("Offsets and rail requests keep separate Undo and recovery. Each acts on this session's last request in its own family."));
     // Restore initial for each field, folded away; "initial" is this session's first qualified read.
     const auto restore=[&](const char* label,VoltageTableFamily family,uint32_t families,bool recovering){
         if(!ImGui::TreeNode(label))return;
         if(data)for(size_t i=0;i<data->rows.size();++i){const auto& row=data->rows[i];if(row.key.family!=family||!draft_for(state,row.key))continue;
             ImGui::PushID(static_cast<int>(i));ImGui::AlignTextToFramePadding();
             const std::string name=family==VoltageTableFamily::offsets?offset_label(row.key):row.label;
-            ImGui::Text("%s: initial %s",name.c_str(),row.initial?(mv_text(*row.initial)+" mV").c_str():"unknown");ImGui::SameLine();
+            ImGui::Text(tr("%s: initial %s"),name.c_str(),row.initial?(mv_text(*row.initial)+" mV").c_str():tr("unknown"));ImGui::SameLine();
             ImGui::BeginDisabled(busy||!unlocked||!row.writable||row.stale||recovering||!row.initial||hold_blocker);
-            if(ImGui::Button("Restore initial"))out.push_back({VoltageTablesIntent::Operation::restore_initial,families,{},{row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
+            if(ImGui::Button(tr_label("Restore initial")))out.push_back({VoltageTablesIntent::Operation::restore_initial,families,{},{row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
             ImGui::PopID();}
         ImGui::TreePop();};
     // Classic: each subsection's Save writes every listed field, as 1.9.1 does; a
@@ -362,28 +363,28 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_shared_controls(VoltageTabl
         if(ImGui::Button(save))out.push_back({VoltageTablesIntent::Operation::save_profile,families,{},selection});ImGui::EndDisabled();
         ImGui::TreePop();};
     // Voltage policy offsets: Undo / Recover, then the folded Restore and subset save.
-    ImGui::AlignTextToFramePadding();ImGui::TextUnformatted("Voltage policy offsets");
-    ImGui::BeginDisabled(busy||!data||!data->offset_undo_available||data->offset_recovery_pending||hold_blocker);if(ImGui::Button("Undo installed offsets"))out.push_back({VoltageTablesIntent::Operation::undo,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
-    ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->offset_recovery_pending||hold_blocker);if(ImGui::Button("Recover installed offsets"))out.push_back({VoltageTablesIntent::Operation::recover,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
-    restore("Restore initial offsets",VoltageTableFamily::offsets,2,data&&data->offset_recovery_pending);
-    tree("Save a selection of offsets",VoltageTableFamily::offsets,2,"Save selected offsets profile");
+    ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(tr("Voltage policy offsets"));
+    ImGui::BeginDisabled(busy||!data||!data->offset_undo_available||data->offset_recovery_pending||hold_blocker);if(ImGui::Button(tr_label("Undo installed offsets")))out.push_back({VoltageTablesIntent::Operation::undo,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+    ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->offset_recovery_pending||hold_blocker);if(ImGui::Button(tr_label("Recover installed offsets")))out.push_back({VoltageTablesIntent::Operation::recover,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+    restore(tr("Restore initial offsets"),VoltageTableFamily::offsets,2,data&&data->offset_recovery_pending);
+    tree(tr("Save a selection of offsets"),VoltageTableFamily::offsets,2,tr("Save selected offsets profile"));
     // Live voltage rail requests: loading a saved profile (staged here for review and an
     // explicit Apply), Undo / Recover, then the folded Restore and subset save.
-    ImGui::AlignTextToFramePadding();ImGui::TextUnformatted("Live voltage rail requests");
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Load requests profile"))out.push_back({VoltageTablesIntent::Operation::load_profile,1,{},{}});ImGui::EndDisabled();
+    ImGui::AlignTextToFramePadding();ImGui::TextUnformatted(tr("Live voltage rail requests"));
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load requests profile")))out.push_back({VoltageTablesIntent::Operation::load_profile,1,{},{}});ImGui::EndDisabled();
     ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->undo_available||data->recovery_pending||hold_blocker);
-    if(ImGui::Button("Undo voltage requests"))out.push_back({VoltageTablesIntent::Operation::undo,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+    if(ImGui::Button(tr_label("Undo voltage requests")))out.push_back({VoltageTablesIntent::Operation::undo,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
     ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->recovery_pending||hold_blocker);
-    if(ImGui::Button("Recover selected voltage requests"))out.push_back({VoltageTablesIntent::Operation::recover,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+    if(ImGui::Button(tr_label("Recover selected voltage requests")))out.push_back({VoltageTablesIntent::Operation::recover,1,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
     if(!state.staged.empty()){
-        ImGui::Text("Staged profile: %zu selected fields",state.staged.size());
-        for(const auto& request:state.staged)ImGui::Text("Rail %u %s: %s mV",request.key.rail,request.key.field<6?request_fields[request.key.field]:"unknown",mv_text(request.value).c_str());
+        ImGui::Text(tr("Staged profile: %zu selected fields"),state.staged.size());
+        for(const auto& request:state.staged)ImGui::Text(tr("Rail %u %s: %s mV"),request.key.rail,request.key.field<6?tr(request_fields[request.key.field]):tr("unknown"),mv_text(request.value).c_str());
         ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||!data->requests_complete||data->gate_enabled!=true||hold_blocker);
-        if(ImGui::Button("Apply staged profile"))out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);
-        ImGui::SameLine();if(ImGui::Button("Discard staged profile"))state.staged.clear();
+        if(ImGui::Button(tr_label("Apply staged profile")))out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+        ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged profile")))state.staged.clear();
     }
-    restore("Restore initial requests",VoltageTableFamily::requests,1,data&&data->recovery_pending);
-    tree("Save a selection of rail requests",VoltageTableFamily::requests,1,"Save selected requests profile");
+    restore(tr("Restore initial requests"),VoltageTableFamily::requests,1,data&&data->recovery_pending);
+    tree(tr("Save a selection of rail requests"),VoltageTableFamily::requests,1,tr("Save selected requests profile"));
     if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());
     if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());
     ImGui::PopID();ImGui::PopID();remember(state,data,out);return out;
