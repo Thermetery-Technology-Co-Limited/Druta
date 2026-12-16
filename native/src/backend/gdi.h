@@ -8,9 +8,8 @@
 // (DESIGN-TRANSPORT.md 2.2 and 3.3).
 //
 // Adapter handles are never cached: every escape enumerates again, matches
-// exactly one adapter at the paired PCI slot, and closes every handle it
-// opened. Export presence is the only capability check; nothing here reads a
-// Windows or driver version.
+// exactly one adapter by PCI slot (or verified linked route), and closes
+// every handle it opened. Nothing here reads a Windows or driver version.
 #pragma once
 
 #include <cstdint>
@@ -62,6 +61,7 @@ struct EscapeResult {
 };
 
 // _legacy_clk_escape(packet, fields): the caller's buffer is used in place.
-EscapeResult escape_raw(Gpu& gpu, void* packet, std::uint32_t size, const EscapeFields& fields);
+EscapeResult escape_raw(Gpu& gpu, void* packet, std::uint32_t size, const EscapeFields& fields,
+                        const std::optional<LinkedAdapter>& linked = std::nullopt);
 
 }  // namespace druta::backend

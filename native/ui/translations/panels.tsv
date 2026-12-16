@@ -1,0 +1,835 @@
+Readback	Leitura	读回	讀回
+Restore test	Restaurar teste	恢复测试	還原測試
+Verify at P0	Verificar em P0	在 P0 验证	在 P0 驗證
+ / wire	 / fio	 / 线	 / 線
+ slot	 slot	 插槽	 插槽
+Ceilings	Limites	上限	上限
+Link reliability + alt-reliability	Vincular REL e ALT	联动 REL 和 ALT	連動 REL 和 ALT
+%s: reliability and alt-reliability are not both readable with a captured reference; Apply on either is refused while Link is ticked.	%s: faltam leituras de REL ou ALT com referência registrada. Desative o vínculo para aplicar separadamente.	%s：无法同时读取 REL 和 ALT 及其记录的参考值。联动时禁止单独应用任一项。	%s：無法同時讀取 REL 和 ALT 及其記錄的參考值。連動時禁止單獨套用任一項。
+Unlock controls	Desbloquear controles	解锁控制	解鎖控制
+Writes are enabled while this is ticked; untick for read-only.\nI2C changes can persist through a reboot: use Reset or power off.	Marque para permitir gravações. Desmarque para apenas ler.\nAlterações de I2C podem persistir após reiniciar. Use Redefinir ou desligue o computador.	勾选后允许写入，取消勾选后只读。\nI2C 修改可能在重启后保留。请使用重置或关机。	勾選後允許寫入，取消勾選後唯讀。\nI2C 修改可能在重新啟動後保留。請重設或關機。
+Expand software request ranges and enable experimental MSVDD/additional-memory requests. Firmware limits remain independent.	Amplia a faixa de ajustes e ativa os pedidos experimentais de MSVDD e memória adicional. Os limites do firmware continuam independentes.	扩大软件请求范围，并启用实验性 MSVDD 和额外显存请求。固件限制仍然独立生效。	擴大軟體請求範圍，並啟用實驗性 MSVDD 和額外顯示記憶體請求。韌體限制仍獨立生效。
+I2C rail	Linha I2C	I2C 供电轨	I2C 電源軌
+Enable explicit per-rail limit requests. Displayed absolute voltages are estimates from this adapter's captured reference.	Permite solicitar limites por linha. As tensões absolutas exibidas são estimativas com base na referência registrada nesta placa.	允许单独设置各供电轨的限制。所示绝对电压由此显卡记录的参考值估算得出。	允許單獨設定各電源軌的限制。顯示的絕對電壓由此顯示卡記錄的參考值估算得出。
+LOCKED	BLOQUEADO	已锁定	已鎖定
+Clock and voltage offsets	Ajustes de frequência e tensão	频率和电压偏移	時脈與電壓偏移
+Absolute limits are estimates. Initial restores the captured request.	Os limites absolutos são estimados. Inicial restaura o pedido registrado.	绝对限制为估算值。“初始”恢复记录的请求。	絕對限制為估算值。「初始」會還原記錄的請求。
+Revert advanced drafts	Descartar ajustes avançados	撤销高级草稿	捨棄進階草稿
+Driver-reported rail; physical effect of a request must be checked on this board.	Linha informada pelo driver. Verifique o efeito físico do pedido nesta placa.	供电轨由驱动报告。请在此显卡上验证请求的实际效果。	電源軌由驅動程式回報。請在此顯示卡上驗證請求的實際效果。
+Rail-limit requests unavailable	Limites por linha indisponíveis	供电轨限制请求不可用	電源軌限制請求無法使用
+%s BIOS REL upper bound: %.3f mV	Limite superior REL do BIOS %s: %.3f mV	%s BIOS REL 上限：%.3f mV	%s BIOS REL 上限：%.3f mV
+%s BIOS ALT upper bound: %.3f mV	Limite superior ALT do BIOS %s: %.3f mV	%s BIOS ALT 上限：%.3f mV	%s BIOS ALT 上限：%.3f mV
+Beware of your PSU's rating as you change power limit.	Confira a capacidade da fonte antes de alterar o limite de potência.	更改功耗上限时，请注意电源额定功率。	變更功耗上限時，請注意電源供應器額定功率。
+Max all	Máx. tudo	全部最大	全部最大
+Changing the board power limit can recalculate other requests. Values you set here are marked * and re-applied if recalculated. This preserves the request; the effective limit can still be lower because of other votes. Stock hands a policy back to the driver. Note a channel by its connector, or 'others' for your own words; a current row on a connector shows its current per 12 V wire, coloured: to 5 A white, 10 A yellow, 13 A red, above that crimson. The slot (PCIE) is judged as a whole: to 5.5 A white, 6.25 A yellow, 7 A red, above that crimson.	Ao alterar o limite da placa, outros pedidos podem ser recalculados. Os seus ajustes recebem * e são reaplicados após o recálculo. Outras restrições ainda podem reduzir o limite efetivo. Padrão devolve a política ao driver. Identifique cada canal pelo conector ou escolha “outros” para escrever uma nota. Corrente por fio de 12 V, em branco até 5 A, amarelo até 10 A, vermelho até 13 A e carmesim acima disso. Para o slot PCIE, use a corrente total, com limites de 5,5 A, 6,25 A e 7 A nas mesmas cores.	更改整卡功耗上限可能会重新计算其他请求。手动设置的值标有 *，重新计算后会再次应用。其他限制仍可能降低实际生效的上限。选择默认将策略交回驱动控制。按接口标记通道，或选“其他”自行备注。每根 12 V 导线的电流不超过 5 A 显示白色，至 10 A 为黄色，至 13 A 为红色，更高为深红色。PCIE 插槽按总电流判断，对应分界值为 5.5 A、6.25 A 和 7 A。	變更整卡功耗上限可能會重新計算其他請求。手動設定的值標有 *，重新計算後會再次套用。其他限制仍可能降低實際生效的上限。選擇預設會將原則交回驅動程式控制。依接頭標記通道，或選「其他」自行備註。每條 12 V 導線的電流不超過 5 A 顯示白色，至 10 A 為黃色，至 13 A 為紅色，更高為深紅色。PCIE 插槽依總電流判斷，對應分界值為 5.5 A、6.25 A 與 7 A。
+Raw capture diagnostic (does not authorize timing writes): %s	Diagnóstico da captura bruta (não autoriza gravar timings): %s	原始采集诊断（不允许写入时序）：%s	原始擷取診斷（不允許寫入時序）：%s
+Observed P-state: P%u to P%u	Estado observado: P%u a P%u	观测到的性能状态：P%u 至 P%u	觀測到的效能狀態：P%u 至 P%u
+Inspect raw capture diagnostic	Ver diagnóstico da captura bruta	查看原始采集诊断	檢視原始擷取診斷
+Captured adapter: %s | %s	Placa da captura: %s | %s	采集显卡：%s | %s	擷取顯示卡：%s | %s
+Memory stable: %s | current top band: %s	Memória estável: %s | faixa máxima atual: %s	显存稳定：%s | 当前最高频段：%s	記憶體穩定：%s | 目前最高頻段：%s
+yes	sim	是	是
+unconfirmed	não confirmado	未确认	未確認
+not established	não verificado	未确定	未確定
+Read-only captured values. This panel never replaces the qualified editor capture or stages fields.	Valores capturados apenas para leitura. Este painel não substitui a captura validada do editor nem prepara campos para gravação.	采集值只读。本面板不会替换编辑器中合格的采集数据或暂存字段。	擷取值唯讀。此面板不會取代編輯器中合格的擷取資料或暫存欄位。
+Address	Endereço	地址	位址
+Captured raw value	Valor bruto capturado	采集的原始值	擷取的原始值
+Evidence	Evidência	依据	依據
+Staged fields	Campos preparados	暂存字段	暫存欄位
+%s: -- -> %u (refresh required)	%s: -- -> %u (atualize)	%s：-- -> %u（需刷新）	%s：-- -> %u（需重新整理）
+ change(s) to the memory controller	 mudança(s) ao controlador de memória	 项更改到显存控制器	 項變更至記憶體控制器
+Preview all staged	Prévia de tudo	预览所有暂存项	預覽所有暫存項目
+Restore captured initial	Restaurar captura inicial	恢复初次采集值	還原初始擷取值
+Undo timing write	Desfazer gravação	撤销时序写入	復原時序寫入
+Save timing profile...	Salvar perfil de timings...	保存时序配置...	儲存時序設定檔...
+Load timing profile...	Carregar perfil de timings...	加载时序配置...	載入時序設定檔...
+clock moved — no ns	clock mudou — sem ns	频率已变，无法换算 ns	時脈已變，無法換算 ns
+encodes differently — not ns	outra codificação — sem ns	编码不同，无法换算 ns	編碼不同，無法換算 ns
+field	campo	字段	欄位
+register	registrador	寄存器	暫存器
+verdict	resultado	结果	結果
+Selected: %s	Selecionado: %s	已选：%s	已選：%s
+Field value	Valor do campo	字段值	欄位值
+Stage field	Preparar campo	暂存字段	暫存欄位
+Preview timing	Prévia do timing	预览时序	預覽時序
+Apply timing	Aplicar timing	应用时序	套用時序
+Preview %s: %u -> %u; selected bits only	Prévia %s: %u -> %u, só os bits selecionados	预览 %s：%u -> %u，仅限所选位	預覽 %s：%u -> %u，僅限所選位元
+NVTUNE NOT FOUND	NVTUNE NÃO ENCONTRADO	未找到 NVTUNE	找不到 NVTUNE
+NVTUNE'S DRIVER IS NOT RUNNING	O DRIVER DO NVTUNE NÃO ESTÁ EM EXECUÇÃO	NVTUNE 驱动未运行	NVTUNE 驅動程式未執行
+Point Druta at it:	Informe o caminho ao Druta	为 Druta 指定路径	為 Druta 指定路徑
+Let Windows load its driver:	Permita que o Windows carregue o driver	允许 Windows 加载驱动	允許 Windows 載入驅動程式
+Locate nvtune.exe...	Localizar nvtune.exe...	查找 nvtune.exe...	尋找 nvtune.exe...
+Read memory timings  (will hold P0)	Ler timings (manter P0)	读取显存时序（保持 P0）	讀取記憶體時序（維持 P0）
+Re-read timings	Reler timings	重新读取时序	重新讀取時序
+Auto-capture at P0	Captura automática em P0	P0 自动采集	P0 自動擷取
+nvtune helper and capture options	Auxiliar nvtune e opções de captura	nvtune 辅助工具和采集选项	nvtune 輔助工具與擷取選項
+Test signing setup...	Configurar assinatura de teste...	测试签名设置...	測試簽章設定...
+P0 capture V/F cap (mV)	Limite de V/F para captura em P0 (mV)	P0 采集 V/F 上限 (mV)	P0 擷取 V/F 上限 (mV)
+Cancel timing capture	Cancelar captura	取消时序采集	取消時序擷取
+Capture method: CUDA workload; actual P-state and band determine qualification.	Captura com carga CUDA. O estado de desempenho e a faixa reais determinam a validade.	采集方式为 CUDA 负载。以实际性能状态和频段判断是否合格。	擷取方式為 CUDA 負載。依實際效能狀態和頻段判斷是否合格。
+Release timing capture resources	Liberar recursos de captura	释放时序采集资源	釋放時序擷取資源
+Single-field preview and apply	Prévia e aplicação de um campo	预览并应用单个字段	預覽並套用單一欄位
+nvtune is a separate helper. Timing writes affect the current memory band; capture and a stable top band are required.	O nvtune é um auxiliar separado. A gravação afeta a faixa de memória atual e exige uma captura e estabilidade na faixa mais alta.	nvtune 是独立辅助工具。时序写入会影响当前显存频段，必须先采集数据并确认最高频段稳定。	nvtune 是獨立輔助工具。時序寫入會影響目前記憶體頻段，必須先擷取資料並確認最高頻段穩定。
+Read timings	Ler timings	读取时序	讀取時序
+No helper configured	Nenhum auxiliar configurado	尚未配置辅助工具	尚未設定輔助工具
+Capture at performance band	Capturar na faixa de desempenho	在高性能频段采集	在高效能頻段擷取
+Uses current P0 first, then a temporary hold or optional CUDA workload. Releases only this capture's hold.	Usa o P0 atual primeiro e depois uma retenção temporária ou carga CUDA opcional. Libera apenas a retenção desta captura.	优先使用当前 P0，之后可临时锁定或使用可选的 CUDA 负载。仅解除本次采集的锁定。	優先使用目前的 P0，之後可暫時鎖定或使用選用的 CUDA 負載。僅解除本次擷取的鎖定。
+Uses current P0 or an optional CUDA workload. Tuning holds remain disabled.	Usa o P0 atual ou uma carga CUDA opcional. Retenções de ajuste permanecem desativadas.	使用当前 P0 或可选的 CUDA 负载。调校锁定仍禁用。	使用目前的 P0 或選用的 CUDA 負載。調校鎖定仍停用。
+CUDA workload exit is unconfirmed. Retry cleanup before another capture.	Saída da carga CUDA não confirmada. Repita a limpeza antes de capturar novamente.	未确认 CUDA 负载已退出。请先重试清理再采集。	未確認 CUDA 負載已結束。請先重試清理再擷取。
+Auto-capture on stable P0 entry	Capturar ao entrar em P0 estável	进入稳定 P0 后自动采集	進入穩定 P0 後自動擷取
+Uses ordinary telemetry only; Pause and minimized refresh settings still apply. Does not acquire a hold.	Usa apenas a telemetria normal e respeita a pausa e a atualização com a janela minimizada. Não fixa P0.	仅使用常规遥测，遵循暂停和最小化刷新设置。不会锁定 P0。	僅使用一般遙測，遵循暫停與最小化重新整理設定。不會鎖定 P0。
+Helper: %s	Auxiliar: %s	辅助工具：%s	輔助工具：%s
+Captured initial means this connection's first qualified capture, not factory defaults. Values originate from captured broadcast fields; units and partition agreement require independent evidence.	A captura inicial é a primeira captura válida desta conexão. Não indica valores de fábrica. Os valores vêm de campos de broadcast capturados. Confirme as unidades e a concordância entre partições separadamente.	初始采集是此连接的首次合格采集，并非出厂值。数值来自采集的广播字段，单位及分区一致性须另行验证。	初始擷取是此連線的首次合格擷取，並非出廠值。數值來自擷取的廣播欄位，單位及分割區一致性須另行驗證。
+No current timing capture. Read timings to retry; staged edits are retained.	Sem captura atual. Leia os timings novamente. Os ajustes preparados foram mantidos.	当前没有时序采集数据。请重新读取时序，暂存的编辑已保留。	目前沒有時序擷取資料。請重新讀取時序，暫存的編輯已保留。
+Adapter %s | %s | memory %s | top band %s	Placa %s | %s | memória %s | faixa máxima %s	显卡 %s | %s | 显存 %s | 最高频段 %s	顯示卡 %s | %s | 記憶體 %s | 最高頻段 %s
+Details	Detalhes	详细信息	詳細資料
+Units: %s	Unidades: %s	单位：%s	單位：%s
+ (differs)	 (difere)	 （不同）	 （不同）
+Staged timing fields	Timings preparados	暂存时序字段	暫存時序欄位
+No staged timing fields.	Nenhum timing preparado.	无暂存的时序字段。	無暫存的時序欄位。
+Revert staged edits	Descartar edições	撤销暂存的编辑	復原暫存的編輯
+Apply all staged	Aplicar tudo	应用所有暂存项	套用所有暫存項目
+Output mapping	Mapa de saídas	输出映射	輸出對應
+Use the mV mapping only for verified board wiring:\nOUT3 GPU, OUT1 memory, OUT2 PEX/PLL.\n-10 µA gives +10 mV GPU/memory or +66 mV PEX/PLL.	Só use mV se tiver verificado a ligação da placa\nOUT3 GPU, OUT1 memória, OUT2 PEX/PLL.\n-10 µA dá +10 mV na GPU/memória ou +66 mV em PEX/PLL.	仅在确认接线后使用 mV 映射：\nOUT3 GPU、OUT1 显存、OUT2 PEX/PLL。\n-10 µA 对应 GPU/显存 +10 mV 或 PEX/PLL +66 mV。	僅在確認接線後使用 mV 對應：\nOUT3 GPU、OUT1 記憶體、OUT2 PEX/PLL。\n-10 µA 對應 GPU/記憶體 +10 mV 或 PEX/PLL +66 mV。
+Select mV only after confirming this board's wiring and gains with a meter. This display choice applies to this connection.	Selecione mV só após conferir as conexões e os ganhos com um multímetro. Esta opção vale para a conexão atual.	请先用万用表确认显卡接线和增益，再选择 mV。此显示选项仅适用于当前连接。	請先用電表確認顯示卡接線和增益，再選擇 mV。此顯示選項僅適用於目前連線。
+Read settings before changing output units.	Leia os ajustes antes de alterar as unidades.	更改输出单位前请先读取设置。	變更輸出單位前請先讀取設定。
+Positive mV raises voltage; negative mV lowers it. GPU/memory: 10 mV per 10 µA; PEX/PLL: 66 mV per 10 µA, with reversed sign. Configured offsets, not live rail voltages.	mV positivo eleva a tensão e negativo a reduz. A cada 10 µA, GPU/memória variam 10 mV e PEX/PLL 66 mV, com sinal invertido. São ajustes configurados, não tensões medidas.	正 mV 升压，负 mV 降压。每 10 µA 对应 GPU/显存 10 mV、PEX/PLL 66 mV，符号相反。所示为配置偏移，并非实时轨电压。	正 mV 升壓，負 mV 降壓。每 10 µA 對應 GPU/記憶體 10 mV、PEX/PLL 66 mV，正負相反。所示為設定偏移，並非即時電源軌電壓。
+Positive is SOURCE current and negative is SINK current, in nominal µA. Register readback; physical voltage requires a meter.	Corrente nominal em µA, positiva para SOURCE e negativa para SINK. O valor vem do registrador. Meça a tensão real com multímetro.	标称电流单位为 µA，正为 SOURCE，负为 SINK。此处为寄存器读回值，请用万用表测量实际电压。	標稱電流單位為 µA，正為 SOURCE，負為 SINK。此處為暫存器讀回值，請用電表測量實際電壓。
+Three output offsets. OUT3, OUT1, OUT2 are shown in that order. Read settings first; Apply changes only its selected output and Zero sets that output to zero. Register current is not a measured rail voltage.	As saídas aparecem na ordem OUT3, OUT1 e OUT2. Leia os ajustes primeiro. Aplicar e Zerar só afetam a saída selecionada. A corrente do registrador não mede a tensão da linha.	三个输出偏移依次为 OUT3、OUT1、OUT2。请先读取设置。应用和归零仅影响选定输出。寄存器电流值不是实测轨电压。	三個輸出偏移依序為 OUT3、OUT1、OUT2。請先讀取設定。套用與歸零僅影響選定輸出。暫存器電流值並非實測電源軌電壓。
+iCX readback is the controller's voltage request, not a voltage measurement. Move a slider or select a setting before Apply. NVVDD Auto releases only its manual request; FBVDD is independent. Auto can show a staged manual value in its input.	A leitura iCX mostra o pedido do controlador, não a tensão medida. Mova um controle ou selecione um valor antes de aplicar. Auto só libera o pedido manual de NVVDD. FBVDD é independente. Auto pode mostrar um valor manual preparado.	iCX 读回的是控制器请求，并非电压测量值。应用前请移动滑块或选择设置。自动模式仅解除 NVVDD 手动请求，FBVDD 独立控制。自动模式下可能显示暂存的手动值。	iCX 讀回的是控制器請求，並非電壓測量值。套用前請移動滑桿或選擇設定。自動模式僅解除 NVVDD 手動請求，FBVDD 獨立控制。自動模式下可能顯示暫存的手動值。
+Close Classified before applying. Frequency, overcurrent protection and loadline settings are independent of voltage requests. Use a meter to verify physical voltage. Loading or restoring an iCX preset stages a preview; Apply iCX preset is explicit.	Feche o Classified antes de aplicar. Frequência, proteção contra sobrecorrente e loadline independem dos pedidos de tensão. Verifique a tensão com um multímetro. Carregar ou restaurar só prepara uma prévia. Aplique o ajuste iCX explicitamente.	应用前请关闭 Classified。频率、过流保护和负载线设置与电压请求相互独立。请用万用表验证实际电压。加载或恢复 iCX 预设仅供预览，需手动应用。	套用前請關閉 Classified。頻率、過電流保護和負載線設定與電壓請求相互獨立。請用電表驗證實際電壓。載入或還原 iCX 預設僅供預覽，需手動套用。
+One common offset request updates all five load-current states. Mixed programmed offsets remain distinct from the staged common request; inspect the load-state readback below. Verify the selected controller before Apply.	Um pedido comum atualiza os cinco estados de corrente. Confira abaixo os valores programados em cada estado, que podem diferir do pedido preparado. Verifique o controlador antes de aplicar.	共用偏移请求会更新全部五个负载电流状态。各状态已编程的偏移可能与暂存的共用请求不同，请查看下方读回值。应用前请确认控制器。	共用偏移請求會更新全部五個負載電流狀態。各狀態已寫入的偏移可能與暫存的共用請求不同，請查看下方讀回值。套用前請確認控制器。
+Absolute VID command. Auto returns control to GPU VID; the target request is separate from controller VOUT and physical voltage. Verify this connection before applying a manual target.	Comando VID absoluto. Auto devolve o controle ao VID da GPU. O pedido difere do VOUT do controlador e da tensão física. Verifique a conexão antes de aplicar um valor manual.	绝对 VID 命令。自动模式交回 GPU VID 控制。目标请求与控制器 VOUT 和实际电压分开显示。应用手动目标前请确认连接。	絕對 VID 命令。自動模式交回 GPU VID 控制。目標請求與控制器 VOUT 和實際電壓分開顯示。套用手動目標前請確認連線。
+Offset requests require an understood controller scale and a verified response. Readback is the stored offset; VOUT is reported separately. Unavailable scale or verification keeps writes disabled.	Os ajustes exigem escala conhecida e resposta verificada do controlador. A leitura mostra o ajuste armazenado. O VOUT é informado à parte. Sem escala ou verificação, a gravação fica bloqueada.	偏移请求需确认控制器比例并验证响应。读回的是已存偏移，VOUT 单独显示。比例未知或未验证时禁用写入。	偏移請求需確認控制器比例並驗證回應。讀回的是已存偏移，VOUT 單獨顯示。比例未知或未驗證時停用寫入。
+Slider / input stage only; readback is separate. Apply and reset affect the selected field. * = last confirmed read.	O controle e a entrada só preparam valores. Leitura separada. Aplicar e redefinir afetam o campo selecionado. * = última leitura confirmada.	滑块和输入框仅暂存值，读回值单独显示。应用与重置仅影响所选字段。* 为上次确认的读数。	滑桿和輸入框僅暫存值，讀回值單獨顯示。套用與重設僅影響所選欄位。* 為上次確認的讀數。
+Step %.0f %s	Passo %.0f %s	步长 %.0f %s	步幅 %.0f %s
+Select	Selecionar	选择	選擇
+Range unavailable	Faixa indisponível	范围不可用	範圍無法使用
+Nominal request preset	Predefinição nominal	标称请求预设	標稱請求預設
+Stage a nominal request	Preparar pedido nominal	暂存标称请求	暫存標稱請求
+Manual voltage command (mV)	Tensão manual (mV)	手动电压命令 (mV)	手動電壓命令 (mV)
+Stored controller command, not a physical voltage measurement.	Comando armazenado no controlador, não uma medição de tensão.	控制器保存的命令，不是实测电压。	控制器儲存的命令，並非實測電壓。
+Restore	Restaurar	恢复	還原
+Manual command (mV)	Comando manual (mV)	手动命令 (mV)	手動命令 (mV)
+Command %.2f mV	Comando %.2f mV	命令 %.2f mV	命令 %.2f mV
+I2C transport unavailable	Transporte I2C indisponível	I2C 通信不可用	I2C 通訊無法使用
+Enable I2C rail, choose an IC, then press Connect / Scan.	Ative Linha I2C, escolha um CI e clique em Conectar / Buscar.	请启用 I2C 供电轨，选择芯片，然后点击连接 / 扫描。	請啟用 I2C 電源軌，選擇晶片，然後點擊連線 / 掃描。
+IC to scan	CI a buscar	待扫描芯片	待掃描晶片
+Connect / Scan	Conectar / Buscar	连接 / 扫描	連線 / 掃描
+Full scan	Busca completa	完整扫描	完整掃描
+%s / port %u, 0x%02X	%s / porta %u, 0x%02X	%s / 端口 %u，0x%02X	%s / 連接埠 %u，0x%02X
+Select controller	Selecionar controlador	选择控制器	選擇控制器
+Advanced routing	Roteamento avançado	高级路由	進階路由
+Port	Porta	端口	連接埠
+Address (hex)	Endereço (hex)	地址 (hex)	位址 (hex)
+Probe route	Testar rota	探测路由	探測路由
+Cancel discovery	Cancelar busca	取消搜索	取消搜尋
+Stops at the next read-only probe boundary.	Para após a próxima sondagem de leitura.	在下一个只读探测边界停止。	在下一個唯讀探測邊界停止。
+%zu read-only candidates; selection and write verification are separate.	%zu candidatos de leitura. A seleção e a verificação de gravação são separadas.	%zu 个只读候选项。选择与写入验证分开进行。	%zu 個唯讀候選項目。選擇與寫入驗證分開進行。
+Control recipe	Método de controle	控制方案	控制方案
+Select recipe	Escolher método	选择方案	選擇方案
+Read settings	Ler ajustes	读取设置	讀取設定
+Read controller	Ler controlador	读取控制器	讀取控制器
+Check iCX identity	Verificar identidade iCX	检查 iCX 标识	檢查 iCX 識別碼
+Verify again	Verificar de novo	重新验证	重新驗證
+Verify response	Verificar resposta	验证响应	驗證回應
+Requests hold the graphics clock at the driver's minimum.	Os pedidos fixam o clock gráfico no mínimo do driver.	请求期间图形频率保持在驱动最低值。	請求期間圖形時脈維持在驅動程式最低值。
+Zero all outputs	Zerar todas as saídas	所有输出归零	所有輸出歸零
+Controller requests, not physical voltage. NVVDD Auto and FBVDD are independent.	Pedidos do controlador, não tensões medidas. NVVDD Auto e FBVDD são independentes.	所示为控制器请求，并非实测电压。NVVDD 自动模式与 FBVDD 相互独立。	所示為控制器請求，並非實測電壓。NVVDD 自動模式與 FBVDD 相互獨立。
+ (controller)	 (controlador)	 （控制器）	 （控制器）
+Save current iCX preset	Salvar ajuste iCX atual	保存当前 iCX 预设	儲存目前的 iCX 預設
+Load iCX preset	Carregar ajuste iCX	加载 iCX 预设	載入 iCX 預設
+Restore captured iCX settings	Restaurar captura iCX	恢复采集的 iCX 设置	還原擷取的 iCX 設定
+Restore stages captured settings from this connection; these are not factory defaults.	Restaurar prepara os ajustes registrados nesta conexão. Não são valores de fábrica.	恢复仅暂存此连接采集的设置，并非出厂值。	還原僅暫存此連線擷取的設定，並非出廠值。
+No iCX preset staged.	Nenhum ajuste iCX preparado.	无暂存的 iCX 预设。	無暫存的 iCX 預設。
+Apply iCX preset	Aplicar ajuste iCX	应用 iCX 预设	套用 iCX 預設
+Release / restore captured state	Liberar / restaurar captura	释放 / 恢复采集状态	釋放 / 還原擷取狀態
+Owned graphics clamp: %u MHz	Limite gráfico próprio: %u MHz	本程序持有的图形频率限制：%u MHz	本程式持有的圖形時脈限制：%u MHz
+Clock gating & PCIe requests	Clock gating e pedidos PCIe	时钟门控和 PCIe 请求	時脈閘控與 PCIe 請求
+Named gating requests own a profiler object. Independent engine/register witnesses are partial configuration evidence, not physical gating or power measurements. Release frees only this session's object.	Cada pedido de clock gating mantém um objeto do profiler. Os indicadores dos mecanismos e registradores só confirmam parte da configuração. Não medem o bloqueio físico nem a potência. Liberar remove apenas o objeto desta sessão.	指定的门控请求持有分析器对象。独立引擎和寄存器证据只能验证部分配置，无法测量实际门控或功耗。释放操作仅释放本次会话的对象。	指定的閘控請求持有分析器物件。獨立引擎與暫存器證據只能驗證部分設定，無法測量實際閘控或功耗。釋放操作僅釋放本次工作階段的物件。
+Read clock gating / PCIe	Ler clock gating / PCIe	读取时钟门控 / PCIe	讀取時脈閘控 / PCIe
+Read this family	Ler este grupo	读取此组	讀取此組
+Include in saved profile	Incluir no perfil salvo	包含在保存的配置中	納入儲存的設定檔
+Owned request: %s%s	Pedido próprio: %s%s	持有的请求：%s%s	持有的請求：%s%s
+ENABLE	ATIVAR	启用	啟用
+DISABLE	DESATIVAR	禁用	停用
+; outcome uncertain	, resultado incerto	，结果不确定	，結果不確定
+Supported engines: 0x%016llX	Mecanismos compatíveis: 0x%016llX	支持的引擎：0x%016llX	支援的引擎：0x%016llX
+Eligible engines: 0x%016llX	Mecanismos aptos: 0x%016llX	符合条件的引擎：0x%016llX	符合條件的引擎：0x%016llX
+Own DISABLE request	Manter DESATIVAR	持有禁用请求	持有停用請求
+Own ENABLE request	Manter ATIVAR	持有启用请求	持有啟用請求
+Release owned request	Liberar pedido próprio	释放所持请求	釋放所持請求
+Recover / free owned object	Recuperar / liberar objeto	恢复 / 释放所持对象	復原 / 釋放所持物件
+Opposing DISABLE was explicitly rejected. This is not proof of unique ownership.	O pedido oposto para desativar foi rejeitado explicitamente. Isso não prova posse exclusiva.	相反的禁用请求被明确拒绝。这并不能证明独占。	相反的停用請求遭明確拒絕。這並不能證明獨佔。
+Source READ32 witnesses	Evidências READ32 da origem	源 READ32 证据	來源 READ32 證據
+0x%08X unavailable (%s, status %u)	0x%08X indisponível (%s, estado %u)	0x%08X 不可用（%s，状态 %u）	0x%08X 無法使用（%s，狀態 %u）
+The named Turing SLCG request also changes %u source peers whose prior/release values cannot be verified by this READ32 witness.	O pedido Turing SLCG também altera %u outras entradas de origem. Esta leitura READ32 não verifica seus valores anteriores nem os de liberação.	指定的 Turing SLCG 请求还会更改 %u 个同级源项，此 READ32 读数无法验证其原值或释放后的值。	指定的 Turing SLCG 請求還會變更 %u 個同層來源項目，此 READ32 讀數無法驗證其原值或釋放後的值。
+Configured target: Gen%u; negotiated GPU/root: Gen%u / Gen%u; width x%u / x%u	Alvo: Gen%u, GPU/raiz negociada: Gen%u / Gen%u, largura x%u / x%u	目标：Gen%u，GPU/根端口协商结果：Gen%u / Gen%u，宽度 x%u / x%u	目標：Gen%u，GPU/根連接埠協商結果：Gen%u / Gen%u，寬度 x%u / x%u
+Target generation	Geração alvo	目标代际	目標世代
+Apply PCIe generation	Aplicar geração PCIe	应用 PCIe 代际	套用 PCIe 世代
+Use current target	Usar alvo atual	使用当前目标	使用目前目標
+Restore captured initial target	Restaurar alvo inicial	恢复记录的初始目标	還原記錄的初始目標
+Recover prior PCIe target	Recuperar alvo PCIe anterior	恢复上一个 PCIe 目标	復原上一個 PCIe 目標
+Undo reverses this session's last clock gating or PCIe request, whichever family it was in. Apply a staged profile under each family.	Desfazer reverte o último pedido de clock gating ou PCIe desta sessão, de qualquer grupo. Aplique o perfil preparado em cada grupo.	撤销将回退本次会话最后的时钟门控或 PCIe 请求，不限组别。请在各组内应用暂存的配置。	復原會回復本次工作階段最後的時脈閘控或 PCIe 請求，不限組別。請在各組內套用暫存的設定檔。
+Save selected clock profile...	Salvar perfil selecionado...	保存所选时钟配置...	儲存所選時脈設定檔...
+Load clock profile...	Carregar perfil de clock...	加载时钟配置...	載入時脈設定檔...
+Save a selection of families	Salvar grupos selecionados	保存选定组	儲存選取的群組
+Staged: %u explicit family requests	Preparado: %u pedidos explícitos	已暂存 %u 个明确的分组请求	已暫存 %u 個明確的群組請求
+PCIe target: Gen%u	Alvo PCIe: Gen%u	PCIe 目标：Gen%u	PCIe 目標：Gen%u
+Family %u: %s	Grupo %u: %s	组 %u：%s	群組 %u：%s
+release my object	liberar meu objeto	释放我的对象	釋放我的物件
+own ENABLE	manter ATIVAR	持有启用请求	持有啟用請求
+own DISABLE	manter DESATIVAR	持有禁用请求	持有停用請求
+Apply staged request	Aplicar pedido preparado	应用暂存的请求	套用暫存的請求
+Apply staged clock profile	Aplicar perfil de clock preparado	应用暂存的时钟配置	套用暫存的時脈設定檔
+Undo clock / PCIe requests	Desfazer pedidos de clock / PCIe	撤销时钟 / PCIe 请求	復原時脈 / PCIe 請求
+Unlock for requests or release. Reading and staging remain available.	Desbloqueie para solicitar ou liberar. Ainda é possível ler e preparar.	解锁后可请求或释放。仍可读取和暂存。	解鎖後可請求或釋放。仍可讀取與暫存。
+Session only. No startup or post-reset replay; no raw register writes.	Só nesta sessão. Sem reaplicação ao iniciar ou após redefinir. Sem gravação direta nos registradores.	仅本次会话有效。启动或重置后不会自动重新应用，也不直接写入寄存器。	僅本次工作階段有效。啟動或重設後不會自動重新套用，也不直接寫入暫存器。
+Save PCIe speed profile	Salvar perfil de velocidade PCIe	保存 PCIe 速度配置	儲存 PCIe 速度設定檔
+Save request profile	Salvar perfil de pedidos	保存请求配置	儲存請求設定檔
+Hold disabled	Manter desativado	保持禁用	維持停用
+Hold enabled	Manter ativado	保持启用	維持啟用
+Release	Liberar	释放	釋放
+Request speed	Solicitar velocidade	请求速度	請求速度
+Request previous speed	Solicitar velocidade anterior	请求上次速度	請求上次速度
+Staged PCIe target: Gen %u	Alvo PCIe preparado: Gen %u	暂存的 PCIe 目标：Gen %u	暫存的 PCIe 目標：Gen %u
+Staged: %s	Preparado: %s	已暂存：%s	已暫存：%s
+hold enabled	manter ativado	保持启用	維持啟用
+hold disabled	manter desativado	保持禁用	維持停用
+Apply now	Aplicar agora	立即应用	立即套用
+Use reported default	Usar padrão informado	使用报告的默认值	使用回報的預設值
+Undo previous edit	Desfazer edição anterior	撤销上次编辑	復原上次編輯
+Captured initial: %.8g%% | previous edit: %.8g%%%s%s	Captura inicial: %.8g%% | edição anterior: %.8g%%%s%s	初始采集：%.8g%% | 上次编辑：%.8g%%%s%s	初始擷取：%.8g%% | 上次編輯：%.8g%%%s%s
+ | verified	 | verificado	 | 已验证	 | 已驗證
+ | unconfirmed	 | não confirmado	 | 未确认	 | 未確認
+ | foreign replacement	 | substituição externa	 | 已被外部替换	 | 已由外部取代
+Selected feedback profile	Perfil de realimentação selecionado	选定的反馈配置	選取的回饋設定檔
+%u selected bounds	%u limites selecionados	已选 %u 个边界	已選 %u 個邊界
+A loaded policy's identity or geometry changed. Reload or discard the loaded profile before applying; draft edits do not rebind it.	A identificação ou a estrutura de uma política mudou. Recarregue ou descarte o perfil antes de aplicar. Editar o rascunho não atualiza o vínculo.	已加载策略的标识或结构已更改。应用前请重新加载或丢弃配置，编辑草稿不会重新绑定。	已載入原則的識別碼或結構已變更。套用前請重新載入或捨棄設定檔，編輯草稿不會重新繫結。
+Discard loaded profile	Descartar perfil carregado	丢弃已加载配置	捨棄已載入的設定檔
+Save current selected	Salvar seleção atual	保存当前选择	儲存目前選取項目
+Load into draft	Carregar no rascunho	加载到草稿	載入至草稿
+Preview selected bounds	Prévia dos limites	预览所选边界	預覽所選邊界
+Apply selected bounds	Aplicar limites selecionados	应用所选边界	套用所選邊界
+Undo selected profile	Desfazer perfil selecionado	撤销所选配置	復原所選設定檔
+Recover selected profile	Recuperar perfil selecionado	恢复所选配置	還原所選設定檔
+Save captures the current selected requests, not draft edits. Load only stages fields. Apply validates the whole range against fresh state. A new profile or individual edit replaces the previous profile Undo only when its first write launches. Grouped Undo restores only launched fields.	Salvar usa os pedidos atuais selecionados, não o rascunho. Carregar apenas prepara os campos. Aplicar valida toda a faixa com dados novos. Uma edição ou um novo perfil só substitui o histórico anterior ao iniciar a primeira gravação. Desfazer em grupo só restaura campos cuja gravação começou.	保存的是当前选定的请求，不含草稿。加载仅暂存字段。应用时会用最新状态验证整个范围。新配置或单项编辑只有在首次写入启动时才会替换之前的配置撤销记录。批量撤销仅恢复已启动写入的字段。	儲存的是目前選取的請求，不含草稿。載入僅暫存欄位。套用時會用最新狀態驗證整個範圍。新設定檔或單項編輯只有在首次寫入啟動時才會取代之前的設定檔復原記錄。批次復原僅還原已啟動寫入的欄位。
+Feedback request details	Detalhes dos pedidos de realimentação	反馈请求详情	回饋請求詳情
+Selected GPU: %s | %s	GPU selecionada: %s | %s	所选 GPU：%s | %s	所選 GPU：%s | %s
+Session-only configured ratios, not measured power or current. 100%% equals raw 4096. Ratios round to an unsigned 16-bit value; upper must be positive and lower must not exceed upper. Restore uses captured initial state, not a verified factory default. Undo / Restore preserves unrelated current fields and refuses a replaced selected field. Saved settings apply only by an explicit action; nothing is reapplied on startup or driver restart.	Razões configuradas só nesta sessão, sem medição de potência ou corrente. 100%% corresponde a 4096. As razões são arredondadas para 16 bits sem sinal. O limite superior deve ser positivo e o inferior não pode ultrapassá-lo. Restaurar usa a captura inicial, sem garantia de padrão de fábrica. Desfazer e Restaurar preservam os demais campos e recusam os campos selecionados substituídos. Aplique os ajustes salvos manualmente. Não há reaplicação ao iniciar ou reiniciar o driver.	这些比例仅针对本次会话，并非实测功耗或电流。100%% 对应原始值 4096。比例会舍入为 16 位无符号数。上限必须为正，下限不得高于上限。恢复使用初始采集值，未验证为出厂值。撤销或恢复会保留无关字段，拒绝已被替换的所选字段。已保存设置需手动应用，启动或重启驱动时不会重新应用。	這些比例僅針對本次工作階段，並非實測功耗或電流。100%% 對應原始值 4096。比例會捨入為 16 位元無號數。上限必須為正，下限不得高於上限。還原使用初始擷取值，未驗證為出廠值。復原或還原會保留無關欄位，拒絕已被取代的所選欄位。已儲存設定需手動套用，啟動或重新啟動驅動程式時不會重新套用。
+Read	Ler	读取	讀取
+An uncertain or replaced field needs Undo / Restore recovery before further edits.	Use Desfazer ou Restaurar para recuperar um campo incerto ou substituído antes de voltar a editar.	字段不确定或已被替换时，请先撤销或恢复再编辑。	欄位不確定或已被取代時，請先復原或還原再編輯。
+Lower feedback bound	Limite inferior	反馈下限	回饋下限
+Upper feedback bound	Limite superior	反馈上限	回饋上限
+Include in profile	Incluir no perfil	加入配置	加入設定檔
+Unavailable: %s	Indisponível: %s	不可用：%s	無法使用：%s
+Read feedback requests	Ler pedidos de realimentação	读取反馈请求	讀取回饋請求
+Captured rows retained. Read current requests before applying.	Linhas capturadas mantidas. Leia os pedidos atuais antes de aplicar.	已保留采集的行。应用前请读取当前请求。	已保留擷取的列。套用前請讀取目前請求。
+Policy	Política	策略	原則
+Read to discover policies	Ler para localizar políticas	读取以查找策略	讀取以尋找原則
+Ordinary policy request: %u %s | samples %u / %u	Pedido normal da política: %u %s | amostras %u / %u	常规策略请求：%u %s | 样本 %u / %u	一般原則請求：%u %s | 樣本 %u / %u
+Request: %.8g%% (raw %u) | reported default: %.8g%% (raw %u)	Pedido: %.8g%% (bruto %u) | padrão informado: %.8g%% (bruto %u)	请求：%.8g%%（原始值 %u）| 报告的默认值：%.8g%%（原始值 %u）	請求：%.8g%%（原始值 %u）| 回報的預設值：%.8g%%（原始值 %u）
+Adjustment (%)	Ajuste (%)	调整 (%)	調整 (%)
+Firmware feedback default	Realimentação padrão do firmware	固件默认反馈值	韌體預設回饋值
+Inspect saved feedback override	Ver substituição de realimentação salva	查看保存的反馈覆盖项	檢視已儲存的回饋覆寫項目
+Warning: This firmware fallback survives GPU resets and Windows reboots. Use Undo to restore the original feedback values.	Atenção! Este valor alternativo do firmware persiste após redefinir a GPU ou reiniciar o Windows. Use Desfazer para restaurar os valores originais.	警告：此固件回退值在 GPU 重置和 Windows 重启后仍会保留。请使用撤销恢复原始反馈值。	警告：此韌體備用值在 GPU 重設和 Windows 重新啟動後仍會保留。請使用復原來還原原始回饋值。
+Apply saves a persistent Windows registry override. Apply and Undo close Druta, refresh the selected GPU and clear its session tuning.	Aplicar salva uma substituição persistente no Registro do Windows. Aplicar e Desfazer fecham o Druta, reinicializam a GPU selecionada e limpam os ajustes da sessão.	应用会在 Windows 注册表中保存持久覆盖项。应用和撤销均会关闭 Druta，刷新选定 GPU 并清除本次会话的调校。	套用會在 Windows 登錄中儲存持續生效的覆寫項目。套用和復原都會關閉 Druta，重新整理所選 GPU 並清除本次工作階段的調校。
+Upper firmware bound	Limite superior do firmware	固件上限	韌體上限
+Lower firmware bound	Limite inferior do firmware	固件下限	韌體下限
+Requested firmware bound (%)	Limite solicitado ao firmware (%)	固件请求边界 (%)	韌體請求邊界 (%)
+Reset firmware draft	Redefinir rascunho	重置固件草稿	重設韌體草稿
+Loaded range: %s%% to %s%%	Faixa carregada: %s%% a %s%%	已加载范围：%s%% 至 %s%%	已載入範圍：%s%% 至 %s%%
+Rounded request: %s%% (Q12 %u)	Pedido arredondado: %s%% (Q12 %u)	舍入后请求：%s%% (Q12 %u)	捨入後請求：%s%% (Q12 %u)
+Loaded bounds changed. Reset the draft to use the latest values.	Os limites mudaram. Redefina o rascunho para usar os valores atuais.	已加载边界有变。重置草稿以使用最新值。	已載入邊界有變。重設草稿以使用最新值。
+Preview firmware default	Prévia do padrão do firmware	预览固件默认值	預覽韌體預設值
+Reviewed output image SHA-256: %s	SHA-256 da imagem de saída revisada: %s	已检查的输出镜像 SHA-256：%s	已檢查的輸出映像 SHA-256：%s
+Apply feedback default and refresh GPU	Aplicar padrão de realimentação e reinicializar GPU	应用默认反馈值并刷新 GPU	套用預設回饋值並重新整理 GPU
+Saved firmware override: policy %u, %s %s%% to %s%%	Substituição salva: política %u, %s %s%% a %s%%	已保存的固件覆盖项：策略 %u，%s %s%% 至 %s%%	已儲存的韌體覆寫項目：原則 %u，%s %s%% 至 %s%%
+lower	inferior	下限	下限
+upper	superior	上限	上限
+Activate saved feedback default and refresh GPU	Ativar padrão de realimentação salvo e reinicializar GPU	启用已保存的默认反馈值并刷新 GPU	啟用已儲存的預設回饋值並重新整理 GPU
+GPU unavailable. Undo uses the saved Windows device instance and verifies the restored defaults after refresh.	GPU indisponível. Desfazer usa a instância do dispositivo salva no Windows e verifica os padrões restaurados após a reinicialização.	GPU 不可用。撤销会使用已保存的 Windows 设备实例，刷新后验证恢复的默认值。	GPU 無法使用。復原會使用已儲存的 Windows 裝置執行個體，重新整理後驗證還原的預設值。
+Undo feedback override and refresh GPU	Desfazer substituição e reinicializar GPU	撤销反馈覆盖项并刷新 GPU	復原回饋覆寫項目並重新整理 GPU
+Another firmware override occupies this adapter.	Outra substituição de firmware ocupa esta placa.	此显卡已有其他固件覆盖项。	此顯示卡已有其他韌體覆寫項目。
+These act on this session's requests in every power-saving family.	Estas ações afetam os pedidos desta sessão em todos os grupos de economia de energia.	这些操作会影响本次会话所有节能组的请求。	這些操作會影響本次工作階段所有節能群組的請求。
+Read power saving	Ler economia de energia	读取节能设置	讀取節能設定
+ [stale]	 [desatualizado]	 [已过期]	 [已過期]
+Raw %u / %u; applied %u / %u us	Bruto %u / %u, aplicado %u / %u us	原始值 %u / %u，已应用 %u / %u us	原始值 %u / %u，已套用 %u / %u us
+Threshold readings unavailable	Limiares indisponíveis	阈值读数不可用	閾值讀數無法使用
+Request us	Pedir us	请求 us	請求 us
+Aggregate: %s	Conjunto: %s	汇总：%s	彙總：%s
+enabled	ativado	已启用	已啟用
+disabled	desativado	已禁用	已停用
+This app: %s	Este app: %s	本程序：%s	本程式：%s
+Allow	Permitir	允许	允許
+Disable	Desativar	禁用	停用
+unknown	desconhecido	未知	未知
+uncertain	incerto	不确定	不確定
+holds disable	mantém desativado	持有禁用请求	持有停用請求
+released	liberado	已释放	已釋放
+Hold disable	Manter desativado	保持禁用	維持停用
+Restore initial	Restaurar inicial	恢复初始值	還原初始值
+A power-saving request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.	Um pedido de economia de energia precisa ser recuperado. Use Desfazer, recuperação e perfis no fim desta seção.	节能请求需要恢复。请在本节末尾的“撤销、恢复和配置”中处理。	節能請求需要還原。請在本節末尾的「復原、還原與設定檔」中處理。
+Release owned power-saving requests	Liberar pedidos próprios de economia	释放所持节能请求	釋放所持節能請求
+Undo power-saving request	Desfazer pedido de economia	撤销节能请求	復原節能請求
+Recover power-saving request	Recuperar pedido de economia	恢复节能请求	還原節能請求
+Save power-saving profile	Salvar perfil de economia	保存节能配置	儲存節能設定檔
+Load power-saving profile	Carregar perfil de economia	加载节能配置	載入節能設定檔
+Staged requests apply individually; Undo restores the previous edit	Aplique cada pedido individualmente. Desfazer restaura a edição anterior.	暂存的请求需逐项应用。撤销可恢复上次编辑。	暫存的請求需逐項套用。復原可還原上次編輯。
+Staged family %u / controller %u: %u	Grupo %u / controlador %u preparado: %u	暂存组 %u / 控制器 %u：%u	暫存群組 %u / 控制器 %u：%u
+Discard staged power-saving profile	Descartar perfil de economia preparado	丢弃暂存的节能配置	捨棄暫存的節能設定檔
+%u staged requests; apply each under its family.	%u pedidos preparados. Aplique cada um no grupo correspondente.	已暂存 %u 个请求，请在各组内单独应用。	已暫存 %u 個請求，請在各群組內單獨套用。
+Save a selection of requests	Salvar pedidos selecionados	保存所选请求	儲存所選請求
+Restore initial requests	Restaurar pedidos iniciais	恢复初始请求	還原初始請求
+Power-saving details	Detalhes de economia de energia	节能详情	節能詳情
+Idle threshold (µs)	Limiar de ociosidade (µs)	空闲阈值 (µs)	閒置閾值 (µs)
+Unlock controls to request, release or restore. Reading is available while locked.	Desbloqueie para solicitar, liberar ou restaurar. É possível ler com os controles bloqueados.	解锁后可请求、释放或恢复。锁定时仍可读取。	解鎖後可請求、釋放或還原。鎖定時仍可讀取。
+Staged %s: %u us	Preparado %s: %u us	暂存 %s：%u us	暫存 %s：%u us
+Staged %s: %s	Preparado %s: %s	暂存 %s：%s	暫存 %s：%s
+release	liberar	释放	釋放
+BIOS power and current definitions	Potência e corrente definidas no BIOS	BIOS 功耗和电流定义	BIOS 功耗與電流定義
+Read-only minimum, rated and maximum values stored in the selected BIOS.	Valores mínimo, nominal e máximo salvos no BIOS selecionado. Somente leitura.	所选 BIOS 中保存的最小值、额定值和最大值，只读。	所選 BIOS 中儲存的最小值、額定值與最大值，唯讀。
+Showing the previous BIOS capture. %s	Mostrando a captura anterior do BIOS. %s	当前显示上次 BIOS 采集数据。%s	目前顯示上次 BIOS 擷取資料。%s
+The driver readback is stale. %s	A leitura do driver está desatualizada. %s	驱动读回值已过期。%s	驅動程式讀回值已過期。%s
+Awaiting fresh comparison	Aguardando comparação atualizada	等待最新比较结果	等待最新比較結果
+Driver type %u, channel %u\nMinimum %s\nRated %s\nMaximum %s	Driver tipo %u, canal %u\nMínimo %s\nNominal %s\nMáximo %s	驱动类型 %u，通道 %u\n最小值 %s\n额定值 %s\n最大值 %s	驅動程式類型 %u，通道 %u\n最小值 %s\n額定值 %s\n最大值 %s
+Read relationships	Ler relações	读取关联	讀取關聯
+Warning: Applied relationship weights survive GPU resets and Windows reboots. Use Remove override to restore the original weights.	Atenção! Os pesos aplicados persistem após redefinir a GPU ou reiniciar o Windows. Use Remover substituição para restaurar os pesos originais.	警告：应用后的关联权重在 GPU 重置和 Windows 重启后仍会保留。请使用移除覆盖项恢复原始权重。	警告：套用後的關聯權重在 GPU 重設和 Windows 重新啟動後仍會保留。請使用移除覆寫項目還原原始權重。
+Preview changes no settings.	A prévia não altera os ajustes.	预览不会更改设置。	預覽不會變更設定。
+Relationship / target	Relação / alvo	关联 / 目标	關聯 / 目標
+Current multiplier	Multiplicador atual	当前倍率	目前倍率
+Staged multiplier	Multiplicador preparado	暂存倍率	暫存倍率
+Status	Estado	状态	狀態
+%u -> policy %u	%u -> política %u	%u -> 策略 %u	%u -> 原則 %u
+Channel %u | %s	Canal %u | %s	通道 %u | %s	通道 %u | %s
+power	potência	功耗	功耗
+Unavailable	Indisponível	不可用	無法使用
+Preview selected weights	Prévia dos pesos selecionados	预览所选权重	預覽所選權重
+Relationship %u: %.14g -> %.14g	Relação %u: %.14g -> %.14g	关联 %u：%.14g -> %.14g	關聯 %u：%.14g -> %.14g
+Registry records to add: %zu	Entradas a adicionar ao Registro: %zu	要添加的注册表项：%zu	要新增的登錄項目：%zu
+Apply closes Druta, refreshes this GPU and reopens a fresh session. Ordinary tuning is cleared.	Aplicar fecha o Druta, reinicializa a GPU e abre uma nova sessão. Os ajustes normais são apagados.	应用会关闭 Druta，刷新 GPU 并重新打开新会话。常规调校将被清除。	套用會關閉 Druta，重新整理 GPU 並重新開啟工作階段。一般調校將被清除。
+Apply preview and refresh GPU	Aplicar prévia e reinicializar GPU	应用预览并刷新 GPU	套用預覽並重新整理 GPU
+Preview details	Detalhes da prévia	预览详情	預覽詳情
+Image before: %s	Imagem anterior: %s	原镜像：%s	原映像：%s
+Image after: %s	Imagem posterior: %s	新镜像：%s	新映像：%s
+Adapter: %s	Placa: %s	显卡：%s	顯示卡：%s
+%s: %zu bytes	%s: %zu bytes	%s：%zu 字节	%s：%zu 位元組
+Saved override: %s | %s	Substituição salva: %s | %s	已保存的覆盖项：%s | %s	已儲存的覆寫項目：%s | %s
+Verify saved override	Verificar substituição salva	验证已保存的覆盖项	驗證已儲存的覆寫項目
+Activate saved preview and refresh GPU	Ativar prévia salva e reinicializar GPU	启用已保存的预览并刷新 GPU	啟用已儲存的預覽並重新整理 GPU
+Remove override and refresh GPU	Remover substituição e reinicializar GPU	移除覆盖项并刷新 GPU	移除覆寫項目並重新整理 GPU
+Recovery restores only this override's registry records. Refresh closes and reopens Druta without replaying tuning.	A recuperação só restaura as entradas desta substituição no Registro. A reinicialização fecha e reabre o Druta sem reaplicar ajustes.	恢复仅还原此覆盖项的注册表记录。刷新会关闭并重新打开 Druta，不重新应用调校。	還原僅回復此覆寫項目的登錄記錄。重新整理會關閉並重新開啟 Druta，不重新套用調校。
+Configured relationship references	Referências de relações configuradas	已配置的关联引用	已設定的關聯參照
+Policy %u: %s | %u..%u	Política %u: %s | %u..%u	策略 %u：%s | %u..%u	原則 %u：%s | %u..%u
+unknown flags	sinalizadores desconhecidos	未知标志	未知旗標
+Policy %u -> relationship %u	Política %u -> relação %u	策略 %u -> 关联 %u	原則 %u -> 關聯 %u
+Policy %u -> %u..%u	Política %u -> %u..%u	策略 %u -> %u..%u	原則 %u -> %u..%u
+Preview the board maximum against the live policy and NVML constraints. Applying the override refreshes the selected GPU.	Compare o máximo da placa com a política atual e os limites NVML. Aplicar a substituição reinicializa a GPU selecionada.	对照实时策略和 NVML 限制预览整卡上限。应用覆盖项会刷新选定 GPU。	對照即時原則和 NVML 限制預覽整卡上限。套用覆寫項目會重新整理所選 GPU。
+EXPERIMENTAL — Maxwell BIOS power-table maximum	EXPERIMENTAL — Máximo da tabela de potência do BIOS Maxwell	实验性 — Maxwell BIOS 功耗表上限	實驗性 — Maxwell BIOS 功耗表上限
+Changes a selected ROM policy through a driver override, then refreshes the selected GPU. It does not flash the BIOS. The request persists until Remove verifies the original image. A larger configured limit is not proof of greater physical power delivery.	Substitui a política da ROM selecionada pelo driver e reinicializa a GPU. Não grava o BIOS. O pedido persiste até Remover verificar a imagem original. Um limite configurado maior não comprova maior fornecimento físico de energia.	通过驱动覆盖项更改所选 ROM 策略并刷新选定 GPU，不刷写 BIOS。请求会一直保留，直至移除操作验证原始镜像。提高配置上限并不能证明实际供电能力提高。	透過驅動程式覆寫項目變更所選 ROM 原則並重新整理所選 GPU，不刷寫 BIOS。請求會一直保留，直到移除操作驗證原始映像。提高設定上限並不能證明實際供電能力提高。
+Read board maximum	Ler máximo da placa	读取整卡上限	讀取整卡上限
+Read Maxwell power table	Ler tabela de potência Maxwell	读取 Maxwell 功耗表	讀取 Maxwell 功耗表
+Policy %u: minimum %.3f W, rated %.3f W, maximum %.3f W	Política %u: mínimo %.3f W, nominal %.3f W, máximo %.3f W	策略 %u：最小 %.3f W，额定 %.3f W，最大 %.3f W	原則 %u：最小 %.3f W，額定 %.3f W，最大 %.3f W
+Board maximum range: %d to %d W	Faixa máxima da placa: %d a %d W	整卡上限范围：%d 至 %d W	整卡上限範圍：%d 至 %d W
+Experiment range: %d..%d W (at most 10%% above this image's maximum)	Faixa experimental: %d..%d W (até 10%% acima do máximo da imagem)	实验范围：%d..%d W（最多高于此镜像上限 10%%）	實驗範圍：%d..%d W（最多高於此映像上限 10%%）
+Maximum (W)	Máximo (W)	最大值 (W)	最大值 (W)
+Initial	Inicial	初始	初始
+Validate local draft	Validar rascunho local	验证本地草稿	驗證本機草稿
+Preview maximum	Prévia do máximo	预览上限	預覽上限
+Enter a whole W value inside the displayed range.	Digite um valor inteiro em W na faixa indicada.	请输入所示范围内的整数瓦数。	請輸入所示範圍內的整數瓦數。
+Validated local draft: %.3f W	Rascunho local validado: %.3f W	已验证本地草稿：%.3f W	已驗證本機草稿：%.3f W
+Inspect saved experiment	Ver experimento salvo	查看已保存的实验	檢視已儲存的實驗
+Warning: This maximum-power override survives GPU resets and Windows reboots. Use Remove and restore original to undo it.	Atenção! A substituição de potência máxima persiste após redefinir a GPU ou reiniciar o Windows. Use Remover e restaurar original para desfazer.	警告：最大功耗覆盖项在 GPU 重置和 Windows 重启后仍会保留。请用“移除并恢复原始值”撤销。	警告：最大功耗覆寫項目在 GPU 重設和 Windows 重新啟動後仍會保留。請用「移除並還原原始值」復原。
+Original image SHA-256: %s	SHA-256 da imagem original: %s	原始镜像 SHA-256：%s	原始映像 SHA-256：%s
+Expected image SHA-256: %s	SHA-256 da imagem esperada: %s	预期镜像 SHA-256：%s	預期映像 SHA-256：%s
+Apply experiment and refresh GPU	Aplicar experimento e reinicializar GPU	应用实验设置并刷新 GPU	套用實驗設定並重新整理 GPU
+Saved experiment: %s | %s	Experimento salvo: %s | %s	已保存的实验：%s | %s	已儲存的實驗：%s | %s
+Verify saved experiment	Verificar experimento salvo	验证已保存的实验	驗證已儲存的實驗
+Activate saved experiment	Ativar experimento salvo	启用已保存的实验	啟用已儲存的實驗
+Remove and restore original	Remover e restaurar original	移除并恢复原始值	移除並還原原始值
+Undo and Recover act on this session's last REL bound, constant or switch-delay request, whichever subsection it was in. Apply a staged profile under each subsection.	Desfazer e Recuperar atuam no último pedido de limite REL, constante ou atraso de comutação da sessão, em qualquer subseção. Aplique o perfil preparado em cada subseção.	撤销和恢复针对本次会话最后的 REL 边界、常量或切换延迟请求，不限小节。请在各小节内应用暂存的配置。	復原與還原針對本次工作階段最後的 REL 邊界、常數或切換延遲請求，不限小節。請在各小節內套用暫存的設定檔。
+Loaded voltage bounds, constants & switch delays	Limites de tensão, constantes e atrasos carregados	已加载的电压边界、常量和切换延迟	已載入的電壓邊界、常數與切換延遲
+Equation definitions and switch-delay requests apply to this driver session. Reported policy is an independent observation; physical voltage and switching latency are not measured.	As equações e os pedidos de atraso valem para esta sessão do driver. A política informada é uma observação independente. Não há medição de tensão física nem de latência de comutação.	方程定义和切换延迟请求仅针对本次驱动会话。报告的策略为独立观测值，未测量实际电压和切换延迟。	方程式定義與切換延遲請求僅針對本次驅動程式工作階段。回報的原則為獨立觀測值，未測量實際電壓與切換延遲。
+Read voltage definitions	Ler definições de tensão	读取电压定义	讀取電壓定義
+Read voltage device delays	Ler atrasos de tensão	读取电压设备延迟	讀取電壓裝置延遲
+Device %u, domain %u, operation %u	Dispositivo %u, domínio %u, operação %u	设备 %u，域 %u，操作 %u	裝置 %u，域 %u，操作 %u
+Loaded: %lld %s%s	Carregado: %lld %s%s	已加载：%lld %s%s	已載入：%lld %s%s
+Loaded: unavailable	Carregado: indisponível	加载值：不可用	載入值：無法使用
+Loaded lower bound: %lld uV	Limite inferior carregado: %lld uV	已加载下限：%lld uV	已載入下限：%lld uV
+Independently reported policy: %.3f mV	Política informada separadamente: %.3f mV	单独报告的策略：%.3f mV	獨立回報的原則：%.3f mV
+Delay (us)	Atraso (us)	延迟 (us)	延遲 (us)
+Upper / constant (uV)	Superior / constante (uV)	上限 / 常量 (uV)	上限 / 常數 (uV)
+Lower (uV)	Inferior (uV)	下限 (uV)	下限 (uV)
+Apply upper	Aplicar superior	应用上限	套用上限
+Apply selected	Aplicar seleção	应用所选项	套用所選項目
+Apply both bounds	Aplicar ambos	应用上下限	套用上下限
+Fix both bounds	Fixar ambos	固定上下限	固定上下限
+Use current	Usar atual	使用当前值	使用目前值
+Restore current ROM definition	Restaurar definição atual da ROM	恢复当前 ROM 定义	還原目前 ROM 定義
+Draft binding changed. Use current before editing this control again.	O vínculo do rascunho mudou. Use o valor atual antes de editar novamente.	草稿绑定已更改。再次编辑此控件前请使用当前值。	草稿繫結已變更。再次編輯此控制項前請使用目前值。
+Loaded VFE definitions (read-only ordinals)	Definições VFE carregadas (índices só para leitura)	已加载 VFE 定义（只读序号）	已載入 VFE 定義（唯讀序號）
+Stale: these are retained last-good definitions; current equation capture failed.	Dados desatualizados. Falha ao capturar as equações. Mostrando as últimas definições válidas.	数据已过期。当前方程采集失败，保留上次有效定义。	資料已過期。目前方程式擷取失敗，保留上次有效定義。
+Ordinals and numeric types do not identify a semantic REL/ALT/OV/VMIN role. Current ROM graph and independent policy receipts are required before semantic editing.	Índices e tipos numéricos não identificam a função REL/ALT/OV/VMIN. É preciso confirmar o grafo da ROM atual e obter registros independentes de política antes de editar por função.	序号和数值类型无法确定 REL/ALT/OV/VMIN 的语义角色。按角色编辑前需要当前 ROM 关系图和独立策略凭据。	序號和數值類型無法確定 REL/ALT/OV/VMIN 的語意角色。依角色編輯前需要目前 ROM 關聯圖與獨立原則憑據。
+Index	Índice	索引	索引
+Type / next	Tipo / próximo	类型 / 下一个	類型 / 下一個
+Lower uV	Inferior uV	下限 uV	下限 uV
+Upper uV	Superior uV	上限 uV	上限 uV
+Qualification	Validação	验证状态	驗證狀態
+A voltage limit request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.	Um pedido de limite de tensão precisa ser recuperado. Use Desfazer, recuperação e perfis no fim desta seção.	电压限制请求需要恢复。请在本节末尾的“撤销、恢复和配置”中处理。	電壓限制請求需要還原。請在本節末尾的「復原、還原與設定檔」中處理。
+Save selected voltage profile...	Salvar perfil de tensão selecionado...	保存所选电压配置...	儲存所選電壓設定檔...
+Load voltage profile...	Carregar perfil de tensão...	加载电压配置...	載入電壓設定檔...
+Staged profile: %u selected requests	Perfil preparado: %u pedidos selecionados	暂存配置：已选 %u 个请求	暫存設定檔：已選 %u 個請求
+Target %u/%u/%u: %lld%s	Alvo %u/%u/%u: %lld%s	目标 %u/%u/%u：%lld%s	目標 %u/%u/%u：%lld%s
+  Lower: %lld uV	  Inferior: %lld uV	  下限：%lld uV	  下限：%lld uV
+Apply staged voltage profile	Aplicar perfil de tensão preparado	应用暂存的电压配置	套用暫存的電壓設定檔
+Apply staged requests	Aplicar pedidos preparados	应用暂存的请求	套用暫存的請求
+Undo voltage limits	Desfazer limites de tensão	撤销电压限制	復原電壓限制
+Recover selected voltage limit	Recuperar limite de tensão selecionado	恢复所选电压限制	還原所選電壓限制
+Unlock controls for writes. Inspection and profile staging remain read-only.	Desbloqueie para gravar. A inspeção e a preparação de perfis são somente leitura.	解锁后可写入。检查和暂存配置仍为只读操作。	解鎖後可寫入。檢查和暫存設定檔仍為唯讀操作。
+Read device delays	Ler atrasos do dispositivo	读取设备延迟	讀取裝置延遲
+Save bounds profile	Salvar perfil de limites	保存边界配置	儲存邊界設定檔
+Save delays profile	Salvar perfil de atrasos	保存延迟配置	儲存延遲設定檔
+Save constants profile	Salvar perfil de constantes	保存常量配置	儲存常數設定檔
+Bound value (mV)	Limite (mV)	边界值 (mV)	邊界值 (mV)
+Delay request (us)	Atraso solicitado (us)	延迟请求 (us)	延遲請求 (us)
+Value (mV)	Valor (mV)	数值 (mV)	數值 (mV)
+Apply delay now	Aplicar atraso agora	立即应用延迟	立即套用延遲
+Restore initial upper	Restaurar limite superior inicial	恢复初始上限	還原初始上限
+Restore initial delay	Restaurar atraso inicial	恢复初始延迟	還原初始延遲
+Restore initial value	Restaurar valor inicial	恢复初始值	還原初始值
+Restore BIOS bounds	Restaurar limites do BIOS	恢复 BIOS 边界	還原 BIOS 邊界
+Restore BIOS value	Restaurar valor do BIOS	恢复 BIOS 值	還原 BIOS 值
+Lower bound (mV)	Limite inferior (mV)	下限 (mV)	下限 (mV)
+Target 	Alvo 	目标 	目標\s
+, lower 	, inferior 	，下限 	，下限\s
+Rail 	Linha 	供电轨 	電源軌\s
+ offset: 	 ajuste: 	 偏移： 	 偏移：\s
+: unavailable	: indisponível	：不可用	：無法使用
+Read offsets	Ler ajustes	读取偏移	讀取偏移
+Offset (mV)	Ajuste (mV)	偏移 (mV)	偏移 (mV)
+Save offset profile	Salvar perfil de ajustes	保存偏移配置	儲存偏移設定檔
+Load offset profile...	Carregar perfil de ajustes...	加载偏移配置...	載入偏移設定檔...
+Staged offsets: %zu selected fields	Ajustes preparados: %zu campos selecionados	暂存偏移：已选 %zu 个字段	暫存偏移：已選 %zu 個欄位
+Rail %u %s: %s mV	Linha %u %s: %s mV	供电轨 %u %s：%s mV	電源軌 %u %s：%s mV
+Apply staged offsets	Aplicar ajustes preparados	应用暂存的偏移	套用暫存的偏移
+Discard staged offsets	Descartar ajustes preparados	丢弃暂存的偏移	捨棄暫存的偏移
+An offset request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.	Um pedido de ajuste precisa ser recuperado. Use Desfazer, recuperação e perfis no fim desta seção.	偏移请求需要恢复。请在本节末尾的“撤销、恢复和配置”中处理。	偏移請求需要還原。請在本節末尾的「復原、還原與設定檔」中處理。
+Read requests	Ler pedidos	读取请求	讀取請求
+Save requests profile	Salvar perfil de pedidos	保存请求配置	儲存請求設定檔
+A voltage request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.	Um pedido de tensão precisa ser recuperado. Use Desfazer, recuperação e perfis no fim desta seção.	电压请求需要恢复。请在本节末尾的“撤销、恢复和配置”中处理。	電壓請求需要還原。請在本節末尾的「復原、還原與設定檔」中處理。
+Read voltage requests	Ler pedidos de tensão	读取电压请求	讀取電壓請求
+Admission: %s | inventory: %s	Permissão: %s | inventário: %s	准入：%s | 清单：%s	允許狀態：%s | 清單：%s
+unreadable	ilegível	无法读取	無法讀取
+complete	completo	完整	完整
+partial / unreadable	parcial / ilegível	部分 / 无法读取	部分 / 無法讀取
+Readback (mV)	Leitura (mV)	读回值 (mV)	讀回值 (mV)
+Stage (mV)	Preparar (mV)	暂存 (mV)	暫存 (mV)
+Threshold unverified	Limiar não verificado	阈值未验证	閾值未驗證
+Save selected requests profile	Salvar perfil dos pedidos selecionados	保存所选请求配置	儲存所選請求設定檔
+Load requests profile	Carregar perfil de pedidos	加载请求配置	載入請求設定檔
+Staged profile: %zu selected fields	Perfil preparado: %zu campos selecionados	暂存配置：已选 %zu 个字段	暫存設定檔：已選 %zu 個欄位
+Staged voltage requests	Pedidos de tensão preparados	暂存的电压请求	暫存的電壓請求
+VCRIT low	VCRIT baixo	VCRIT 低	VCRIT 低
+VCRIT high	VCRIT alto	VCRIT 高	VCRIT 高
+Discard staged profile	Descartar perfil preparado	丢弃暂存的配置	捨棄暫存的設定檔
+Undo voltage requests	Desfazer pedidos de tensão	撤销电压请求	復原電壓請求
+Recover selected voltage requests	Recuperar pedidos selecionados	恢复所选电压请求	還原所選電壓請求
+Policy scaffold offsets	Ajustes da estrutura de políticas	策略框架偏移	原則架構偏移
+Read installed offsets	Ler ajustes instalados	读取已安装的偏移	讀取已安裝的偏移
+Offset / reported (mV)	Ajuste / informado (mV)	偏移 / 报告值 (mV)	偏移 / 回報值 (mV)
+Policy %s	Política %s	策略 %s	原則 %s
+Save selected offsets profile	Salvar perfil dos ajustes selecionados	保存所选偏移配置	儲存所選偏移設定檔
+Load offsets profile	Carregar perfil de ajustes	加载偏移配置	載入偏移設定檔
+Review staged offsets	Revisar ajustes preparados	检查暂存的偏移	檢查暫存的偏移
+Undo installed offsets	Desfazer ajustes instalados	撤销已安装的偏移	復原已安裝的偏移
+Recover installed offsets	Recuperar ajustes instalados	恢复已安装的偏移	還原已安裝的偏移
+Signed definition requests; reported policy is not measured voltage.	Pedidos de definição com sinal. A política informada não mede a tensão.	定义请求带符号。报告的策略不是实测电压。	定義請求帶正負號。回報的原則並非實測電壓。
+Voltage table details	Detalhes da tabela de tensão	电压表详情	電壓表詳情
+Signed whole-microvolt software requests, shown in mV. Readback is not measured voltage; VCRIT effective thresholds remain unverified. Every Apply preserves boost, the other five fields and every other active rail from a fresh complete capture. Admission is separate and is never enabled here. Initial means this session's first qualified read. Profiles load as drafts and require explicit Apply; no startup or post-reset replay occurs.	Pedidos de software em µV inteiros com sinal, exibidos em mV. A leitura não mede tensão. Os limiares efetivos de VCRIT não foram verificados. Cada aplicação preserva boost, os outros cinco campos e todas as demais linhas ativas de uma captura completa nova. A permissão é separada e nunca é ativada aqui. Inicial indica a primeira leitura válida da sessão. Perfis carregados exigem aplicação explícita e não são reaplicados ao iniciar ou após redefinir.	软件请求单位为有符号整数 µV，以 mV 显示。读回值不是实测电压，VCRIT 有效阈值未经验证。每次应用均从最新完整采集保留 boost、其余五个字段和所有其他活动供电轨。准入开关独立控制，此处不会启用。初始值为本次会话首次合格读数。配置仅作为草稿加载，需手动应用，启动或重置后不会重新应用。	軟體請求單位為有號整數 µV，以 mV 顯示。讀回值並非實測電壓，VCRIT 有效閾值未經驗證。每次套用均從最新完整擷取保留 boost、其餘五個欄位與所有其他作用中的電源軌。允許開關獨立控制，此處不會啟用。初始值為本次工作階段首次合格讀數。設定檔僅作為草稿載入，需手動套用，啟動或重設後不會重新套用。
+Offsets and rail requests keep separate Undo and recovery. Each acts on this session's last request in its own family.	Ajustes e pedidos por linha têm ações de desfazer e recuperação separadas. Cada ação afeta o último pedido da sessão no respectivo grupo.	偏移和供电轨请求分别撤销和恢复。每项操作仅针对本次会话相应组的最后一个请求。	偏移與電源軌請求分別復原與還原。每項操作僅針對本次工作階段相應群組的最後一個請求。
+%s: initial %s	%s: inicial %s	%s：初始 %s	%s：初始 %s
+Voltage requests & VF policies	Pedidos de tensão e políticas VF	电压请求和 VF 策略	電壓請求與 VF 原則
+Undo and Recover act on this session's last voltage-request or VF policy edit, whichever subsection it was in. Apply a staged profile under its subsection.	Desfazer e Recuperar afetam o último pedido de tensão ou ajuste de política VF desta sessão, em qualquer subseção. Aplique um perfil preparado na subseção correspondente.	撤销和恢复针对本次会话最后的电压请求或 VF 策略编辑，不限小节。请在对应小节应用暂存的配置。	復原和還原針對本次工作階段最後的電壓請求或 VF 原則編輯，不限小節。請在對應小節套用暫存的設定檔。
+Read voltage policies	Ler políticas de tensão	读取电压策略	讀取電壓原則
+Session-only settings	Ajustes só desta sessão	仅本次会话的设置	僅本次工作階段的設定
+Current: %s%s	Atual: %s%s	当前：%s%s	目前：%s%s
+ (stale / unavailable)	 (desatualizado / indisponível)	 （过期 / 不可用）	 （過期 / 無法使用）
+Current: unavailable	Atual: indisponível	当前：不可用	目前：無法使用
+Requested	Solicitado	请求值	請求值
+Request captured initial	Solicitar valor inicial	请求初始采集值	請求初始擷取值
+Captured: %s	Capturado: %s	采集值：%s	擷取值：%s
+Include in policy profile	Incluir no perfil de políticas	加入策略配置	加入原則設定檔
+Undo voltage policy	Desfazer política de tensão	撤销电压策略	復原電壓原則
+Recover selected policy	Recuperar política selecionada	恢复所选策略	還原所選原則
+A voltage policy request needs recovery. Recover it under Undo, recovery and profiles at the end of this section.	Um pedido de política de tensão precisa ser recuperado. Use Desfazer, recuperação e perfis no fim desta seção.	电压策略请求需要恢复。请在本节末尾的“撤销、恢复和配置”中处理。	電壓原則請求需要還原。請在本節末尾的「復原、還原與設定檔」中處理。
+Unlock controls to apply, restore or recover. Reading is available while locked.	Desbloqueie para aplicar, restaurar ou recuperar. É possível ler com os controles bloqueados.	解锁后可应用、还原或恢复。锁定时仍可读取。	解鎖後可套用、復原或還原。鎖定時仍可讀取。
+The driver did not confirm the previous state. Request captured initial applies the value recorded at this session's first qualified read.	O driver não confirmou o estado anterior. Solicitar valor inicial aplica a primeira leitura válida registrada nesta sessão.	驱动未确认上一个状态。“请求初始采集值”会应用本次会话的首次合格读数。	驅動程式未確認上一個狀態。「請求初始擷取值」會套用本次工作階段的首次合格讀數。
+Save selected policy profile...	Salvar perfil de políticas selecionado...	保存所选策略配置...	儲存所選原則設定檔...
+Load policy profile...	Carregar perfil de políticas...	加载策略配置...	載入原則設定檔...
+Save admission separately from monotonicity / smoothing.	Salve a permissão separada da monotonicidade e da suavização.	准入开关与单调性、平滑设置分开保存。	允許開關與單調性、平滑設定分開儲存。
+Save a selection of policies	Salvar políticas selecionadas	保存所选策略	儲存所選原則
+Staged policy requests:	Pedidos de política preparados	暂存的策略请求	暫存的原則請求
+Apply staged policy profile	Aplicar perfil de políticas preparado	应用暂存的策略配置	套用暫存的原則設定檔
+Discard staged policy profile	Descartar perfil de políticas preparado	丢弃暂存的策略配置	捨棄暫存的原則設定檔
+Policy details	Detalhes da política	策略详情	原則詳情
+Initial is the first qualified reading in this adapter session. Readback verifies the driver's requested flags; their physical effect has not been established.	Inicial é a primeira leitura válida desta sessão da placa. A leitura confirma os sinalizadores pedidos ao driver, sem comprovar seu efeito físico.	初始值为此显卡本次会话的首次合格读数。读回值仅验证驱动的请求标志，实际效果尚未确定。	初始值為此顯示卡本次工作階段的首次合格讀數。讀回值僅驗證驅動程式的請求旗標，實際效果尚未確定。
+An On/Off reading cannot reveal another program's identical request, or a value changed and then changed back between reads.	Uma leitura ligado/desligado não revela um pedido idêntico de outro programa nem uma alteração revertida entre leituras.	开关读数无法识别其他程序的相同请求，也无法识别两次读取之间已改回的值。	開關讀數無法識別其他程式的相同請求，也無法識別兩次讀取之間已改回的值。
+Profiles save selected Boolean requests and load as drafts. Admission and VF flags use separate transactions. No startup or post-reset application occurs.	Perfis salvam os pedidos booleanos selecionados e carregam rascunhos. Permissão e sinalizadores VF usam operações separadas. Nada é reaplicado ao iniciar ou redefinir.	配置保存所选布尔请求，并作为草稿加载。准入和 VF 标志分开处理。启动或重置后不会自动应用。	設定檔儲存所選布林請求，並作為草稿載入。允許開關與 VF 旗標分開處理。啟動或重設後不會自動套用。
+Read voltage-request gate	Ler permissão de tensão	读取电压请求开关	讀取電壓請求開關
+Read VF policies	Ler políticas VF	读取 VF 策略	讀取 VF 原則
+Save gate profile	Salvar perfil de permissão	保存开关配置	儲存開關設定檔
+Save VF policies profile	Salvar perfil de políticas VF	保存 VF 策略配置	儲存 VF 原則設定檔
+Apply gate now	Aplicar permissão agora	立即应用开关	立即套用開關
+Apply policies now	Aplicar políticas agora	立即应用策略	立即套用原則
+Restore initial gate	Restaurar permissão inicial	恢复初始开关	還原初始開關
+Restore initial policies	Restaurar políticas iniciais	恢复初始策略	還原初始原則
+Both checks changed: each Apply sends one policy request; press it again for the other.	Ambas as opções mudaram. Cada clique em Aplicar envia uma política. Clique novamente para enviar a outra.	两项均已更改。每次应用仅发送一个策略请求，请再点击一次发送另一项。	兩項均已變更。每次套用僅傳送一個原則請求，請再點擊一次傳送另一項。
+Both checks differ from their initial values: each Restore sends one policy request; press it again for the other.	As duas opções diferem do valor inicial. Cada clique em Restaurar envia uma política. Clique novamente para enviar a outra.	两项均与初始值不同。每次恢复仅发送一个策略请求，请再点击一次发送另一项。	兩項均與初始值不同。每次還原僅傳送一個原則請求，請再點擊一次傳送另一項。
+GPU CLOCK LOCK	TRAVA DE CLOCK DA GPU	GPU 频率锁定	GPU 時脈鎖定
+NVML GPU and memory clock locks are unavailable on Kepler.	Kepler não oferece travas de clock NVML para GPU e memória.	Kepler 不支持 NVML GPU 和显存频率锁定。	Kepler 不支援 NVML GPU 與記憶體時脈鎖定。
+NVML GPU frequency locks are unavailable on Maxwell.\nUse Lock P0 and max fan for a performance-state hold.	Maxwell não oferece trava de frequência da GPU via NVML.\nUse Fixar P0 e ventoinha máxima para manter o estado de desempenho.	Maxwell 不支持 NVML GPU 频率锁定。\n使用“锁定 P0 并将风扇调至最大”保持性能状态。	Maxwell 不支援 NVML GPU 時脈鎖定。\n使用「鎖定 P0 並將風扇調至最大」維持效能狀態。
+NVML frequency locking is unavailable on Pascal.\nUse Ctrl+H on the V/F curve to hold a point.	Pascal não oferece trava de frequência via NVML.\nUse Ctrl+H na curva V/F para manter um ponto.	Pascal 不支持 NVML 频率锁定。\n请在 V/F 曲线上使用 Ctrl+H 保持某个点。	Pascal 不支援 NVML 時脈鎖定。\n請在 V/F 曲線上使用 Ctrl+H 維持某個點。
+%u-%u MHz lockable	%u-%u MHz disponíveis	可锁定 %u-%u MHz	可鎖定 %u-%u MHz
+Lockable range not read yet.	Faixa de trava ainda não lida.	尚未读取可锁定范围。	尚未讀取可鎖定範圍。
+min MHz	mín. MHz	最低 MHz	最低 MHz
+max MHz	máx. MHz	最高 MHz	最高 MHz
+Lock	Fixar	锁定	鎖定
+Lock max	Fixar máx.	锁定最高	鎖定最高
+Lock P0 and max fan	Fixar P0 e ventoinha máxima	锁定 P0 并将风扇调至最大	鎖定 P0 並將風扇調至最大
+Holds P0, verifies the hold, then sets fan duty to 100%.\nClock offsets, power and voltage settings stay as set.\n\nMaximum core boost is not guaranteed by a performance-state hold.\nThis is a performance-state hold, not maximum\nboost. It keeps memory in its top band for timing work.\n\nUndo last write restores the fan but leaves P0 held.\nRelease P0, Clocks > Release, Reset all, or exit drops\nthe hold. Fan duty stays manual until Auto or Reset all.\nIf setting the fan fails, a newly acquired hold is released.	Mantém P0, verifica o estado e ajusta a ventoinha para 100%.\nPreserva os ajustes de clock, potência e tensão.\n\nManter P0 não garante boost máximo do núcleo.\nA memória permanece na faixa mais alta para\najustar os timings.\n\nDesfazer a última gravação restaura a ventoinha e mantém P0.\nLiberar P0, Clocks > Liberar, Redefinir tudo ou sair solta P0.\nA ventoinha fica manual até Auto ou Redefinir tudo.\nSe o ajuste da ventoinha falhar, uma nova trava será liberada.	锁定并验证 P0，然后将风扇设为 100%。\n保留已有的频率偏移、功耗和电压设置。\n\n锁定性能状态不保证核心达到最高 boost。\n此操作让显存保持最高频段，便于调整时序。\n\n撤销上次写入会恢复风扇，但继续保持 P0。\n释放 P0、频率 > 释放、全部重置或退出可解除锁定。\n风扇将保持手动模式，直至选择自动或全部重置。\n如果风扇设置失败，将解除新获得的锁定。	鎖定並驗證 P0，然後將風扇設為 100%。\n保留既有的時脈偏移、功耗與電壓設定。\n\n鎖定效能狀態不保證核心達到最高 boost。\n此操作讓記憶體維持最高頻段，方便調整時序。\n\n復原上次寫入會還原風扇，但繼續維持 P0。\n釋放 P0、時脈 > 釋放、全部重設或結束可解除鎖定。\n風扇會維持手動模式，直到選擇自動或全部重設。\n如果風扇設定失敗，將解除新取得的鎖定。
+\nManual fan control is unavailable; P0 + fan will not start.	\nSem controle manual da ventoinha, P0 + ventoinha não inicia.	\n风扇手动控制不可用，无法启动 P0 + 风扇。	\n風扇手動控制無法使用，無法啟動 P0 + 風扇。
+Release P0	Liberar P0	释放 P0	釋放 P0
+Clock requests	Pedidos de clock	频率请求	時脈請求
+UUID unavailable	UUID indisponível	UUID 不可用	UUID 無法使用
+Session-only. Acquiring a lock first releases this app's other owned clock controls.	Só nesta sessão. Antes de fixar, o app libera os outros controles de clock que mantém.	仅本次会话有效。锁定前先释放本程序持有的其他频率控制。	僅本次工作階段有效。鎖定前先釋放本程式持有的其他時脈控制。
+Read clock capabilities	Ler recursos de clock	读取频率功能	讀取時脈功能
+Captured lockable lists are retained; current capability read is unverified. Retry before applying.	Listas anteriores de travas mantidas. A leitura dos recursos atuais não foi confirmada. Tente de novo antes de aplicar.	已保留之前的可锁定列表，当前功能读取未验证。请重试后再应用。	已保留先前的可鎖定清單，目前功能讀取未驗證。請重試後再套用。
+Current frequency request: [%u..%u] MHz	Pedido atual: [%u..%u] MHz	当前频率请求：[%u..%u] MHz	目前時脈請求：[%u..%u] MHz
+Current frequency request: unlocked	Pedido atual: sem trava	当前频率请求：未锁定	目前時脈請求：未鎖定
+Current frequency request: unreadable (not assumed unlocked)	Pedido atual: ilegível (não se presume liberado)	当前频率请求：无法读取（不假定已解锁）	目前時脈請求：無法讀取（不假設已解鎖）
+This session owns %s%s%s	Esta sessão mantém %s%s%s	本次会话持有 %s%s%s	本次工作階段持有 %s%s%s
+NVML frequency request	Pedido de frequência NVML	NVML 频率请求	NVML 時脈請求
+Minimum MHz	Mínimo MHz	最低 MHz	最低 MHz
+Maximum MHz	Máximo MHz	最高 MHz	最高 MHz
+Apply frequency range	Aplicar faixa de frequência	应用频率范围	套用時脈範圍
+Lock maximum reported clock	Fixar clock máximo informado	锁定报告的最高频率	鎖定回報的最高時脈
+Reported lockable bounds: %u..%u MHz	Faixa de trava informada: %u..%u MHz	报告的可锁定范围：%u..%u MHz	回報的可鎖定範圍：%u..%u MHz
+Requests snap DOWN to the top-memory table. Its maximum is not the V/F boost ceiling.	Os pedidos são arredondados para BAIXO na tabela do clock de memória mais alto. O máximo da tabela não é o teto de boost V/F.	请求向下取整到最高显存频率表中的值。该表上限并非 V/F boost 上限。	請求向下取整到最高記憶體時脈表中的值。該表上限並非 V/F boost 上限。
+Current core %.3f MHz is above the lockable maximum %u MHz; lock-max would step it down.	O núcleo está a %.3f MHz, acima do máximo de %u MHz. Fixar no máximo reduziria o clock.	当前核心 %.3f MHz 高于可锁定的最高值 %u MHz，锁定最高值会降频。	目前核心 %.3f MHz 高於可鎖定的最高值 %u MHz，鎖定最高值會降頻。
+Lockable clocks by memory clock	Clocks disponíveis por clock de memória	各显存频率下可锁定的频率	各記憶體時脈下可鎖定的時脈
+Memory %u MHz: %zu graphics clocks	Memória %u MHz: %zu clocks gráficos	显存 %u MHz：%zu 个图形频率	記憶體 %u MHz：%zu 個圖形時脈
+Legacy P0 and maximum fan	P0 legado e ventoinha máxima	旧版 P0 和风扇最高转速	舊版 P0 與風扇最高轉速
+Verify P0 and its top memory band, then request 100%% fan. Not a maximum-core lock.	Verifica P0 e a faixa máxima de memória, depois solicita 100%% de ventoinha. Não fixa o núcleo no máximo.	验证 P0 和最高显存频段后请求风扇 100%%。不会锁定最高核心频率。	驗證 P0 和最高記憶體頻段後請求風扇 100%%。不會鎖定最高核心時脈。
+Manual fan policy is unavailable; P0 + fan will not start.	Sem política manual da ventoinha, P0 + ventoinha não inicia.	风扇手动策略不可用，无法启动 P0 + 风扇。	風扇手動原則無法使用，無法啟動 P0 + 風扇。
+Release owned clock / P0 request	Liberar pedido próprio de clock / P0	释放所持频率 / P0 请求	釋放所持時脈 / P0 請求
+Release checks the exact tracked request. P0 release leaves fan policy unchanged; use fan Undo / Auto.	Liberar verifica o pedido exato registrado. Liberar P0 preserva a política da ventoinha. Use Desfazer / Auto na ventoinha.	释放时会精确核对跟踪的请求。释放 P0 不改变风扇策略，请使用风扇撤销 / 自动。	釋放時會精確核對追蹤的請求。釋放 P0 不改變風扇原則，請使用風扇復原 / 自動。
+Clock request details	Detalhes dos pedidos de clock	频率请求详情	時脈請求詳情
+NVML frequency locking and V/F point holding are different mechanisms. A failed or uncertain handover blocks acquisition. Ownership follows this session's unchanged exact request; NVML exposes no client-owner ID. Observed replacement requests are left untouched.	A trava NVML e a retenção de ponto V/F usam mecanismos diferentes. Uma troca com falha ou incerta impede adquirir a trava. A sessão só mantém o pedido exato enquanto ele permanecer igual. NVML não informa o ID do cliente responsável. Pedidos substituídos não são alterados.	NVML 频率锁定与 V/F 点保持是不同机制。切换失败或结果不确定时无法获取锁定。仅当请求与本次会话的精确记录一致时才视为持有。NVML 不提供客户端所有者 ID。已观测到的替代请求将保持不变。	NVML 時脈鎖定與 V/F 點維持是不同機制。切換失敗或結果不確定時無法取得鎖定。僅當請求與本次工作階段的精確記錄一致時才視為持有。NVML 不提供用戶端擁有者 ID。已觀測到的替代請求將保持不變。
+Legacy P0 support is probed independently for Kepler/Maxwell. P0 plus its top memory band does not guarantee maximum core boost. Fan Undo is captured before either part of P0 + maximum fan.	O suporte a P0 legado é verificado separadamente em Kepler/Maxwell. P0 com a memória na faixa mais alta não garante boost máximo do núcleo. O estado da ventoinha para desfazer é registrado antes de iniciar P0 + ventoinha máxima.	Kepler/Maxwell 单独检测旧版 P0 支持。P0 加最高显存频段不保证核心达到最高 boost。执行 P0 加风扇最高转速前先记录风扇撤销状态。	Kepler/Maxwell 單獨偵測舊版 P0 支援。P0 加最高記憶體頻段不保證核心達到最高 boost。執行 P0 加風扇最高轉速前先記錄風扇復原狀態。
+Unreadable release readback retains recovery. No request is saved or automatically reapplied at startup or after driver reset.	Se a leitura de liberação falhar, ainda há recuperação. Nenhum pedido é salvo ou reaplicado automaticamente ao iniciar ou após redefinir o driver.	若释放读回值无法读取，将保留恢复选项。不会保存请求，也不会在启动或驱动重置后自动应用。	若釋放讀回值無法讀取，將保留還原選項。不會儲存請求，也不會在啟動或驅動程式重設後自動套用。
+SYS / Video	SYS / Vídeo	SYS / 视频	SYS / 影片
+Clock	Clock	频率	時脈
+GPC ratio	Razão GPC	GPC 比例	GPC 比例
+Nominal target	Alvo nominal	标称目标	標稱目標
+Maximum	Máximo	最大值	最大值
+Est. target	Alvo est.	估算目标	估算目標
+GPC clock ratios (all states)	Razões de clock GPC (todos os estados)	GPC 频率比例（所有状态）	GPC 時脈比例（所有狀態）
+%sP0 V/F peak is %.1f MHz at %.2f mV (NVVDD limit %.2f mV).	%sPico V/F em P0 de %.1f MHz a %.2f mV (limite NVVDD %.2f mV).	%sP0 V/F 峰值为 %.1f MHz，电压 %.2f mV（NVVDD 上限 %.2f mV）。	%sP0 V/F 峰值為 %.1f MHz，電壓 %.2f mV（NVVDD 上限 %.2f mV）。
+P0 estimate needs a current V/F curve and NVVDD limit.	A estimativa de P0 requer curva V/F e limite NVVDD atuais.	估算 P0 需要当前 V/F 曲线和 NVVDD 限制。	估算 P0 需要目前 V/F 曲線與 NVVDD 限制。
+Clock values or bounds changed. Discard the drafts and stage the changes again.	O clock ou os limites mudaram. Descarte os rascunhos e prepare os ajustes novamente.	频率值或边界已变。请丢弃草稿并重新暂存更改。	時脈值或邊界已變。請捨棄草稿並重新暫存變更。
+Use recovery boot for this Apply	Usar inicialização de recuperação ao aplicar	本次应用使用恢复启动	本次套用使用復原開機
+View recovery script	Ver script de recuperação	查看恢复脚本	檢視復原指令碼
+With recovery boot selected, Apply waits for you to run the command shown for this edit. It uses Druta-Recovery-Boot.cmd to set a one-time Safe Mode boot. A successful Apply restores normal startup. If the PC resets, sign in to the same administrator account in Safe Mode and approve cleanup if prompted.	Com a recuperação selecionada, Aplicar aguarda a execução do comando mostrado. Druta-Recovery-Boot.cmd configura uma inicialização única no Modo de Segurança. Se a aplicação der certo, a inicialização normal será restaurada. Se o PC reiniciar, entre na mesma conta de administrador no Modo de Segurança e autorize a limpeza se solicitado.	选择恢复启动后，应用操作会等待你运行本次编辑显示的命令。它使用 Druta-Recovery-Boot.cmd 设置一次性安全模式启动。应用成功后恢复正常启动。如果电脑重启，请在安全模式下登录同一个管理员账户，并在提示时允许清理。	選擇復原開機後，套用操作會等待你執行本次編輯顯示的命令。它會使用 Druta-Recovery-Boot.cmd 設定一次性安全模式開機。套用成功後恢復正常開機。如果電腦重新啟動，請在安全模式下登入同一個系統管理員帳戶，並在提示時允許清理。
+On XP x64, use F8 to enter Safe Mode and run Druta's manual cleanup if the display fails.	No XP x64, use F8 para entrar no Modo de Segurança e execute a limpeza manual do Druta se o vídeo falhar.	在 XP x64 上若显示异常，请用 F8 进入安全模式并运行 Druta 手动清理。	在 XP x64 上若顯示異常，請用 F8 進入安全模式並執行 Druta 手動清理。
+Review clock changes	Revisar ajustes de clock	检查频率更改	檢查時脈變更
+Discard drafts	Descartar rascunhos	丢弃草稿	捨棄草稿
+    Estimated P0 target: %.1f MHz	    Alvo P0 estimado: %.1f MHz	    预计 P0 目标：%.1f MHz	    預估 P0 目標：%.1f MHz
+Apply restarts the selected GPU. An unstable clock can leave the display black. Druta records the original settings before applying the edit.	Aplicar reinicia a GPU selecionada. Um clock instável pode causar tela preta. O Druta registra os ajustes originais antes de aplicar a alteração.	应用会重启所选 GPU。频率不稳定可能导致黑屏。Druta 会在应用前记录原始设置。	套用會重新啟動所選 GPU。時脈不穩定可能導致黑畫面。Druta 會在套用前記錄原始設定。
+If Windows cannot start normally, open an administrator command prompt in Safe Mode and run druta-ui.exe --recover-clock-overrides from the Druta folder.	Se o Windows não iniciar normalmente, abra o Prompt de Comando como administrador no Modo de Segurança e execute druta-ui.exe --recover-clock-overrides na pasta do Druta.	如果 Windows 无法正常启动，请在安全模式下以管理员身份打开命令提示符，在 Druta 文件夹中运行 druta-ui.exe --recover-clock-overrides。	如果 Windows 無法正常啟動，請在安全模式下以系統管理員身分開啟命令提示字元，在 Druta 資料夾中執行 druta-ui.exe --recover-clock-overrides。
+Apply and refresh selected GPU	Aplicar e reinicializar GPU selecionada	应用并刷新所选 GPU	套用並重新整理所選 GPU
+Read driver policies	Ler políticas do driver	读取驱动策略	讀取驅動程式原則
+Read-only PERF diagnostics. Groups are captured separately; results are not a simultaneous hardware measurement.	Diagnóstico PERF somente leitura. Os grupos são capturados separadamente e não representam uma medição simultânea do hardware.	PERF 诊断只读。各组分开采集，结果不是同步硬件测量值。	PERF 診斷唯讀。各群組分開擷取，結果並非同步硬體測量值。
+Refresh PERF diagnostics	Atualizar diagnóstico PERF	刷新 PERF 诊断	重新整理 PERF 診斷
+ (last successful read; stale)	 (última leitura válida, desatualizada)	 （上次成功读取，已过期）	 （上次成功讀取，已過期）
+Unavailable (error kind %d)	Indisponível (tipo de erro %d)	不可用（错误类型 %d）	無法使用（錯誤類型 %d）
+Architecture %u | %u active entries | %u attempts	Arquitetura %u | %u entradas ativas | %u tentativas	架构 %u | %u 个活动条目 | %u 次尝试	架構 %u | %u 個作用中項目 | %u 次嘗試
+Mask (raw): %s	Máscara (bruta): %s	掩码（原始）：%s	遮罩（原始）：%s
+%s: raw %u%s	%s: bruto %u%s	%s：原始值 %u%s	%s：原始值 %u%s
+ (true)	 (verdadeiro)	 （真）	 （真）
+ (false)	 (falso)	 （假）	 （假）
+ (meaning unknown)	 (significado desconhecido)	 （含义未知）	 （意義未知）
+present	presente	存在	存在
+not present	ausente	不存在	不存在
+  index %u	  índice %u	  索引 %u	  索引 %u
+  raw flag %u	  sinalizador bruto %u	  原始标志 %u	  原始旗標 %u
+INFO type %u | CONTROL type %u	INFO tipo %u | CONTROL tipo %u	INFO 类型 %u | CONTROL 类型 %u	INFO 類型 %u | CONTROL 類型 %u
+Driver label: %s	Rótulo do driver: %s	驱动标签：%s	驅動程式標籤：%s
+Role raw %u / %u | role %u | controller mask 0x%08x	Função bruta %u / %u | função %u | máscara do controlador 0x%08x	原始角色 %u / %u | 角色 %u | 控制器掩码 0x%08x	原始角色 %u / %u | 角色 %u | 控制器遮罩 0x%08x
+Registry flag raw %u	Sinalizador bruto do Registro %u	注册表原始标志 %u	登錄原始旗標 %u
+INFO raw: %s	INFO bruto: %s	原始 INFO：%s	原始 INFO：%s
+CONTROL raw: %s	CONTROL bruto: %s	原始 CONTROL：%s	原始 CONTROL：%s
+%s: unavailable (%s)	%s: indisponível (%s)	%s：不可用 (%s)	%s：無法使用 (%s)
+Initial: %s	Inicial: %s	初始：%s	初始：%s
+Computed: %s%s	Calculado: %s%s	计算值：%s%s	計算值：%s%s
+ (differs from output)	 (difere da saída)	 （与输出不同）	 （與輸出不同）
+No active inputs	Sem entradas ativas	无活动输入	無作用中的輸入
+Client %u: %s	Cliente %u: %s	客户端 %u：%s	用戶端 %u：%s
+Read arbitration	Ler arbitragem	读取仲裁	讀取仲裁
+Read-only policy arbitration. Packets are read sequentially; firmware votes may change between reads.	Arbitragem de políticas somente leitura. Os pacotes são lidos em sequência. Os votos do firmware podem mudar entre leituras.	策略仲裁只读。数据包按顺序读取，固件投票可能在两次读取间发生变化。	原則仲裁唯讀。封包依序讀取，韌體投票可能在兩次讀取間發生變化。
+Refresh power arbitration	Atualizar arbitragem de potência	刷新功耗仲裁	重新整理功耗仲裁
+Not read yet. Select Refresh to inspect power arbitration.	Ainda não lido. Selecione Atualizar para ver a arbitragem de potência.	尚未读取。选择刷新可查看功耗仲裁。	尚未讀取。選擇重新整理可檢視功耗仲裁。
+STATUS packet was not returned.	Pacote STATUS não retornado.	未返回 STATUS 数据包。	未傳回 STATUS 封包。
+No registered power/current policies in this read.	Nenhuma política de potência/corrente registrada nesta leitura.	本次读取没有已注册的功耗或电流策略。	本次讀取沒有已註冊的功耗或電流原則。
+Requested %s | effective %s | value %s | adjustment %s	Pedido %s | efetivo %s | valor %s | ajuste %s	请求 %s | 生效 %s | 数值 %s | 调整 %s	請求 %s | 生效 %s | 數值 %s | 調整 %s
+Test signing setup	Configurar assinatura de teste	测试签名设置	測試簽章設定
+nvtune's driver is test-signed. Test signing changes a machine-wide kernel security boundary and takes effect after a reboot. Review your security requirements before continuing.	O driver do nvtune usa assinatura de teste. Esse modo altera a segurança do kernel em todo o computador após a reinicialização. Revise seus requisitos de segurança antes de continuar.	nvtune 驱动使用测试签名。测试签名会改变整台计算机的内核安全边界，重启后生效。继续前请检查安全要求。	nvtune 驅動程式使用測試簽章。測試簽章會改變整台電腦的核心安全邊界，重新啟動後生效。繼續前請檢查安全需求。
+Secure Boot must be off for the released recipe. If BitLocker protects a volume, suspend protection and keep the recovery key available before changing boot configuration.	O procedimento publicado exige Secure Boot desativado. Se o BitLocker proteger um volume, suspenda a proteção e tenha a chave de recuperação antes de mudar a configuração de inicialização.	发布的步骤要求关闭安全启动。若 BitLocker 保护了卷，请在更改启动配置前暂停保护并备好恢复密钥。	發布的步驟需要關閉安全開機。若 BitLocker 保護了磁碟區，請在變更開機設定前暫停保護並備妥修復金鑰。
+Status not yet available.	Estado ainda indisponível.	状态尚不可用。	狀態尚無法使用。
+Secure Boot: %s	Secure Boot: %s	安全启动：%s	安全開機：%s
+ON	LIGADO	开	開
+OFF	DESLIGADO	关	關
+Administrator: %s	Administrador: %s	管理员：%s	系統管理員：%s
+no	não	否	否
+BitLocker: unknown; check protection before changing boot configuration.	BitLocker desconhecido. Confira a proteção antes de alterar a inicialização.	BitLocker 状态未知。请在更改启动配置前检查保护状态。	BitLocker 狀態未知。請在變更開機設定前檢查保護狀態。
+BitLocker: no protected volumes reported	BitLocker não informou volumes protegidos	BitLocker 未报告受保护的卷	BitLocker 未回報受保護的磁碟區
+BitLocker protected: %s	Protegido por BitLocker: %s	受 BitLocker 保护：%s	受 BitLocker 保護：%s
+Refresh status	Atualizar estado	刷新状态	重新整理狀態
+Released enable recipe (the TESTSIGNING command is the documented test-signed driver switch; the other two are legacy recipe options):	Procedimento publicado para ativar (TESTSIGNING é o comando documentado para drivers com assinatura de teste. Os outros dois são opções legadas).	发布的启用步骤（TESTSIGNING 是文档中指定的测试签名驱动开关，其余两个为旧版选项）：	發布的啟用步驟（TESTSIGNING 是文件中指定的測試簽章驅動程式開關，其餘兩個為舊版選項）：
+Copy enable commands	Copiar comandos de ativação	复制启用命令	複製啟用命令
+Released disable recipe:	Procedimento publicado para desativar	发布的禁用步骤：	發布的停用步驟：
+Copy disable commands	Copiar comandos de desativação	复制禁用命令	複製停用命令
+Accept risk and enable test signing	Aceitar riscos e ativar assinatura de teste	接受风险并启用测试签名	接受風險並啟用測試簽章
+Accept risk and disable test signing	Aceitar riscos e desativar assinatura de teste	接受风险并禁用测试签名	接受風險並停用測試簽章
+Secure Boot status is unknown; confirm the firmware state before running the recipe.	Estado do Secure Boot desconhecido. Confira o firmware antes de executar os comandos.	安全启动状态未知。执行前请确认固件状态。	安全開機狀態未知。執行前請確認韌體狀態。
+%s | exit %u%s	%s | saída %u%s	%s | 退出码 %u%s	%s | 結束代碼 %u%s
+OK	OK	成功	成功
+FAILED	FALHOU	失败	失敗
+ | timed out	 | tempo esgotado	 | 超时	 | 逾時
+Changes take effect after reboot. Reboot now starts a 10-second timer; run shutdown /a to abort.	As mudanças entram em vigor após reiniciar. Reiniciar agora inicia uma contagem de 10 segundos. Execute shutdown /a para cancelar.	重启后生效。立即重启将开始 10 秒倒计时，运行 shutdown /a 可取消。	重新啟動後生效。立即重新啟動會開始 10 秒倒數，執行 shutdown /a 可取消。
+Reboot now	Reiniciar agora	立即重启	立即重新啟動
+Configured request: --.	Pedido configurado: --.	已配置请求：--。	已設定請求：--。
+Configured request: %.6g %s.	Pedido configurado: %.6g %s.	已配置请求：%.6g %s。	已設定請求：%.6g %s。
+Restore the saved offset at P0 and release any hold acquired for this test.	Restaura o ajuste salvo em P0 e libera qualquer trava adquirida para o teste.	在 P0 下恢复已保存的偏移并解除本次测试获得的锁定。	在 P0 下還原已儲存的偏移並解除本次測試取得的鎖定。
+Use current P0 or try a temporary hold. Briefly change this offset, sample the clock counters at P0, then restore the request and release the test hold.	Usa o P0 atual ou tenta uma trava temporária. Muda este ajuste brevemente, mede os contadores de clock em P0, restaura o pedido e libera a trava do teste.	使用当前 P0 或尝试临时锁定。短暂更改此偏移，在 P0 下采样频率计数器，然后恢复请求并释放测试锁定。	使用目前的 P0 或嘗試暫時鎖定。短暫變更此偏移，在 P0 下取樣時脈計數器，然後還原請求並釋放測試鎖定。
+ changed identity or reference; its draft was reset.	 mudou de identidade ou referência. O rascunho foi redefinido.	 标识或参考值已变，草稿已重置。	 識別碼或參考值已變，草稿已重設。
+Draft only. Apply sends this selected request; polling preserves unfinished edits.	Só rascunho. Aplicar envia o pedido selecionado. A atualização preserva edições em andamento.	仅草稿。应用后发送所选请求。轮询保留未完成的编辑。	僅草稿。套用後傳送所選請求。輪詢保留未完成的編輯。
+Reported channel current divided evenly among the selected connector's 12 V wires; actual sharing is not measured.	Corrente informada do canal dividida igualmente pelos fios de 12 V do conector selecionado. A distribuição real não foi medida.	将报告的通道电流平均分配给所选接口的 12 V 导线。未测量实际分配情况。	將回報的通道電流平均分配給所選接頭的 12 V 導線。未測量實際分配情況。
+Reported PCIe slot current.	Corrente informada do slot PCIe.	报告的 PCIe 插槽电流。	回報的 PCIe 插槽電流。
+Configured request, not an observed physical clock or rail measurement.	Pedido configurado, sem medição física de clock ou tensão.	配置的请求，并非实际频率或供电轨测量值。	設定的請求，並非實際時脈或電源軌測量值。
+Default	Padrão	默认	預設
+alt-reliability	confiabilidade alt.	备用可靠性	替代可靠性
+; absolute estimate = captured base + stored delta, not a factory default	, estimativa absoluta = base capturada + ajuste salvo, sem valor de fábrica	，绝对估算值 = 采集的基准值 + 已存差值，并非出厂值	，絕對估算值 = 擷取的基準值 + 已存差值，並非出廠值
+; base estimate unavailable; request delta only	, sem estimativa de base. Apenas o ajuste solicitado	，无法估算基准值，仅显示请求的差值	，無法估算基準值，僅顯示請求的差值
+No live reading for a rail-limit request.	Sem leitura em tempo real para um pedido de limite por linha.	供电轨限制请求无实时读数。	電源軌限制請求無即時讀數。
+ estimated limits	 limites estimados	 估算上限	 估算上限
+estimated cap %.9g	limite estimado %.9g	估算上限 %.9g	估算上限 %.9g
+ (read-only)	 (somente leitura)	 （只读）	 （唯讀）
+Estimated cap needs this read's reported voltage-boost contribution.	O limite estimado requer a contribuição de boost de tensão desta leitura.	估算上限需要本次读数报告的电压 boost 增量。	估算上限需要本次讀數回報的電壓 boost 增量。
+min(reliability + current boost contribution, alt-reliability, overvoltage); an estimate from the captured reference.	Mínimo entre REL + boost atual, ALT e OV. Estimativa com base na referência capturada.	取 REL 加当前 boost、ALT 和 OV 中的最小值，根据采集的参考值估算。	取 REL 加目前 boost、ALT 與 OV 中的最小值，依據擷取的參考值估算。
+live %.9g mV%s	atual %.9g mV%s	实时 %.9g mV%s	即時 %.9g mV%s
+live --	atual --	实时 --	即時 --
+Driver-reported rail reading, not a physical VOUT measurement.	Linha informada pelo driver, sem medição física de VOUT.	驱动报告的供电轨读数，并非实测 VOUT。	驅動程式回報的電源軌讀數，並非實測 VOUT。
+\nThe last rail read failed; this is the previous reading.	\nA última leitura falhou. Este é o valor anterior.	\n上次供电轨读取失败，此处为之前的读数。	\n上次電源軌讀取失敗，此處為先前的讀數。
+eff %.9g%s	efetivo %.9g%s	有效 %.9g%s	有效 %.9g%s
+The card's own effective-limit readback.	Limite efetivo informado pela própria placa.	显卡自身报告的有效限制。	顯示卡本身回報的有效限制。
+rail ceilings linked: both fields move together, which leaves the voltage boost slider with no range to work in	Limites vinculados. Os dois campos se movem juntos, sem margem para o controle de boost de tensão.	供电轨上限已联动，两个字段同步变化，电压 boost 滑块无调节空间。	電源軌上限已連動，兩個欄位同步變化，電壓 boost 滑桿無調整空間。
+rail ceilings unlinked: each field moves independently; watch the cap and effective limit	Limites independentes. Cada campo se move separadamente. Observe o teto e o limite efetivo.	供电轨上限未联动，各字段独立变化。请注意上限和有效限制。	電源軌上限未連動，各欄位獨立變化。請注意上限與有效限制。
+Stored request; no live MSVDD reading.	Pedido salvo, sem leitura de MSVDD em tempo real.	已存请求，无 MSVDD 实时读数。	已存請求，無 MSVDD 即時讀數。
+Live Vcore (NVVDD), the same rail as Core voltage boost.	Vcore ao vivo (NVVDD), mesma linha do boost de tensão do núcleo.	实时 Vcore (NVVDD)，与核心电压 boost 使用相同供电轨。	即時 Vcore (NVVDD)，與核心電壓 boost 使用相同電源軌。
+First line: reported rail current.\nSecond line: effective current ceiling.	Primeira linha, corrente indicada.\nSegunda linha, limite efetivo de corrente.	第一行是报告的供电轨电流。\n第二行是有效电流上限。	第一行是回報的電源軌電流。\n第二行是有效電流上限。
+Rail limits: checking…	Limites por linha em verificação…	正在检查供电轨限制…	正在檢查電源軌限制…
+Checking whether this GPU can safely use rail limits…	Verificando se esta GPU pode usar os limites por linha com segurança…	正在检查此 GPU 能否安全使用供电轨限制…	正在檢查此 GPU 能否安全使用電源軌限制…
+ has no fresh base-voltage estimate.	 não tem estimativa atual de tensão de base.	 无最新基础电压估算值。	 無最新基礎電壓估算值。
+ unavailable.	 indisponível.	 不可用。	 無法使用。
+ limits read.	 limites lidos.	 限制已读取。	 限制已讀取。
+ The last write attempt found no matching driver interface.	 A última gravação não encontrou uma interface de driver correspondente.	 上次写入未找到匹配的驱动接口。	 上次寫入未找到符合的驅動程式介面。
+ A write request is unavailable.	 Pedido de gravação indisponível.	 写入请求不可用。	 寫入請求無法使用。
+ The write interface is unverified.	 A interface de gravação não foi verificada.	 写入接口未验证。	 寫入介面未驗證。
+Rail limits: detected	Limites por linha detectados	已检测到供电轨限制	已偵測到電源軌限制
+Rail limits: ready	Limites por linha prontos	供电轨限制已就绪	電源軌限制已就緒
+Writer layout recognized for 	Estrutura de gravação reconhecida para 	已识别写入布局： 	已識別寫入配置：\s
+. Apply checks the request readback.	. Aplicar confere a leitura do pedido.	。应用会核对请求读回值。	。套用會核對請求讀回值。
+ The last NVVDD headroom attempt issued no write. See Copy info for details.	 A última tentativa de margem NVVDD não gravou nada. Veja Copiar informações.	 上次 NVVDD 余量尝试未执行写入。详情见复制信息。	 上次 NVVDD 餘裕嘗試未執行寫入。詳情見複製資訊。
+Rail limits: unavailable	Limites por linha indisponíveis	供电轨限制不可用	電源軌限制無法使用
+No GPU session is connected.	Nenhuma sessão de GPU conectada.	未连接 GPU 会话。	未連線至 GPU 工作階段。
+Rail detection did not return a usable result. Retry detection.	A detecção de linhas não deu um resultado utilizável. Tente outra vez.	供电轨检测未返回可用结果。请重试。	電源軌偵測未傳回可用結果。請重試。
+The driver did not provide current rail controls.	O driver não informou controles atuais das linhas.	驱动未提供当前供电轨控制。	驅動程式未提供目前的電源軌控制。
+No rail control carries a base-voltage estimate.	Nenhum controle tem estimativa de tensão de base.	没有供电轨控制具备基础电压估算值。	沒有電源軌控制具備基礎電壓估算值。
+The driver did not confirm a writable rail.	O driver não confirmou uma linha gravável.	驱动未确认可写供电轨。	驅動程式未確認可寫電源軌。
+Rail limits are unavailable: 	Limites por linha indisponíveis: 	供电轨限制不可用： 	電源軌限制無法使用：\s
+ / incomplete	 / incompleto	 / 不完整	 / 不完整
+. XOC +1; Rail limits +2; I2C +3. Green 0, yellow 1, amber 2, red 3, crimson 4+. The score describes enabled control modes, not measured hardware safety. Locking edits does not release an active controller request.	. XOC +1, limites por linha +2, I2C +3. Verde 0, amarelo 1, âmbar 2, vermelho 3, carmesim 4+. A pontuação indica modos ativos, sem medir a segurança do hardware. Bloquear edições não libera pedidos ativos do controlador.	。XOC +1，供电轨限制 +2，I2C +3。绿色 0，黄色 1，琥珀色 2，红色 3，深红色 4 以上。分数表示已启用的控制模式，并非硬件安全实测值。锁定编辑不会释放活动的控制器请求。	。XOC +1，電源軌限制 +2，I2C +3。綠色 0，黃色 1，琥珀色 2，紅色 3，深紅色 4 以上。分數表示已啟用的控制模式，並非硬體安全實測值。鎖定編輯不會釋放作用中的控制器請求。
+Additional memory offset	Ajuste extra de memória	额外显存偏移	額外記憶體偏移
+Reliability	Confiabilidade	可靠性	可靠性
+Alt reliability	Confiabilidade alt.	备用可靠性	替代可靠性
+Overvoltage	Sobretensão	过压	過壓
+Minimum voltage	Tensão mínima	最低电压	最低電壓
+; shown absolute value = captured base + stored delta	, valor absoluto exibido = base capturada + ajuste salvo	，所示绝对值 = 采集的基准值 + 已存差值	，所示絕對值 = 擷取的基準值 + 已存差值
+; no base estimate, showing request delta only	, sem estimativa de base. Exibindo só o ajuste solicitado	，无基准估算值，仅显示请求差值	，無基準估算值，僅顯示請求差值
+Additional Memory Clock Offset (MHz)	Ajuste extra de clock de memória (MHz)	额外显存频率偏移 (MHz)	額外記憶體時脈偏移 (MHz)
+ requested offset (MHz)	 ajuste solicitado (MHz)	 请求偏移 (MHz)	 請求偏移 (MHz)
+control domain 	domínio de controle 	控制域 	控制域\s
+ offset (MHz)	 ajuste (MHz)	 偏移 (MHz)	 偏移 (MHz)
+domain 	domínio 	域 	域\s
+ clock offset (MHz)	 ajuste de clock (MHz)	 频率偏移 (MHz)	 時脈偏移 (MHz)
+Configured power request unverified: readback unavailable.	Pedido de potência não verificado. Leitura indisponível.	配置的功耗请求未验证，读回值不可用。	設定的功耗請求未驗證，讀回值無法使用。
+ NVML-reported enforced limit: 	 Limite efetivo informado pela NVML: 	 NVML 报告的强制上限： 	 NVML 回報的強制上限：\s
+ Below configured request; downstream limits may apply.	 Abaixo do pedido configurado. Outros limites podem se aplicar.	 低于配置的请求。下游限制可能生效。	 低於設定的請求。下游限制可能生效。
+ Differs from configured request.	 Difere do pedido configurado.	 与配置的请求不同。	 與設定的請求不同。
+ NVML enforced limit unavailable.	 Limite efetivo NVML indisponível.	 NVML 强制上限不可用。	 NVML 強制上限無法使用。
+ Native effective limit: 	 Limite efetivo nativo: 	 原生有效上限： 	 原生有效上限：\s
+ Native limit is below configured request; downstream limits may apply.	 O limite nativo está abaixo do pedido. Outros limites podem se aplicar.	 原生限制低于配置的请求，下游限制可能生效。	 原生限制低於設定的請求，下游限制可能生效。
+ Native effective limit unavailable; NVML readback does not verify it.	 Limite efetivo nativo indisponível. A leitura NVML não o confirma.	 原生有效限制不可用，NVML 读回值无法验证。	 原生有效限制無法使用，NVML 讀回值無法驗證。
+NVVDD current limit: unavailable (ambiguous binding)	Limite de corrente NVVDD indisponível (vínculo ambíguo)	NVVDD 电流上限不可用（绑定不明确）	NVVDD 電流上限無法使用（繫結不明確）
+NVVDD current limit: --	Limite de corrente NVVDD: --	NVVDD 电流上限：--	NVVDD 電流上限：--
+Core current limit (	Limite de corrente do núcleo (	核心电流上限 (	核心電流上限 (
+MSVDD requested offset (mV)	Ajuste solicitado de MSVDD (mV)	MSVDD 请求偏移 (mV)	MSVDD 請求偏移 (mV)
+NVVDD offset (mV)	Ajuste de NVVDD (mV)	NVVDD 偏移 (mV)	NVVDD 偏移 (mV)
+Zero	Zerar	归零	歸零
+set with Power limit (W) on the Control tab	ajuste em Limite de potência (W) na aba Controle	在控制页的功耗上限 (W) 中设置	在控制頁的功耗上限 (W) 中設定
+set with its current-limit slider on the Control tab	ajuste no controle de limite de corrente na aba Controle	在控制页的电流上限滑块中设置	在控制頁的電流上限滑桿中設定
+no range to write (	sem faixa de gravação (	无可写范围 (	無可寫範圍 (
+read-only: 	somente leitura: 	只读： 	唯讀：\s
+not writable on this adapter	não gravável nesta placa	此显卡不可写	此顯示卡不可寫
+Power policies unavailable: no GPU session is connected.	Políticas de potência indisponíveis. Nenhuma sessão de GPU conectada.	功耗策略不可用：未连接 GPU 会话。	功耗原則無法使用：未連線至 GPU 工作階段。
+Power policies unavailable: 	Políticas de potência indisponíveis: 	功耗策略不可用： 	功耗原則無法使用：\s
+Power policies unavailable: the driver's power-policy table was not read.	Políticas de potência indisponíveis. A tabela do driver não foi lida.	功耗策略不可用：未读取驱动的功耗策略表。	功耗原則無法使用：未讀取驅動程式的功耗原則表。
+Opens the Policy workspace with every policy selected and previews each one's maximum request. Nothing is written until you review the preview and select Apply reviewed maxima. The board power limit is set on the Control tab.	Abre a área de políticas com todas selecionadas e mostra uma prévia dos pedidos máximos. Só grava após a revisão e aplicação explícita. Ajuste o limite da placa na aba Controle.	打开策略工作区，选中全部策略并预览各自的最大请求。仅在检查预览并选择应用已检查的最大值后才写入。整卡功耗上限在控制页设置。	開啟原則工作區，選取全部原則並預覽各自的最大請求。僅在檢查預覽並選擇套用已檢查的最大值後才寫入。整卡功耗上限在控制頁設定。
+Policy note not changed: 	Nota da política inalterada: 	策略备注未更改： 	原則備註未變更：\s
+A note belongs to the channel: its power and current rows share it. Display metadata only; nothing is written to the GPU.	As linhas de potência e corrente do canal compartilham a nota. Ela serve apenas para exibição e não é gravada na GPU.	同一通道的功耗行和电流行共享备注。仅供显示，不写入 GPU。	同一通道的功耗列和電流列共用備註。僅供顯示，不寫入 GPU。
+This read reports no live value for this policy.	Esta leitura não informa o valor atual da política.	本次读取无该策略的实时值。	本次讀取無此原則的即時值。
+This read reports no live current for this policy.	Esta leitura não informa a corrente atual da política.	本次读取无该策略的实时电流。	本次讀取無此原則的即時電流。
+This read reports no live value for this power policy.	Esta leitura não informa o valor atual desta política de potência.	本次读取无该功耗策略的实时值。	本次讀取無此功耗原則的即時值。
+First line: reported value.\nSecond line: effective limit.	Primeira linha, valor informado.\nSegunda linha, limite efetivo.	第一行是报告值。\n第二行是有效上限。	第一行是回報值。\n第二行是有效上限。
+Import Python labels, select policies and preview their maxima before an explicit Apply.	Importe rótulos do Python, selecione as políticas e confira os máximos antes de aplicar.	导入 Python 标签，选择策略并预览上限，然后再手动应用。	匯入 Python 標籤，選擇原則並預覽上限，然後再手動套用。
+Choose an installed nvtune.exe to read memory timings	Escolha o nvtune.exe instalado para ler os timings da memória	请选择已安装的 nvtune.exe 以读取显存时序	請選擇已安裝的 nvtune.exe 以讀取記憶體時序
+Timing helper changed; staged fields cleared.	Auxiliar alterado. Campos preparados apagados.	时序辅助工具已更改，已清空暂存字段。	時序輔助工具已變更，已清空暫存欄位。
+Field cannot be staged from this capture.	Não é possível preparar o campo com esta captura.	无法使用本次采集数据暂存字段。	無法使用本次擷取資料暫存欄位。
+Staged locally; preview the whole selection before Apply.	Preparado localmente. Confira a prévia da seleção antes de aplicar.	已在本地暂存，应用前请预览全部所选项。	已在本機暫存，套用前請預覽全部所選項目。
+Saved timing profile: 	Perfil de timings salvo: 	已保存时序配置： 	已儲存時序設定檔：\s
+Wait for the timing capture to finish.	Aguarde o fim da captura.	请等待时序采集完成。	請等待時序擷取完成。
+Read memory timings before saving or loading a profile.	Leia os timings antes de salvar ou carregar um perfil.	保存或加载配置前，请读取显存时序。	儲存或載入設定檔前，請讀取記憶體時序。
+raw register snapshots have no confirmed timing layout; capture decoded timings first	A captura bruta não tem um layout de timings confirmado. Capture os timings decodificados primeiro.	原始寄存器快照无已确认的时序布局，请先采集解码后的时序。	原始暫存器快照無已確認的時序配置，請先擷取解碼後的時序。
+capture is not in the top memory band; capture performance timings before saving	A captura não é da faixa máxima de memória. Capture os timings de desempenho antes de salvar.	采集时显存未在最高频段。保存前请先采集高性能时序。	擷取時記憶體未在最高頻段。儲存前請先擷取高效能時序。
+no edits staged	sem edições preparadas	无暂存编辑	無暫存編輯
+no edits - every cell matches the register	sem edições, todas as células conferem com o registrador	无编辑，所有单元格均与寄存器一致	無編輯，所有儲存格皆與暫存器一致
+Timing readback unavailable; staged edits are preserved. Capture again before Apply.	Leitura indisponível. Edições mantidas. Capture novamente antes de aplicar.	无法读回时序，已保留暂存的编辑。应用前请重新采集。	無法讀回時序，已保留暫存的編輯。套用前請重新擷取。
+nothing to write - every field already holds that value	nada a gravar, todos os campos já têm esse valor	所有字段均已有相同值，无需写入	所有欄位皆已有相同值，無須寫入
+WRITING A TIMING REGISTER CAN HANG THE MACHINE AND CORRUPT VRAM. Measured on our hardware: GP102 (Pascal) accepts these writes; TU102 (Turing) rejects every one of them at the hardware. This connection's first qualified capture of THIS card is kept, and 'Restore captured initial' puts it back. Timings are selected per memory CLOCK BAND, so a write edits the band the card is in right now.	GRAVAR UM REGISTRADOR DE TIMING PODE TRAVAR O COMPUTADOR E CORROMPER A VRAM. Nos nossos testes, GP102 (Pascal) aceita essas gravações e TU102 (Turing) rejeita todas no hardware. A primeira captura válida desta placa nesta conexão é guardada. Use Restaurar captura inicial para recuperá-la. Os timings variam por faixa de clock da memória. A gravação altera a faixa em uso naquele momento.	写入时序寄存器可能导致死机和显存数据损坏。在我们的硬件上，GP102 (Pascal) 接受这些写入，TU102 (Turing) 在硬件层面全部拒绝。此连接会保留本卡的首次合格采集值，可用“恢复初次采集值”还原。时序按显存频段选择，写入会更改显卡当前所在频段。	寫入時序暫存器可能導致當機和記憶體資料損毀。在我們的硬體上，GP102 (Pascal) 接受這些寫入，TU102 (Turing) 在硬體層面全部拒絕。此連線會保留本卡的首次合格擷取值，可用「還原初始擷取值」還原。時序依記憶體頻段選擇，寫入會變更顯示卡目前所在頻段。
+Memory clock	Clock da memória	显存频率	記憶體時脈
+Memory offset request	Ajuste de memória solicitado	显存偏移请求	記憶體偏移請求
+raw driver units	unidades brutas do driver	驱动原始单位	驅動程式原始單位
+the top memory state	o estado máximo da memória	最高显存状态	最高記憶體狀態
+EDIT TIMINGS  ·  writes to the memory controller	EDITAR TIMINGS  ·  grava no controlador de memória	编辑时序  ·  写入显存控制器	編輯時序  ·  寫入記憶體控制器
+Edit the 'new value' column in the table below. A cell is green while it matches the register and red once it does not; only red rows are written.	Edite a coluna “novo valor”. Verde indica que o valor coincide com o registrador. Vermelho indica uma diferença. Só as linhas em vermelho serão gravadas.	请编辑下表的“新值”列。与寄存器一致时为绿色，不一致时为红色。只会写入红色行。	請編輯下表的「新值」欄。與暫存器一致時為綠色，不一致時為紅色。只會寫入紅色列。
+Apply to memory controller	Aplicar ao controlador de memória	应用到显存控制器	套用至記憶體控制器
+locked - tick 'Unlock controls' first	bloqueado, marque Desbloquear controles primeiro	已锁定，请先勾选“解锁控制”	已鎖定，請先勾選「解鎖控制」
+Writes the staged (red) rows. Enabled once 'Preview all staged' has checked exactly these values; controls must be unlocked.	Grava as linhas preparadas em vermelho. Desbloqueie os controles e valide esses valores em Prévia de tudo para ativar.	写入红色暂存行。需解锁控制并通过“预览所有暂存项”检查这些确切值后方可启用。	寫入紅色暫存列。需解鎖控制並透過「預覽所有暫存項目」檢查這些確切值後方可啟用。
+Captured initial means this connection's first qualified capture, not factory defaults.	A captura inicial é a primeira válida desta conexão e não indica os valores de fábrica.	初始采集指本次连接的首次合格采集，并非出厂值。	初始擷取指本次連線的首次合格擷取，並非出廠值。
+Save includes the captured values and your edits. Load replaces staged edits; review and Apply to write.	Salvar inclui os valores capturados e suas edições. Carregar substitui as edições preparadas. Revise e aplique para gravar.	保存包含采集值及你的编辑。加载会替换暂存编辑，请检查后应用以写入。	儲存包含擷取值及你的編輯。載入會取代暫存編輯，請檢查後套用以寫入。
+not writable: 	não gravável: 	不可写： 	不可寫：\s
+this register's offset is INFERRED, not observed	o deslocamento deste registrador foi inferido, sem observação direta	此寄存器偏移仅为推断，未经观测	此暫存器偏移僅為推斷，未經觀測
+structural - a training/phase value with no safe direction to nudge	valor estrutural de treino/fase sem direção segura para ajuste	结构性训练或相位值，无安全调整方向	結構性訓練或相位值，無安全調整方向
+its bit range overlaps another field	a faixa de bits se sobrepõe a outro campo	位范围与其他字段重叠	位元範圍與其他欄位重疊
+no captured value	sem valor capturado	无采集值	無擷取值
+Capture in the top memory band to edit; a write edits the band the card is in.	Capture na faixa máxima de memória para editar. A gravação altera a faixa em uso.	请在最高显存频段采集后编辑。写入会更改当前频段。	請在最高記憶體頻段擷取後編輯。寫入會變更目前頻段。
+Register geometry is unconfirmed by the helper; this field cannot be written.	O auxiliar não confirmou a estrutura do registrador. Não é possível gravar o campo.	辅助工具未确认寄存器布局，此字段不可写。	輔助工具未確認暫存器配置，此欄位不可寫。
+cycles	ciclos	周期	週期
+new value	novo valor	新值	新值
+ns at the capture clock	ns no clock da captura	采集频率下的 ns	擷取時脈下的 ns
+what it is	descrição	说明	說明
+Units: 	Unidades: 	单位： 	單位：\s
+no captured value for this field	sem captura para este campo	此字段没有采集值	此欄位沒有擷取值
+unknown timing layout; raw registers only	layout de timings desconhecido, só registradores brutos	时序布局未知，仅显示原始寄存器	時序配置未知，僅顯示原始暫存器
+The memory clock changed while these registers were being read, so there is no single clock to count them against. Capture again once it settles.	O clock da memória mudou durante a leitura dos registradores. Não há uma frequência única para a conversão. Capture de novo quando estabilizar.	读取寄存器时显存频率发生变化，无法按单一频率换算。请在稳定后重新采集。	讀取暫存器時記憶體時脈發生變化，無法依單一時脈換算。請在穩定後重新擷取。
+DECODED TIMINGS  ·  broadcast aperture	TIMINGS DECODIFICADOS  ·  broadcast	解码时序  ·  广播窗口	解碼時序  ·  廣播視窗
+DECODED TIMINGS  ·  broadcast aperture  ·  	TIMINGS DECODIFICADOS  ·  broadcast  ·  	解码时序  ·  广播窗口  ·  	解碼時序  ·  廣播視窗  ·\s\s
+, top clock band	, faixa máxima	，最高频段	，最高頻段
+DECODED TIMINGS  ·  IDLE STATE — NOT PERFORMANCE-RELEVANT	TIMINGS DECODIFICADOS  ·  OCIOSO — SEM RELEVÂNCIA PARA O DESEMPENHO	解码时序  ·  空闲状态，与性能无关	解碼時序  ·  閒置狀態，與效能無關
+PARTITION DIVERGENCE	DIVERGÊNCIA ENTRE PARTIÇÕES	分区差异	分割區差異
+partition	partição	分区	分割區
+broadcast	broadcast	广播	廣播
+this partition	esta partição	本分区	此分割區
+CAPTURES COMPARED  ·  cycle ratio vs clock ratio	COMPARAÇÃO DE CAPTURAS  ·  ciclos e clock	采集比较  ·  周期比与频率比	擷取比較  ·  週期比與時脈比
+Reading goes through nvtune's read-only subcommands: a read cannot carry a writing command line at all. Writing lives in one other path, and THIS TAB DRIVES IT - the Apply, Restore and Undo buttons below are that path.	A leitura usa apenas subcomandos de leitura do nvtune e nunca pode incluir um comando de gravação. A gravação usa outro caminho, acionado pelos botões Aplicar, Restaurar e Desfazer desta aba.	读取仅使用 nvtune 的只读子命令，不能包含写入命令。写入走单独的路径，由本页的应用、恢复和撤销按钮触发。	讀取僅使用 nvtune 的唯讀子命令，不能包含寫入命令。寫入走獨立路徑，由本頁的套用、還原與復原按鈕觸發。
+This register editor uses nvtune to read and write the framebuffer-partition memory timings. nvtune is a separate program with its own kernel driver.	Este editor usa o nvtune para ler e gravar timings nas partições do framebuffer. O nvtune é um programa separado com seu próprio driver de kernel.	本寄存器编辑器使用 nvtune 读写帧缓冲分区的显存时序。nvtune 是独立程序，自带内核驱动。	此暫存器編輯器使用 nvtune 讀寫畫面緩衝分割區的記憶體時序。nvtune 是獨立程式，自帶核心驅動程式。
+nvtune.exe was found, but its kernel driver is not running. The register editor needs that driver. The driver is signed with a self-signed test certificate, which Windows will not load unless the machine is in test signing mode.	O nvtune.exe foi localizado, mas o driver de kernel necessário para o editor não está em execução. O driver usa um certificado de teste autoassinado e o Windows só o carrega no modo de assinatura de teste.	已找到 nvtune.exe，但寄存器编辑器所需的内核驱动未运行。该驱动使用自签名测试证书，Windows 仅在测试签名模式下载入。	已找到 nvtune.exe，但暫存器編輯器所需的核心驅動程式未執行。該驅動程式使用自我簽署的測試憑證，Windows 僅在測試簽章模式下載入。
+\n\nIts kernel driver service 'nvtunedrv' is also not running (state: 	\n\nO serviço de driver 'nvtunedrv' também não está em execução (estado: 	\n\n内核驱动服务 'nvtunedrv' 也没有运行（状态： 	\n\n核心驅動程式服務 'nvtunedrv' 也未執行（狀態：\s
+nvtune.exe is present	nvtune.exe encontrado	已找到 nvtune.exe	已找到 nvtune.exe
+ but its kernel driver service 'nvtunedrv' is not running (state: 	 mas o serviço de driver 'nvtunedrv' está parado (estado: 	 但内核驱动服务 'nvtunedrv' 未运行（状态： 	 但核心驅動程式服務 'nvtunedrv' 未執行（狀態：\s
+). It maps the GPU's BAR0 FBPA aperture for the nvtune register editor. Start it from an elevated prompt:  sc start nvtunedrv	). Ele mapeia a abertura BAR0 FBPA da GPU para o editor nvtune. Inicie em um prompt de administrador com sc start nvtunedrv	）。此服务为 nvtune 寄存器编辑器映射 GPU 的 BAR0 FBPA 窗口。请在管理员命令提示符中运行 sc start nvtunedrv	）。此服務為 nvtune 暫存器編輯器對應 GPU 的 BAR0 FBPA 視窗。請在系統管理員命令提示字元中執行 sc start nvtunedrv
+\n\nThe nvtune register editor is unavailable until its helper and driver are ready.	\n\nO editor de registradores exige o auxiliar e o driver prontos.	\n\n辅助工具和驱动就绪后才能使用 nvtune 寄存器编辑器。	\n\n輔助工具與驅動程式就緒後才能使用 nvtune 暫存器編輯器。
+nvtune is a separate program by Sebastian Marrufo, GPL-3.0-or-later, not shipped with Druta:	O nvtune é um programa separado de Sebastian Marrufo (GPL-3.0-or-later). Não acompanha o Druta.	nvtune 是 Sebastian Marrufo 的独立程序，使用 GPL-3.0-or-later 许可，未随 Druta 分发。	nvtune 是 Sebastian Marrufo 的獨立程式，採用 GPL-3.0-or-later 授權，未隨 Druta 發布。
+The nvtune register editor needs its BAR0 driver. Its driver is self-signed, so loading it costs Secure Boot, Memory Integrity and driver-signature enforcement, machine-wide. Read what the button says before you use it.	O editor nvtune exige seu driver BAR0 autoassinado. Carregá-lo afeta o Secure Boot, a Integridade da Memória e a imposição da assinatura de drivers em todo o computador. Leia o aviso do botão antes de usá-lo.	nvtune 寄存器编辑器需要自签名 BAR0 驱动。加载它需要在整台电脑上放弃安全启动、内存完整性和强制驱动签名保护。使用前请阅读按钮说明。	nvtune 暫存器編輯器需要自我簽署的 BAR0 驅動程式。載入時必須在整台電腦上放棄安全開機、記憶體完整性和強制驅動程式簽章保護。使用前請閱讀按鈕說明。
+Helper: 	Auxiliar: 	辅助工具： 	輔助工具：\s
+The blue read uses current P0 first, then a temporary hold or optional CUDA workload. Releases only this capture's hold.	O botão azul usa primeiro P0 atual, depois trava temporária ou carga CUDA opcional. Libera apenas a trava desta captura.	蓝色按钮优先使用当前 P0，再临时锁定或使用可选 CUDA 负载。仅释放本次采集的锁定。	藍色按鈕優先使用目前 P0，再暫時鎖定或使用選用 CUDA 負載。僅釋放本次擷取的鎖定。
+The blue read uses current P0 or an optional CUDA workload. Tuning holds remain disabled.	O botão azul usa P0 atual ou carga CUDA opcional. Travas de ajuste permanecem desativadas.	蓝色按钮使用当前 P0 或可选 CUDA 负载。调校锁定保持禁用。	藍色按鈕使用目前 P0 或選用 CUDA 負載。調校鎖定維持停用。
+Auto-capture at P0 uses ordinary telemetry only; Pause and minimized refresh settings still apply.	A captura automática em P0 usa só telemetria normal e respeita a pausa e a atualização ao minimizar.	P0 自动采集仅使用常规遥测，遵循暂停和最小化刷新设置。	P0 自動擷取僅使用一般遙測，遵循暫停與最小化重新整理設定。
+  reading at P0…	  lendo em P0…	  正在 P0 读取…	  正在 P0 讀取…
+  inducing GPU load…	  gerando carga na GPU…	  正在增加 GPU 负载…	  正在增加 GPU 負載…
+  reading…	  lendo…	  正在读取…	  正在讀取…
+  locating nvtune…	  localizando nvtune…	  正在查找 nvtune…	  正在尋找 nvtune…
+stable	estável	稳定	穩定
+GPU offset (OUT3)	Ajuste de GPU (OUT3)	GPU 偏移 (OUT3)	GPU 偏移 (OUT3)
+Memory offset (OUT1)	Ajuste de memória (OUT1)	显存偏移 (OUT1)	記憶體偏移 (OUT1)
+PEX-PLL offset (OUT2)	Ajuste PEX-PLL (OUT2)	PEX-PLL 偏移 (OUT2)	PEX-PLL 偏移 (OUT2)
+Configured board offset from nominal DAC current, not a measured rail voltage	Ajuste configurado a partir da corrente nominal do DAC, sem medição da tensão da linha	由标称 DAC 电流计算的配置偏移，并非实测供电轨电压	由標稱 DAC 電流計算的設定偏移，並非實測電源軌電壓
+Raw outputs (µA)	Saídas brutas (µA)	原始输出 (µA)	原始輸出 (µA)
+GPU / memory / PEX-PLL (mV)	GPU / memória / PEX-PLL (mV)	GPU / 显存 / PEX-PLL (mV)	GPU / 記憶體 / PEX-PLL (mV)
+Manual PMBus voltage commands are nominal requests, not measured voltage. Verify this recipe at the owned low-clock clamp before Apply. Restore returns this session's captured controller state before releasing its clock.	Comandos manuais de tensão PMBus são pedidos nominais, sem medição de tensão. Verifique o método com a trava de clock baixo antes de aplicar. Restaurar repõe o estado capturado nesta sessão antes de liberar o clock.	手动 PMBus 电压命令为标称请求，并非实测电压。应用前请在所持低频限制下验证此方案。恢复会先还原本次会话采集的控制器状态，再释放频率限制。	手動 PMBus 電壓命令為標稱請求，並非實測電壓。套用前請在所持低頻限制下驗證此方案。還原會先回復本次工作階段擷取的控制器狀態，再釋放時脈限制。
+GPU VID offset recipe. Verify this selected method before Apply. A candidate fingerprint does not identify the electrical rail; controller VOUT is separate from the requested offset.	Ajuste de VID da GPU. Verifique o método selecionado antes de aplicar. Uma assinatura candidata não identifica a linha elétrica. O VOUT do controlador é separado do ajuste solicitado.	GPU VID 偏移方案。应用前请验证所选方式。候选特征无法确定具体供电轨，控制器 VOUT 与请求的偏移相互独立。	GPU VID 偏移方案。套用前請驗證所選方式。候選特徵無法確定具體電源軌，控制器 VOUT 與請求的偏移相互獨立。
+NVVDD voltage request	Pedido de tensão NVVDD	NVVDD 电压请求	NVVDD 電壓請求
+FBVDD voltage request	Pedido de tensão FBVDD	FBVDD 电压请求	FBVDD 電壓請求
+NVVDD overcurrent protection	Proteção de sobrecorrente NVVDD	NVVDD 过流保护	NVVDD 過電流保護
+FBVDD overcurrent protection	Proteção de sobrecorrente FBVDD	FBVDD 过流保护	FBVDD 過電流保護
+NVVDD loadline	Loadline NVVDD	NVVDD 负载线	NVVDD 負載線
+Level	Nível	级别	等級
+Enable	Ativar	启用	啟用
+%.2f mV nominal	%.2f mV nominal	标称 %.2f mV	標稱 %.2f mV
+%zu: %s - port %u, 0x%02X (unverified candidate)	%zu: %s - porta %u, 0x%02X (candidato não verificado)	%zu：%s - 端口 %u，0x%02X（候选，未验证）	%zu：%s - 連接埠 %u，0x%02X（候選，未驗證）
+%u / %u read-only probes	%u / %u sondagens de leitura	%u / %u 次只读探测	%u / %u 次唯讀探測
+Refresh status before requesting a speed.	Atualize o estado antes de solicitar uma velocidade.	请求速度前请刷新状态。	請求速度前請重新整理狀態。
+Refresh status before requesting a change.	Atualize o estado antes de solicitar uma alteração.	请求更改前请刷新状态。	請求變更前請重新整理狀態。
+Engine clock gating	Clock gating de mecanismo	引擎时钟门控	引擎時脈閘控
+Block clock gating	Clock gating de bloco	模块时钟门控	區塊時脈閘控
+Second-level clock gating	Clock gating secundário	二级时钟门控	第二級時脈閘控
+PCIe speed	Velocidade PCIe	PCIe 速度	PCIe 速度
+Upper adjustment (%)	Ajuste superior (%)	上限调整 (%)	上限調整 (%)
+Lower adjustment (%)	Ajuste inferior (%)	下限调整 (%)	下限調整 (%)
+No feedback adjustments are available on this adapter.	Nenhum ajuste de realimentação disponível nesta placa.	此显卡无可用的反馈调整。	此顯示卡無可用的回饋調整。
+Read complete.	Leitura concluída.	读取完成。	讀取完成。
+Feedback adjustment read failed: 	Falha ao ler o ajuste: 	读取反馈调整失败： 	讀取回饋調整失敗：\s
+. Read again before applying.	. Leia de novo antes de aplicar.	。请在应用前重新读取。	。請在套用前重新讀取。
+ Displayed values are stale.	 Valores exibidos desatualizados.	 显示的值已过期。	 顯示的值已過期。
+Read to select an available policy.	Leia para selecionar uma política disponível.	读取后选择可用策略。	讀取後選擇可用原則。
+Displayed values are stale. Read again before applying.	Valores exibidos desatualizados. Leia novamente antes de aplicar.	显示值已过期。请先重新读取再应用。	顯示值已過期。請先重新讀取再套用。
+Policy %d	Política %d	策略 %d	原則 %d
+Policy %u | type %u | channel %u%s	Política %u | tipo %u | canal %u%s	策略 %u | 类型 %u | 通道 %u%s	原則 %u | 類型 %u | 通道 %u%s
+Individual power gating	Power gating individual	独立电源门控	獨立電源閘控
+Idle thresholds (us)	Limiares de ociosidade (us)	空闲阈值 (us)	閒置閾值 (us)
+Adaptive power	Energia adaptativa	自适应功耗	自適應功耗
+Hold disable request	Manter pedido de desativação	保持禁用请求	維持停用請求
+Release this request	Liberar este pedido	释放此请求	釋放此請求
+Policy / channel	Política / canal	策略 / 通道	原則 / 通道
+Minimum	Mínimo	最小值	最小值
+Rated	Nominal	额定值	額定值
+%s offset (mV)	Ajuste %s (mV)	%s 偏移 (mV)	%s 偏移 (mV)
+Apply %s	Aplicar %s	应用 %s	套用 %s
+Restore initial offsets	Restaurar ajustes iniciais	恢复初始偏移	還原初始偏移
+Save a selection of offsets	Salvar ajustes selecionados	保存所选偏移	儲存所選偏移
+Save a selection of rail requests	Salvar pedidos por linha	保存所选供电轨请求	儲存所選電源軌請求
+Allow voltage requests	Permitir pedidos de tensão	允许电压请求	允許電壓請求
+Enforce VF monotonicity	Exigir monotonicidade VF	强制 VF 单调性	強制 VF 單調性
+Enforce VF smoothing	Exigir suavização VF	强制 VF 平滑	強制 VF 平滑
+Enforce monotonicity	Exigir monotonicidade	强制单调性	強制單調性
+Enforce smoothing	Exigir suavização	强制平滑	強制平滑
+Read the current gate before changing it.	Leia a permissão atual antes de alterá-la.	更改开关前请先读取当前状态。	變更開關前請先讀取目前狀態。
+Read the policies before changing them.	Leia as políticas antes de alterá-las.	更改策略前请先读取。	變更原則前請先讀取。
+All states	Todos os estados	全部状态	全部狀態
+ratio	razão	比例	比例
+maximum	máximo	最大值	最大值
+Performance-limit slots	Limites de desempenho	性能限制槽	效能限制槽
+Feedback controllers	Controladores de realimentação	反馈控制器	回饋控制器
+Feedback policies	Políticas de realimentação	反馈策略	回饋原則
+Raw capture	Captura bruta	原始采集	原始擷取
+Entry %u	Entrada %u	条目 %u	項目 %u
+Policy %u | type %u | channel %u	Política %u | tipo %u | canal %u	策略 %u | 类型 %u | 通道 %u	原則 %u | 類型 %u | 通道 %u

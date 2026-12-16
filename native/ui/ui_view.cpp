@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "ui_view.h"
+#include "translations.h"
 #include "app_version.h"
 #include "perf_diagnostics_view.h"
 #include "power_arbitration_view.h"
@@ -9,6 +10,7 @@
 #include "classic_layout.h"
 #include "classic_section.h"
 #include "monitor_view.h"
+#include "focused_curve_preview.h"
 #include "model_input_inventory.h"
 #include "vbios_override_inventory.h"
 
@@ -54,7 +56,7 @@ public:
     ~TimingSupportWatermark() {
         const float width = high_.x-low_.x, height = high_.y-low_.y;
         if (width <= 0 || height <= 0) return;
-        const char* lines[]{"PASCAL AND BELOW ONLY", "NO SUPPORT FOR TURING AND NEWER", "THIS IS NOT A BUG"};
+        const char* lines[]{tr("PASCAL AND BELOW ONLY"), tr("NO SUPPORT FOR TURING AND NEWER"), tr("THIS IS NOT A BUG")};
         float longest = 1;
         for (const auto* line : lines)
             longest = std::max(longest, font_->CalcTextSizeA(base_size_, FLT_MAX, 0, line).x);
@@ -117,11 +119,16 @@ void title(const char* text, const char* description) {
 
 void navigation(ViewState& state, bool horizontal) {
     struct Entry { Page page; const char* label; };
-    constexpr Entry entries[] = {
-        {Page::daily, "Daily tuning"}, {Page::rails, "Rails"}, {Page::i2c, "I2C"}, {Page::advanced, "Advanced"}, {Page::monitor, "Monitor"}, {Page::timings, "Timings"}
+    const Entry entries[] = {
+        {Page::daily, tr("Daily tuning")}, {Page::rails, tr("Rails")}, {Page::i2c, "I2C"}, {Page::advanced, tr("Advanced")}, {Page::monitor, tr("Monitor")}, {Page::timings, tr("Timings")}
     };
     const int count = static_cast<int>(std::size(entries)); // V/F opens in its own window from Daily.
     const float width = horizontal ? (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x * (count - 1)) / count : 0.0f;
+    if (!horizontal) {
+        ImGui::TextColored(secondary, "%s", tr("WORKSPACE"));
+        ImGui::Spacing();
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(horizontal ? 0.5f : 0.12f, 0.5f));
     for (int i = 0; i < count; ++i) {
         if (horizontal && i != 0) ImGui::SameLine();
         const bool selected = state.page == entries[i].page;
@@ -132,19 +139,22 @@ void navigation(ViewState& state, bool horizontal) {
         if (ImGui::Selectable(entries[i].label, selected, 0,
                               ImVec2(width, u(horizontal && short_view() ? 25.0f : 36.0f))))
             state.page = entries[i].page;
-        if (selected) ImGui::PopStyleColor(2);
+        if (selected) {
+            const auto a = ImGui::GetItemRectMin(), b = ImGui::GetItemRectMax();
+            ImGui::GetWindowDrawList()->AddRectFilled(horizontal ? ImVec2(a.x, b.y - u(3)) : a,
+                horizontal ? b : ImVec2(a.x + u(3), b.y), ImGui::GetColorU32(accent));
+            ImGui::PopStyleColor(2);
+        }
     }
+    ImGui::PopStyleVar();
     if (!horizontal) {
-        ImGui::Dummy(ImVec2(0, u(26)));
+        ImGui::Spacing();
         ImGui::Separator();
-        ImGui::Dummy(ImVec2(0, u(12)));
-        ImGui::TextColored(secondary, "WORKSPACE");
-        ImGui::TextWrapped("Draft edits stay with you when you change the layout.");
-        ImGui::Dummy(ImVec2(0, u(12)));
-        ImGui::TextColored(muted, "%s", state.preview ? "Preview only" : "Session only");
-        ImGui::PushStyleColor(ImGuiCol_Text, muted);
-        ImGui::TextWrapped("%s", state.preview ? "GPU controls are not connected yet."
-            : "Manage saved profiles in the Classic profile bar.");
+        ImGui::Spacing();
+        ImGui::TextColored(secondary, "%s", state.preview ? tr("Preview only") : tr("Session only"));
+        ImGui::PushStyleColor(ImGuiCol_Text, secondary);
+        ImGui::TextWrapped("%s", state.preview ? tr("GPU controls are not connected yet.")
+            : tr("Draft edits stay with you when you change the layout."));
         ImGui::PopStyleColor();
     }
 }
@@ -166,94 +176,132 @@ void select_adapter(ViewState& state, const SessionSnapshot& snapshot, const std
 void top_bar(ViewState& state) {
     draw_app_actions_menu(state);
     const ImGuiStyle& style = ImGui::GetStyle();
-    const float control_width = ImGui::CalcTextSize("Always refresh").x
-        + ImGui::GetFrameHeight() + style.ItemInnerSpacing.x + u(60 + 164)
-        + style.ItemSpacing.x * 2 + u(12);
-    const float brand_width = ImGui::CalcTextSize("DRUTA").x * 1.2f + u(12)
-        + ImGui::CalcTextSize("PREVIEW / SAMPLE DATA").x + style.FramePadding.x * 2 + u(205);
-    const bool wrap_controls = ImGui::GetContentRegionAvail().x < brand_width + u(20) + control_width;
+    const float gap = style.ItemSpacing.x;
+    const float width = ImGui::GetContentRegionAvail().x;
+    const float right = ImGui::GetCursorScreenPos().x + width;
+    const auto button_width = [&](const char* text) { return ImGui::CalcTextSize(text).x + 2 * style.FramePadding.x; };
+    // Keep related actions together when they fit on a fresh line. If a
+    // translated group is wider than the window, wrap individual actions.
+    const auto next = [&](float item_width, float group_width = 0.0f) {
+        const float needed = group_width <= width ? std::max(item_width, group_width) : item_width;
+        if (ImGui::GetItemRectMax().x + gap + needed <= right) ImGui::SameLine();
+    };
+    const float refresh_width = ImGui::CalcTextSize(tr("Always refresh")).x
+        + ImGui::GetFrameHeight() + style.ItemInnerSpacing.x;
+    const float pause_width = std::max(u(60), button_width(tr("Pause")));
+    const float recovery_width = button_width(tr("Panic / restart GPU")) + refresh_width + pause_width + 2 * gap;
+
     ImGui::SetWindowFontScale(1.2f);
+    ImGui::AlignTextToFramePadding();
     ImGui::TextColored(accent, "DRUTA");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::SameLine(0, u(12));
-    badge(state.preview ? "PREVIEW / SAMPLE DATA" : "LIVE SESSION", state.preview ? amber : teal);
-    ImGui::SameLine();draw_device_restart_button(state);
-    if (!wrap_controls) {
-        const float x = ImGui::GetWindowContentRegionMax().x - control_width;
-        ImGui::SameLine(x);
+    const char* session = state.preview ? tr("PREVIEW / SAMPLE DATA") : tr("LIVE SESSION");
+    next(button_width(session));
+    badge(session, state.preview ? amber : teal);
+
+    const auto* snapshot = state.preview ? nullptr : state.live.get();
+    if (snapshot) {
+        const auto& identity = snapshot->data.identity;
+        const std::string selected = std::string(identity.name[0] ? identity.name : tr("Select GPU"))
+            + (snapshot->selected_slot.empty() ? "" : " | " + snapshot->selected_slot);
+        const float adapter_width = std::min(width, std::clamp(button_width(selected.c_str()) + ImGui::GetFrameHeight(),
+                                                               u(260), u(520)));
+        next(adapter_width);
+        ImGui::SetNextItemWidth(adapter_width);
+        ImGui::BeginDisabled(snapshot->busy || snapshot->opening);
+        if (ImGui::BeginCombo("##adapter", selected.c_str())) {
+            for (const auto& device : snapshot->devices) {
+                const std::string item = device.name + " | " + device.slot;
+                if (ImGui::Selectable(item.c_str(), device.slot == snapshot->selected_slot))
+                    select_adapter(state, *snapshot, device.slot);
+            }
+            ImGui::EndCombo();
+        }
+        ImGui::EndDisabled();
+        if (button_width(selected.c_str()) + ImGui::GetFrameHeight() > adapter_width) hint(selected.c_str());
+
+        const bool profile_ready = snapshot->data.connected && !snapshot->busy && !snapshot->opening;
+        const float save_width = button_width(tr("Save profile..."));
+        const float load_width = button_width(tr("Load profile..."));
+        const float catalog_width = button_width(tr("Profile catalog..."));
+        next(save_width, save_width + load_width + catalog_width + expert_button_width() + 3 * gap);
+        ImGui::BeginDisabled(!profile_ready);
+        if (ImGui::Button(tr("Save profile..."))) state.save_profile_requested = true;
+        ImGui::EndDisabled();
+        hint(tr("Capture current requests to a file you select. Saving does not apply tuning."));
+        next(load_width);
+        ImGui::BeginDisabled(!profile_ready || !state.controls_unlocked);
+        if (ImGui::Button(tr("Load profile..."))) state.load_profile_requested = true;
+        ImGui::EndDisabled();
+        hint(tr("Select a saved profile to apply explicitly in this session. Unlock tuning controls first."));
+        next(catalog_width);
+        if (ImGui::Button(tr("Profile catalog..."))) state.profile_catalog_view.open=true;
+    } else {
+        const char* adapter = state.preview ? tr("NVIDIA GeForce RTX 3070 Ti (sample)") : tr("Opening GPU session...");
+        next(ImGui::CalcTextSize(adapter).x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(adapter);
     }
-    ImGui::Checkbox("Always refresh", &state.always_refresh);
-    hint("Off by default. Keep rendering and telemetry running when minimized. "
-         "Explicit Pause overrides this option.");
-    ImGui::SameLine();
-    if (ImGui::Button("Pause", ImVec2(u(60), 0))) state.pause_requested = true;
+    next(expert_button_width());
+    draw_expert_button(state);
+
+    bool details = false;
+    if (snapshot) {
+        const auto& t = snapshot->data.telemetry;
+        const auto stale = [&](uint64_t field) {
+            return ((snapshot->telemetry_stale_mask & field) || snapshot->paused) ? tr(" (stale)") : "";
+        };
+        char hold[160]{}, lock[160]{};
+        if (t.present & DC_T_VF_LOCKED)
+            std::snprintf(hold, sizeof(hold), tr("V/F lock entries: %u%s"), t.vf_locked_count, stale(DC_T_VF_LOCKED));
+        if (t.present & DC_T_CLK_LOCK)
+            std::snprintf(lock, sizeof(lock), tr("Clock lock: %u-%u MHz%s"), t.clk_lock_min_mhz, t.clk_lock_max_mhz, stale(DC_T_CLK_LOCK));
+        const char* status = *hold ? hold : tr("Hold state: unverified");
+        const float status_width = ImGui::CalcTextSize(status).x;
+        const float lock_width = ImGui::CalcTextSize(lock).x;
+        const float details_width = button_width(tr("Session details")) + ImGui::GetFontSize() + style.FramePadding.x;
+        const float session_width = status_width + (*lock ? lock_width + gap : 0) + gap + details_width;
+        const float trailing = session_width + gap + recovery_width;
+        next(status_width, trailing <= width ? trailing : session_width);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(!*hold ? muted : (snapshot->telemetry_stale_mask & DC_T_VF_LOCKED) ? amber : secondary, "%s", status);
+        if (*lock) {
+            next(lock_width);
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(secondary, "%s", lock);
+        }
+        next(details_width);
+        details = ImGui::TreeNodeEx(tr("Session details"), ImGuiTreeNodeFlags_SpanLabelWidth |
+            ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_FramePadding);
+    } else if (state.preview && width > u(860)) {
+        next(ImGui::CalcTextSize(tr("Sample: no active hold")).x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(secondary, tr("Sample: no active hold"));
+    }
+
+    if (ImGui::GetItemRectMax().x + gap + recovery_width <= right)
+        ImGui::SameLine(ImGui::GetCursorPosX() + width - recovery_width);
+    draw_device_restart_button(state);
+    next(refresh_width, refresh_width + gap + pause_width);
+    ImGui::Checkbox(tr("Always refresh"), &state.always_refresh);
+    hint(tr("Off by default. Keep rendering and telemetry running when minimized. "
+         "Explicit Pause overrides this option."));
+    next(pause_width);
+    if (ImGui::Button(tr("Pause"), ImVec2(pause_width, 0))) state.pause_requested = true;
     hint(state.hotkey_available
-             ? "Pause rendering and telemetry. Restore from the taskbar or Ctrl+Shift+F11."
-             : "Pause rendering and telemetry. Restore from the taskbar; the shortcut is unavailable.");
-    ImGui::SameLine(0, u(12));
-    ImGui::SetNextItemWidth(u(164));
-    int presentation = state.presentation == Presentation::focused ? 0 : 1;
-    if (ImGui::Combo("##presentation", &presentation, "Focused\0Verbose (Classic)\0"))
-        state.presentation = presentation == 0 ? Presentation::focused : Presentation::classic;
-    hint("Change presentation without changing your draft or GPU settings.");
-    if (!state.preview) {
-        const auto snapshot = state.live;
-        if (snapshot) {
-            ImGui::SetNextItemWidth(std::max(u(180), std::min(u(560), ImGui::GetContentRegionAvail().x - u(290))));
-            const auto& identity = snapshot->data.identity;
-            const std::string selected = std::string(identity.name[0] ? identity.name : "Select GPU")
-                + (snapshot->selected_slot.empty() ? "" : " | " + snapshot->selected_slot);
-            ImGui::BeginDisabled(snapshot->busy || snapshot->opening);
-            if (ImGui::BeginCombo("##adapter", selected.c_str())) {
-                for (const auto& device : snapshot->devices) {
-                    const std::string item = device.name + " | " + device.slot;
-                    if (ImGui::Selectable(item.c_str(), device.slot == snapshot->selected_slot))
-                        select_adapter(state, *snapshot, device.slot);
-                }
-                ImGui::EndCombo();
-            }
-            ImGui::EndDisabled();
-            ImGui::SameLine();
-            const bool profile_ready = snapshot->data.connected && !snapshot->busy && !snapshot->opening;
-            ImGui::BeginDisabled(!profile_ready);
-            if (ImGui::Button("Save profile...")) state.save_profile_requested = true;
-            ImGui::EndDisabled();
-            hint("Capture current requests to a file you select. Saving does not apply tuning.");
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!profile_ready || !state.controls_unlocked);
-            if (ImGui::Button("Load profile...")) state.load_profile_requested = true;
-            ImGui::EndDisabled();
-            hint("Select a saved profile to apply explicitly in this session. Unlock tuning controls first.");
-            ImGui::SameLine();
-            if (ImGui::Button("Profile catalog...")) state.profile_catalog_view.open=true;
-            if (!snapshot->data.connected || snapshot->opening || snapshot->busy)
-                ImGui::TextWrapped("%s", snapshot->status.c_str());
-            if (identity.pairing_error[0])
-                ImGui::TextWrapped("Target pairing: %s", identity.pairing_error);
-            const auto& t = snapshot->data.telemetry;
-            if (t.present & DC_T_VF_LOCKED)
-                ImGui::TextColored((snapshot->telemetry_stale_mask & DC_T_VF_LOCKED) ? amber : secondary,
-                    "V/F lock entries: %u%s", t.vf_locked_count,
-                    ((snapshot->telemetry_stale_mask & DC_T_VF_LOCKED) || snapshot->paused) ? " (stale)" : "");
-            else ImGui::TextColored(muted, "Hold state: unverified");
-            if (t.present & DC_T_CLK_LOCK) {
-                ImGui::SameLine();
-                ImGui::TextColored(secondary, "Clock lock: %u-%u MHz%s", t.clk_lock_min_mhz,
-                    t.clk_lock_max_mhz, ((snapshot->telemetry_stale_mask & DC_T_CLK_LOCK) || snapshot->paused) ? " (stale)" : "");
-            }
-            ImGui::SameLine();
-            if (ImGui::TreeNode("Session details")) {
-                ImGui::TextWrapped("%s", snapshot->status.c_str());
-                ImGui::TextWrapped("Driver: %s | VBIOS: %s", identity.driver[0] ? identity.driver : "--",
-                    identity.vbios[0] ? identity.vbios : "--");
-                ImGui::TextWrapped("UUID: %s", identity.uuid[0] ? identity.uuid : "--");
-                ImGui::TreePop();
-            }
-        } else ImGui::TextUnformatted("Opening GPU session...");
-    } else ImGui::TextUnformatted("NVIDIA GeForce RTX 3070 Ti (sample)");
-    if (state.preview && ImGui::GetContentRegionAvail().x > u(860)) {
-        ImGui::SameLine(0, u(22));
-        ImGui::TextColored(secondary, "Sample: no active hold");
+             ? tr("Pause rendering and telemetry. Restore from the taskbar or Ctrl+Shift+F11.")
+             : tr("Pause rendering and telemetry. Restore from the taskbar; the shortcut is unavailable."));
+    if (snapshot) {
+        const auto& identity = snapshot->data.identity;
+        if (!snapshot->data.connected || snapshot->opening || snapshot->busy || details)
+            ImGui::TextWrapped("%s", snapshot->status.c_str());
+        if (identity.pairing_error[0])
+            ImGui::TextWrapped(tr("Target pairing: %s"), identity.pairing_error);
+        if (details) {
+            ImGui::TextWrapped(tr("Driver: %s | VBIOS: %s"), identity.driver[0] ? identity.driver : "--",
+                identity.vbios[0] ? identity.vbios : "--");
+            ImGui::TextWrapped("UUID: %s", identity.uuid[0] ? identity.uuid : "--");
+        }
     }
     ImGui::Separator();
 }
@@ -261,9 +309,9 @@ void top_bar(ViewState& state) {
 void stat_cards() {
     const bool compact = short_view();
     if (!ImGui::BeginTable("summary", 3, ImGuiTableFlags_SizingStretchSame)) return;
-    const char* names[] = {"CORE CLOCK", "TEMPERATURE", "BOARD POWER"};
+    const char* names[] = {tr("CORE CLOCK"), tr("TEMPERATURE"), tr("BOARD POWER")};
     const char* values[] = {"1,935 MHz", "64 C", "228 W"};
-    const char* details[] = {"Sample operating clock", "Sample GPU temperature", "Sample board reading"};
+    const char* details[] = {tr("Sample operating clock"), tr("Sample GPU temperature"), tr("Sample board reading")};
     for (int i = 0; i < 3; ++i) {
         ImGui::TableNextColumn();
         ImGui::PushID(i);
@@ -303,7 +351,7 @@ void draft_row(const char* name, const char* unit, float& value, float lo, float
     ImGui::SetNextItemWidth(show_slider ? entry : available);
     double edited = value;
     if (whole_number_input("##value", edited)) value = static_cast<float>(edited);
-    hint("Type a whole-number draft value. Slider bounds are sample values for this preview.");
+    hint(tr("Type a whole-number draft value. Slider bounds are sample values for this preview."));
     ImGui::TableNextColumn();
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(secondary, "%s", unit);
@@ -316,38 +364,38 @@ void draft_row(const char* name, const char* unit, float& value, float lo, float
 }
 
 void tuning_controls(ViewState& state, bool verbose) {
-    ImGui::SeparatorText("Clock and cooling");
+    ImGui::SeparatorText(tr("Clock and cooling"));
     const bool wide = verbose && ImGui::GetContentRegionAvail().x >= u(650);
     const auto flags = ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_PadOuterX
                      | (verbose ? ImGuiTableFlags_RowBg : ImGuiTableFlags_None);
     if (ImGui::BeginTable("tuning", wide ? 4 : 3, flags)) {
-        ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed, u(135));
-        ImGui::TableSetupColumn("Draft", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Unit", ImGuiTableColumnFlags_WidthFixed, u(78));
-        if (wide) ImGui::TableSetupColumn("Sample readback", ImGuiTableColumnFlags_WidthFixed, u(138));
+        ImGui::TableSetupColumn(tr("Control"), ImGuiTableColumnFlags_WidthFixed, u(135));
+        ImGui::TableSetupColumn(tr("Draft"), ImGuiTableColumnFlags_WidthStretch);
+        ImGui::TableSetupColumn(tr("Unit"), ImGuiTableColumnFlags_WidthFixed, u(78));
+        if (wide) ImGui::TableSetupColumn(tr("Sample readback"), ImGuiTableColumnFlags_WidthFixed, u(138));
         if (verbose) ImGui::TableHeadersRow();
-        draft_row("Core offset", "MHz", state.core_offset_mhz, -300, 300, "+0 MHz", wide);
-        draft_row("Memory offset", "MHz true", state.memory_offset_mhz, -125, 250, "+0 MHz true", wide);
-        draft_row("Power limit", "W", state.power_limit_w, 100, 350, "310 W requested", wide);
-        draft_row("Fan duty", "%", state.fan_percent, 0, 100, "30% requested", wide);
+        draft_row(tr("Core offset"), "MHz", state.core_offset_mhz, -300, 300, "+0 MHz", wide);
+        draft_row(tr("Memory offset"), tr("MHz true"), state.memory_offset_mhz, -125, 250, tr("+0 MHz true"), wide);
+        draft_row(tr("Power limit"), "W", state.power_limit_w, 100, 350, tr("310 W requested"), wide);
+        draft_row(tr("Fan duty"), "%", state.fan_percent, 0, 100, tr("30% requested"), wide);
         ImGui::EndTable();
     }
     if (!short_view()) ImGui::Dummy(ImVec2(0, u(10)));
     ImGui::BeginDisabled();
-    ImGui::Button("Apply to GPU", ImVec2(u(150), u(34)));
+    ImGui::Button(tr("Apply to GPU"), ImVec2(u(150), u(34)));
     ImGui::EndDisabled();
-    hint("GPU controls are not connected in this layout preview. No setting will be applied.");
+    hint(tr("GPU controls are not connected in this layout preview. No setting will be applied."));
     ImGui::SameLine();
     ImGui::BeginDisabled(!state.has_draft());
-    if (ImGui::Button("Revert draft", ImVec2(u(130), u(34)))) state.revert_draft();
+    if (ImGui::Button(tr("Revert draft"), ImVec2(u(130), u(34)))) state.revert_draft();
     ImGui::EndDisabled();
     ImGui::SameLine(0, u(14));
     ImGui::TextColored(state.has_draft() ? amber : secondary,
-                       state.has_draft() ? "Draft changed" : "No draft changes");
+                       state.has_draft() ? tr("Draft changed") : tr("No draft changes"));
     if (verbose && !short_view()) {
         ImGui::Dummy(ImVec2(0, u(6)));
-        ImGui::TextColored(muted, "Configured requests and live readings stay separate.");
-        ImGui::TextColored(muted, "This preview changes local drafts only; Apply is unavailable.");
+        ImGui::TextColored(muted, tr("Configured requests and live readings stay separate."));
+        ImGui::TextColored(muted, tr("This preview changes local drafts only; Apply is unavailable."));
     }
 }
 
@@ -359,17 +407,17 @@ void vf_plot(const ViewState& state, float height) {
     std::array<double, 15> draft{};
     for (std::size_t i = 0; i < draft.size(); ++i) draft[i] = base[i] + state.core_offset_mhz;
     if (ImPlot::BeginPlot("##voltage_frequency", ImVec2(-1, height), ImPlotFlags_NoTitle)) {
-        ImPlot::SetupAxes("Voltage (mV)", "Core (MHz)");
+        ImPlot::SetupAxes(tr("Voltage (mV)"), tr("Core (MHz)"));
         ImPlot::SetupAxesLimits(680, 1070, 900, 2450, ImGuiCond_Once);
         ImPlotSpec base_style;
         base_style.LineColor = secondary;
         base_style.LineWeight = 2.0f;
-        ImPlot::PlotLine("Sample curve", voltage.data(), base.data(), static_cast<int>(base.size()), base_style);
+        ImPlot::PlotLine(tr("Sample curve"), voltage.data(), base.data(), static_cast<int>(base.size()), base_style);
         if (state.core_offset_mhz != 0) {
             ImPlotSpec draft_style;
             draft_style.LineColor = accent;
             draft_style.LineWeight = 2.5f;
-            ImPlot::PlotLine("Offset draft", voltage.data(), draft.data(), static_cast<int>(draft.size()), draft_style);
+            ImPlot::PlotLine(tr("Offset draft"), voltage.data(), draft.data(), static_cast<int>(draft.size()), draft_style);
         }
         const double point_x = 950, point_y = 1935;
         ImPlotSpec point_style;
@@ -377,20 +425,20 @@ void vf_plot(const ViewState& state, float height) {
         point_style.Marker = ImPlotMarker_Circle;
         point_style.MarkerSize = 5.0f;
         point_style.MarkerFillColor = teal;
-        ImPlot::PlotScatter("Sample operating point", &point_x, &point_y, 1, point_style);
+        ImPlot::PlotScatter(tr("Sample operating point"), &point_x, &point_y, 1, point_style);
         ImPlot::EndPlot();
     }
 }
 
 void daily(ViewState& state, bool verbose) {
     if (!short_view())
-        title(verbose ? "Control" : "Daily tuning",
-              verbose ? "Classic / Verbose presentation - sample values and shared draft controls."
-                      : "Clock, power and cooling in one place.");
+        title(verbose ? tr("Control") : tr("Daily tuning"),
+              verbose ? tr("Classic / Verbose presentation - sample values and shared draft controls.")
+                      : tr("Clock, power and cooling in one place."));
     stat_cards();
     if (!short_view()) ImGui::Dummy(ImVec2(0, u(12)));
     tuning_controls(state, verbose);
-    if (ImGui::Button("Open V/F curve")) {
+    if (ImGui::Button(tr("Open V/F curve"))) {
         state.curve_window_open = true;
         state.curve_window_focus_requested = true;
     }
@@ -398,8 +446,8 @@ void daily(ViewState& state, bool verbose) {
 
 void detail_table(const char* id, const char* const* names, const char* const* values, int count) {
     if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) return;
-    ImGui::TableSetupColumn("Item", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-    ImGui::TableSetupColumn("Sample", ImGuiTableColumnFlags_WidthStretch, 1.0f);
+    ImGui::TableSetupColumn(tr("Item"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+    ImGui::TableSetupColumn(tr("Sample"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
     for (int i = 0; i < count; ++i) {
         ImGui::TableNextRow();
         ImGui::TableNextColumn();
@@ -411,29 +459,29 @@ void detail_table(const char* id, const char* const* names, const char* const* v
 }
 
 void advanced(bool verbose) {
-    title("Advanced", "Inspect one system at a time. Expand only the detail you need.");
-    ImGui::TextColored(amber, "Sample data - advanced GPU controls are not connected.");
+    title(tr("Advanced"), tr("Inspect one system at a time. Expand only the detail you need."));
+    ImGui::TextColored(amber, tr("Sample data - advanced GPU controls are not connected."));
     ImGui::Dummy(ImVec2(0, u(14)));
     const auto flags = verbose ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
-    if (ImGui::CollapsingHeader("Voltage rails", flags)) {
-        const char* names[] = {"NVVDD sample reading", "Reliability ceiling", "Minimum request"};
-        const char* values[] = {"950 mV", "1,081.25 mV (sample estimate)", "662.5 mV (sample request)"};
+    if (ImGui::CollapsingHeader(tr("Voltage rails"), flags)) {
+        const char* names[] = {tr("NVVDD sample reading"), tr("Reliability ceiling"), tr("Minimum request")};
+        const char* values[] = {"950 mV", tr("1,081.25 mV (sample estimate)"), tr("662.5 mV (sample request)")};
         detail_table("rails", names, values, 3);
-        ImGui::TextWrapped("A configured limit, a driver estimate and a measured voltage describe "
-                           "different things. The live view will keep those distinctions visible.");
+        ImGui::TextWrapped(tr("A configured limit, a driver estimate and a measured voltage describe "
+                           "different things. The live view will keep those distinctions visible."));
     }
     ImGui::Dummy(ImVec2(0, u(8)));
-    if (ImGui::CollapsingHeader("Current and power policies", flags)) {
-        const char* names[] = {"Core-current request", "Board-power request", "Enforced limit"};
-        const char* values[] = {"243 A (sample)", "310 W (sample)", "310 W (sample)"};
+    if (ImGui::CollapsingHeader(tr("Current and power policies"), flags)) {
+        const char* names[] = {tr("Core-current request"), tr("Board-power request"), tr("Enforced limit")};
+        const char* values[] = {tr("243 A (sample)"), tr("310 W (sample)"), tr("310 W (sample)")};
         detail_table("policies", names, values, 3);
-        ImGui::TextWrapped("Power-policy details stay here so daily tuning can stay compact.");
+        ImGui::TextWrapped(tr("Power-policy details stay here so daily tuning can stay compact."));
     }
     ImGui::Dummy(ImVec2(0, u(8)));
-    if (ImGui::CollapsingHeader("Diagnostics and experiment tools", flags)) {
-        ImGui::TextWrapped("I2C, timing and firmware tools will retain their individual readback "
-                           "and recovery workflows. They will be opened explicitly when needed.");
-        ImGui::TextColored(secondary, "No diagnostics are running in this preview.");
+    if (ImGui::CollapsingHeader(tr("Diagnostics and experiment tools"), flags)) {
+        ImGui::TextWrapped(tr("I2C, timing and firmware tools will retain their individual readback "
+                           "and recovery workflows. They will be opened explicitly when needed."));
+        ImGui::TextColored(secondary, tr("No diagnostics are running in this preview."));
     }
 }
 
@@ -457,12 +505,12 @@ void history_plot(const char* id, const char* unit, const std::array<double, 61>
                   double low, double high, const ImVec4& color) {
     static const History history;
     if (ImPlot::BeginPlot(id, ImVec2(-1, u(195)), ImPlotFlags_NoTitle | ImPlotFlags_NoLegend)) {
-        ImPlot::SetupAxes("Seconds", unit);
+        ImPlot::SetupAxes(tr("Seconds"), unit);
         ImPlot::SetupAxesLimits(-60, 0, low, high, ImGuiCond_Once);
         ImPlotSpec style;
         style.LineColor = color;
         style.LineWeight = 2.0f;
-        ImPlot::PlotLine("Sample history", history.seconds.data(), values.data(),
+        ImPlot::PlotLine(tr("Sample history"), history.seconds.data(), values.data(),
                          static_cast<int>(values.size()), style);
         ImPlot::EndPlot();
     }
@@ -470,24 +518,24 @@ void history_plot(const char* id, const char* unit, const std::array<double, 61>
 
 void monitor(bool verbose) {
     static const History history;
-    title("Monitor", "A quiet view of the essentials, with detail on demand.");
-    ImGui::TextColored(amber, "Static sample history - no live telemetry is connected.");
+    title(tr("Monitor"), tr("A quiet view of the essentials, with detail on demand."));
+    ImGui::TextColored(amber, tr("Static sample history - no live telemetry is connected."));
     ImGui::Dummy(ImVec2(0, u(12)));
     stat_cards();
     ImGui::Dummy(ImVec2(0, u(12)));
-    label("CORE CLOCK");
+    label(tr("CORE CLOCK"));
     history_plot("##clock_history", "MHz", history.clocks, 1850, 2000, accent);
     if (ImGui::BeginTable("monitor_pair", 2, ImGuiTableFlags_SizingStretchSame)) {
         ImGui::TableNextColumn();
-        label("TEMPERATURE");
+        label(tr("TEMPERATURE"));
         history_plot("##temperature_history", "C", history.temperature, 55, 75, teal);
         ImGui::TableNextColumn();
-        label("BOARD POWER");
+        label(tr("BOARD POWER"));
         history_plot("##power_history", "W", history.power, 200, 250, amber);
         ImGui::EndTable();
     }
-    if (ImGui::CollapsingHeader("All sample readings", verbose ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
-        const char* names[] = {"Core", "Memory (true)", "Voltage", "Temperature", "Board power", "Fan"};
+    if (ImGui::CollapsingHeader(tr("All sample readings"), verbose ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+        const char* names[] = {tr("Core"), tr("Memory (true)"), tr("Voltage"), tr("Temperature"), tr("Board power"), tr("Fan")};
         const char* values[] = {"1,935 MHz", "1,187.5 MHz", "950 mV", "64 C", "228 W", "30%"};
         detail_table("sensors", names, values, 6);
     }
@@ -610,7 +658,7 @@ void observe_curve(ViewState& state) {
         && (identity.size == sizeof(identity) || identity.nvapi_ok || identity.nvml_ok)) {
         const auto half = [](int32_t ok, const char* error, size_t size) {
             const auto detail = bounded_text(error, size);
-            return ok ? std::string("ok") : "FAIL (" + detail + ")";
+            return ok ? std::string(tr("ok")) : "FAIL (" + detail + ")";
         };
         auto slot = bounded_text(identity.slot, sizeof(identity.slot));
         if (slot.empty()) slot = snapshot.selected_slot;
@@ -679,7 +727,7 @@ void observe_curve(ViewState& state) {
     } else if (vf_read && stale && !generation && !snapshot.opening
         && (command_read || !state.observed_curve_stale || snapshot.completed_reads >= state.curve_read_reads + 2)) {
         // 1.9.1 logs the read error and keeps the previous read on screen.
-        classic_log_line(state, snapshot.data.curve_error.empty() ? std::string("Curve read unavailable") : snapshot.data.curve_error, false);
+        classic_log_line(state, snapshot.data.curve_error.empty() ? std::string(tr("Curve read unavailable")) : snapshot.data.curve_error, false);
         state.curve_read_requested = false;
     } else if (vf_read && fresh) state.curve_read_requested = false; // an adapter without a V/F curve: nothing to log
     if (edge) {
@@ -736,17 +784,17 @@ void observe_power_request(ViewState& state) {
             // The read that followed the action is the next refresh: a valid one
             // already settles an unread readback, as 1.9.1's next refresh does.
             if ((unread || differs) && !valid) {
-                std::string text = "Current configured power request is unverified: readback unavailable.";
+                std::string text = tr("Current configured power request is unverified: readback unavailable.");
                 if (draft.baseline) {
-                    text += " Slider shows last verified " + w(*draft.baseline) + " W, not a confirmed current setting.";
+                    text += tr(" Slider shows last verified ") + w(*draft.baseline) + tr(" W, not a confirmed current setting.");
                     draft.value = *draft.baseline; draft.dirty = draft.editing = false;
-                } else text += " Slider value is an unverified proposal.";
+                } else text += tr(" Slider value is an unverified proposal.");
                 feedback = ViewState::ClassicPowerFeedback{s.generation, false, text};
                 return;
             }
             if (differs && std::llround(*control.current * 1000) != std::llround(request.requested_w * 1000)) {
-                feedback = ViewState::ClassicPowerFeedback{s.generation, true, "Requested " + w(request.requested_w)
-                    + " W did not match configured readback " + w(*control.current) + " W; slider returned to readback."};
+                feedback = ViewState::ClassicPowerFeedback{s.generation, true, tr("Requested ") + w(request.requested_w)
+                    + tr(" W did not match configured readback ") + w(*control.current) + tr(" W; slider returned to readback.")};
                 draft.value = *control.current; draft.dirty = draft.editing = false;
                 return;
             }
@@ -759,10 +807,10 @@ void observe_power_request(ViewState& state) {
 
 const char* availability_text(Availability availability) {
     switch (availability) {
-    case Availability::available: return "Available";
-    case Availability::unsupported: return "Unsupported";
-    case Availability::transient: return "Read temporarily unavailable";
-    default: return "Not established";
+    case Availability::available: return tr("Available");
+    case Availability::unsupported: return tr("Unsupported");
+    case Availability::transient: return tr("Read temporarily unavailable");
+    default: return tr("Not established");
     }
 }
 
@@ -790,33 +838,93 @@ void measured_value(const SessionSnapshot& snapshot, const char* name, uint64_t 
         std::snprintf(buffer, sizeof(buffer), "%.*f %s", decimals, *observed, unit);
         text = buffer;
     }
-    ImGui::TextColored(stale ? amber : secondary, "%s%s", text.c_str(), stale ? " (stale)" : "");
+    ImGui::TextColored(stale ? amber : secondary, "%s%s", text.c_str(), stale ? tr(" (stale)") : "");
 }
 
-std::string board_power_text(const SessionSnapshot& snapshot, const ShuntCorrection& correction) {
-    const auto raw=telemetry_value(snapshot,DC_T_POWER_W,snapshot.data.telemetry.power_w);
-    const auto raw_text=number_text(raw,"W");
-    if(!correction.valid || !correction.active)return raw_text;
-    return number_text(correction.apply(raw),"W")+(correction.exact?" corrected":" estimate")+" ("+raw_text+" raw)";
+// The dashboard uses one page scrollbar. Content-height panels keep diagnostic
+// messages, translated labels and optional adapter controls in the normal flow.
+template<class Body>
+void focused_panel(const char* id, float width, Body body) {
+    const auto surface = ImGui::GetStyleColorVec4(ImGuiCol_FrameBg);
+    const auto background = ImGui::GetStyleColorVec4(ImGuiCol_ChildBg);
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(
+        (surface.x + background.x) * 0.5f, (surface.y + background.y) * 0.5f,
+        (surface.z + background.z) * 0.5f, 1));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(u(14), u(short_view() ? 7.0f : 12.0f)));
+    if (ImGui::BeginChild(id, ImVec2(width, 0), ImGuiChildFlags_Borders |
+        ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize, ImGuiWindowFlags_NoScrollbar))
+        body();
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
 }
-void board_power_reading(const SessionSnapshot& snapshot,const ShuntCorrection& correction) {
-    const bool stale=snapshot.paused || (snapshot.telemetry_stale_mask&DC_T_POWER_W);
-    ImGui::TextColored(stale?amber:secondary,"%s%s",board_power_text(snapshot,correction).c_str(),stale?" (stale)":"");
-}
-void live_summary(const SessionSnapshot& snapshot,const ShuntCorrection& correction) {
-    const auto& telemetry = snapshot.data.telemetry;
-    if (ImGui::BeginTable("live_summary", 3, ImGuiTableFlags_SizingStretchSame)) {
-        ImGui::TableNextColumn();
-        measured_value(snapshot, "Core", DC_T_CORE, telemetry.core, "MHz", 0);
-        ImGui::TableNextColumn();
-        measured_value(snapshot, "GPU", DC_T_TEMP_EDGE, telemetry.temp_edge, "C", 0);
-        ImGui::TableNextColumn();
-        ImGui::TextUnformatted("Board");ImGui::SameLine();board_power_reading(snapshot,correction);
-        ImGui::EndTable();
+
+void focused_heading(const char* caption, const char* action = nullptr) {
+    const float right = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+    ImGui::PushFont(nullptr, short_view() ? 19.0f : 22.0f);
+    ImGui::TextUnformatted(caption);
+    ImGui::PopFont();
+    if (action) {
+        const float x = right - ImGui::CalcTextSize(action).x - 2 * ImGui::GetStyle().FramePadding.x;
+        if (ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x <= ImGui::GetWindowPos().x + x)
+            ImGui::SameLine(x);
     }
-    if (snapshot.paused) ImGui::TextColored(amber, "Telemetry paused; displayed readings are last known.");
-    if (!snapshot.data.telemetry_error.empty())
-        ImGui::TextWrapped("Telemetry: %s", snapshot.data.telemetry_error.c_str());
+}
+
+void focused_readings(ViewState& state, bool wide) {
+    const auto& s = *state.live;
+    const auto& t = s.data.telemetry;
+    const auto& correction = state.shunt.correction;
+    const bool compact = short_view() && !wide;
+    if (compact) ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(u(6), u(2)));
+    focused_heading(tr("Live readings"), tr("Refresh readings"));
+    ImGui::BeginDisabled(s.busy || s.opening);
+    if (ImGui::Button(tr("Refresh readings"))) state.refresh_requested = true;
+    ImGui::EndDisabled();
+    if (ImGui::BeginTable("live_summary", 3, ImGuiTableFlags_SizingStretchSame)) {
+        const auto metric = [&](const char* name, uint64_t bit, std::optional<double> value,
+                                const char* unit, const ImVec4& tint) {
+            ImGui::TableNextColumn();
+            ImGui::TableSetBgColor(ImGuiTableBgTarget_CellBg, ImGui::GetColorU32(
+                ImVec4(tint.x, tint.y, tint.z, 0.045f)));
+            const auto freshness = value && std::isfinite(*value) ? monitor_freshness(s, bit) : MonitorFreshness::unavailable;
+            const bool stale = freshness == MonitorFreshness::stale;
+            ImGui::PushStyleColor(ImGuiCol_Text, stale ? amber : secondary);
+            ImGui::TextWrapped("%s%s", name, stale ? tr(" (stale)") : "");
+            ImGui::PopStyleColor();
+            if (!compact) ImGui::PushFont(nullptr, wide ? 26.0f : 22.0f);
+            ImGui::PushStyleColor(ImGuiCol_Text, stale ? amber : tint);
+            if (freshness == MonitorFreshness::unavailable) ImGui::TextDisabled("--");
+            else ImGui::TextWrapped("%s", number_text(std::round(*value * 10) / 10, unit).c_str());
+            ImGui::PopStyleColor();
+            if (!compact) ImGui::PopFont();
+        };
+        metric(tr("Core"), DC_T_CORE, t.core, "MHz", accent);
+        metric(tr("Temperature"), DC_T_TEMP_EDGE, t.temp_edge, "\xC2\xB0" "C", teal);
+        const auto raw = telemetry_value(s, DC_T_POWER_W, t.power_w);
+        const bool adjusted = correction.valid && correction.active;
+        const auto power = adjusted ? correction.apply(raw) : raw;
+        const std::string power_label = std::string(tr("Board power")) +
+            (adjusted ? (correction.exact ? tr(" corrected") : tr(" estimate")) : "");
+        metric(power_label.c_str(), DC_T_POWER_W, power, "W", amber);
+        if (wide) {
+            const auto divisor = s.data.memory_divisor.value_or(0);
+            metric(divisor ? tr("Memory (true)") : tr("Memory clock"), DC_T_MEM,
+                divisor ? double(t.mem) / divisor : double(t.mem), divisor ? "MHz" : tr("MHz driver"), accent);
+            metric(tr("GPU utilization"), DC_T_UTIL_GPU, t.util_gpu, "%", teal);
+            metric(tr("Voltage"), DC_T_VCORE_MV, t.vcore_mv, "mV", amber);
+        }
+        ImGui::EndTable();
+        if (adjusted && raw && monitor_freshness(s, DC_T_POWER_W) != MonitorFreshness::unavailable) {
+            const auto watts = [](double v) { return number_text(std::round(v * 10) / 10, "W"); };
+            ImGui::TextColored(secondary, "%s%s (%s%s%s", power ? watts(*power).c_str() : "--",
+                correction.exact ? tr(" corrected") : tr(" estimate"), watts(*raw).c_str(), tr(" raw)"),
+                monitor_freshness(s, DC_T_POWER_W) == MonitorFreshness::stale ? tr(" (stale)") : "");
+        }
+    }
+    if (compact) ImGui::PopStyleVar();
+    if (s.paused) ImGui::TextColored(amber, "%s", tr("Telemetry paused; displayed readings are last known."));
+    if (!s.data.telemetry_error.empty()) ImGui::TextWrapped(tr("Telemetry: %s"), s.data.telemetry_error.c_str());
 }
 
 // Python refresh_control's live column: what the card reports now, never the
@@ -884,18 +992,18 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     const ImVec4 classic_text(230 / 255.0f, 232 / 255.0f, 236 / 255.0f, 1);
     if (classic) {
         ImGui::PushStyleColor(ImGuiCol_Text, classic_text);
-        ImGui::TextWrapped("%s%s%s", name, draft.dirty ? " *" : "", control.availability == Availability::transient ? " (last read)" : "");
+        ImGui::TextWrapped("%s%s%s", name, draft.dirty ? " *" : "", control.availability == Availability::transient ? tr(" (last read)") : "");
         ImGui::PopStyleColor();
     }
-    else ImGui::Text("%s%s%s", name, draft.dirty ? " *" : "",
-        control.availability == Availability::transient ? " (last read)" : "");
+    else ImGui::TextWrapped("%s%s%s", name, draft.dirty ? " *" : "",
+        control.availability == Availability::transient ? tr(" (last read)") : "");
     hint(control.detail.c_str());
     if(id==ControlId::power) {
-        if(ImGui::Button("Shunt mod..."))state.shunt.open=true;
-        hint("Correct displayed watts using your shunt resistances. The board-power slider stays in driver-reported watts.");
+        if(ImGui::Button(tr("Shunt mod...")))state.shunt.open=true;
+        hint(tr("Correct displayed watts using your shunt resistances. The board-power slider stays in driver-reported watts."));
         const auto& correction=state.shunt.correction;
-        if(!correction.valid || !state.shunt.config.load_error.empty()) ImGui::TextColored(amber,"Check shunt config");
-        else if(correction.active) ImGui::TextColored(amber,"x%.4g %s",correction.factor,correction.exact?"uniform":"estimate");
+        if(!correction.valid || !state.shunt.config.load_error.empty()) ImGui::TextColored(amber,tr("Check shunt config"));
+        else if(correction.active) ImGui::TextColored(amber,"x%.4g %s",correction.factor,correction.exact?tr("uniform"):tr("estimate"));
     }
     ImGui::TableNextColumn();
     const bool power = id == ControlId::power;
@@ -905,22 +1013,28 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     bool edited = false, editing = false;
     if (!classic) {
         ImGui::AlignTextToFramePadding();
-        ImGui::TextColored(control.availability == Availability::transient ? amber : secondary, "%s",
-            number_text(control.current, control.unit.c_str()).c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, control.availability == Availability::transient ? amber : secondary);
+        ImGui::TextWrapped("%s", number_text(control.current, control.unit.c_str()).c_str());
+        ImGui::PopStyleColor();
         hint(control.detail.empty() ? availability_text(control.availability) : control.detail.c_str());
-        if(id==ControlId::power && state.shunt.correction.valid && state.shunt.correction.active)
-            ImGui::TextWrapped("%s %s",number_text(state.shunt.correction.apply(control.current),"W").c_str(),state.shunt.correction.exact?"corrected":"estimate");
+        if (id == ControlId::power && state.shunt.correction.valid && state.shunt.correction.active) {
+            auto watts = state.shunt.correction.apply(control.current);
+            if (watts) *watts = std::round(*watts * 10) / 10;
+            ImGui::TextWrapped("%s %s", number_text(watts, "W").c_str(),
+                state.shunt.correction.exact ? tr("corrected") : tr("estimate"));
+        }
         ImGui::TableNextColumn();
     }
     ImGui::BeginDisabled(!editable);
     const float draft_width = ImGui::GetContentRegionAvail().x;
-    const bool slider = ranged && (classic || draft_width > u(285));
+    const bool slider = ranged && (classic || draft_width >= u(175));
+    const float entry_width = std::clamp(draft_width * 0.30f, u(70), u(96));
     const auto& original = snapshot.data.original_board_power_range;
     const bool known_original = power && original && original->minimum_mw <= original->maximum_mw;
     if (slider) {
-        ImGui::SetNextItemWidth(classic ? -1 : std::max(u(90), draft_width - u(120)));
+        ImGui::SetNextItemWidth(classic ? -1 : draft_width - entry_width - ImGui::GetStyle().ItemSpacing.x);
         if (whole_number_slider("##slider", draft.value, *control.low, *control.high,
-            classic ? " " : "%lld", ImGuiSliderFlags_NoInput)) {
+            " ", ImGuiSliderFlags_NoInput)) {
             edited = true;
         }
         editing = ImGui::IsItemActive();
@@ -928,16 +1042,16 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
             tint_extended_power_track(*original, std::ceil(*control.low), std::floor(*control.high));
         if (power && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
             if (known_original)
-                ImGui::SetTooltip("Original BIOS range: %g..%g W. Amber marks the added range and requests outside it.\n"
-                    "XOC enables live extended requests on supported GPUs. Other power and current limits can still apply.",
+                ImGui::SetTooltip(tr("Original BIOS range: %g..%g W. Amber marks the added range and requests outside it.\n"
+                    "XOC enables live extended requests on supported GPUs. Other power and current limits can still apply."),
                     original->minimum_mw / 1000.0, original->maximum_mw / 1000.0);
-            else ImGui::SetTooltip("Original BIOS power range unavailable; extension coloring could not be determined.");
+            else ImGui::SetTooltip(tr("Original BIOS power range unavailable; extension coloring could not be determined."));
         }
         if (!classic) ImGui::SameLine();
     }
     if (classic) ImGui::TableNextColumn();
     if (draft.initialized) {
-        ImGui::SetNextItemWidth(classic ? -1 : std::min(u(105), std::max(u(75), draft_width)));
+        ImGui::SetNextItemWidth(classic || !slider ? -1 : entry_width);
         // A configured request can retain milliwatt precision behind the whole-watt editor.
         const double request_mw = std::nearbyint(draft.value * 1000.0);
         const bool outside = known_original && std::isfinite(draft.value)
@@ -947,8 +1061,8 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
         if (outside) ImGui::PopStyleColor();
         editing = editing || ImGui::IsItemActive();
         if (power && draft.value != std::round(draft.value) && ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            ImGui::SetTooltip("Request: %.3f W. The editor displays whole watts. Apply writes the staged request.", draft.value);
-        else hint("Editable request. Dragging changes only the draft; Apply writes it explicitly.");
+            ImGui::SetTooltip(tr("Request: %.3f W. The editor displays whole watts. Apply writes the staged request."), draft.value);
+        else hint(tr("Editable request. Dragging changes only the draft; Apply writes it explicitly."));
     } else ImGui::TextDisabled("--");
     ImGui::EndDisabled();
     draft.editing = editing;
@@ -965,19 +1079,19 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
             : (telemetry.present & live_bit) != 0;
         const bool stale = snapshot.paused || !snapshot.data.connected || (snapshot.telemetry_stale_mask & live_bit)
             || (id == ControlId::fan && (snapshot.fan_duty_stale_mask & 1));
-        if (have_reading && stale && !missing) reading += " (stale)";
+        if (have_reading && stale && !missing) reading += tr(" (stale)");
         if (missing) ImGui::TextDisabled("%s", reading.c_str());
         else { ImGui::PushStyleColor(ImGuiCol_Text, classic_text); ImGui::TextWrapped("%s", reading.c_str()); ImGui::PopStyleColor(); }
         ImGui::PopFont();
-        std::string readback_hint = "Configured request: " + number_text(control.current, control.unit.c_str()) + ". Live reading is separate.";
+        std::string readback_hint = tr("Configured request: ") + number_text(control.current, control.unit.c_str()) + tr(". Live reading is separate.");
         const auto& correction = state.shunt.correction;
         if (id == ControlId::power && correction.valid && correction.active) {
             const auto raw = telemetry_value(snapshot, DC_T_POWER_W, snapshot.data.telemetry.power_w);
             const auto corrected = correction.apply(raw);
             if (raw && corrected && std::isfinite(*corrected)) {
-                char buffer[128]{};
-                std::snprintf(buffer, sizeof(buffer), "\nShunt-%s board draw: %.0f W (raw %.0f W x%.4g). The limit is enforced on the raw figure shown here.",
-                    correction.exact ? "corrected" : "estimated", *corrected, *raw, correction.factor);
+                char buffer[320]{};
+                std::snprintf(buffer, sizeof(buffer), tr("\nShunt-%s board draw: %.0f W (raw %.0f W x%.4g). The limit is enforced on the raw figure shown here."),
+                    correction.exact ? tr("corrected") : tr("estimated"), *corrected, *raw, correction.factor);
                 readback_hint += buffer;
             }
         }
@@ -997,7 +1111,7 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     // Core offset and boost move the held V/F point; power, memory and fan do not.
     const char* hold = id == ControlId::core || id == ControlId::boost ? hold_write_blocker(snapshot.data.tuning) : nullptr;
     ImGui::BeginDisabled(!editable || !state.controls_unlocked || (!in_range && !power_noop) || hold);
-    if (ImGui::Button("Apply", ImVec2(classic ? -1.0f : 0.0f, 0))) {
+    if (ImGui::Button(tr("Apply"), ImVec2(classic ? -1.0f : 0.0f, 0))) {
         state.commands.push_back({Command::Operation::apply, id, draft.value});
         power_request(draft.value);
     }
@@ -1006,7 +1120,7 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     else hint(control.detail.c_str());
     ImGui::TableNextColumn();
     ImGui::BeginDisabled(!control.stock_writable || !snapshot.data.connected || snapshot.opening || snapshot.busy || !state.controls_unlocked || hold);
-    if (ImGui::Button(id == ControlId::fan ? "Auto" : "Stock", ImVec2(classic ? -1.0f : 0.0f, 0))) {
+    if (ImGui::Button(id == ControlId::fan ? tr("Auto") : tr("Stock"), ImVec2(classic ? -1.0f : 0.0f, 0))) {
         state.commands.push_back({Command::Operation::stock, id, control.stock.value_or(0)});
         if (control.stock) power_request(*control.stock);
     }
@@ -1057,11 +1171,11 @@ void queue_hold_release(ViewState& state) {
 void hold_status(const SessionSnapshot& snapshot) {
     const auto& t = snapshot.data.tuning;
     if (t.maintenance_needed())
-        ImGui::TextColored(t.confirmed && !t.recovery ? secondary : amber, "Owned V/F hold %.3f mV%s%s%s",
-            t.voltage_uv / 1000.0, t.confirmed ? "" : " / unconfirmed", t.recovery ? " / recovery pending" : "", t.headroom ? " + headroom" : "");
-    else if (snapshot.tuning_ownership_uncertain) ImGui::TextColored(amber, "V/F hold ownership uncertain");
+        ImGui::TextColored(t.confirmed && !t.recovery ? secondary : amber, tr("Owned V/F hold %.3f mV%s%s%s"),
+            t.voltage_uv / 1000.0, t.confirmed ? "" : tr(" / unconfirmed"), t.recovery ? tr(" / recovery pending") : "", t.headroom ? tr(" + headroom") : "");
+    else if (snapshot.tuning_ownership_uncertain) ImGui::TextColored(amber, tr("V/F hold ownership uncertain"));
     // The worker refuses every request until a timing helper or CUDA worker exit is confirmed.
-    if (snapshot.timing_exit_pending) ImGui::TextColored(amber, "Timing helper exit unconfirmed; a hold waits for it");
+    if (snapshot.timing_exit_pending) ImGui::TextColored(amber, tr("Timing helper exit unconfirmed; a hold waits for it"));
 }
 
 void nudge_selected_curve(ViewState& state, int bins) {
@@ -1132,7 +1246,7 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
     auto& editor = state.curve_draft;
     const auto& points = editor.draft();
     if (points.empty()) {
-        ImGui::TextWrapped("Curve unavailable: %s", snapshot.data.curve_error.empty() ? editor.status().c_str() : snapshot.data.curve_error.c_str());
+        ImGui::TextWrapped(tr("Curve unavailable: %s"), snapshot.data.curve_error.empty() ? editor.status().c_str() : snapshot.data.curve_error.c_str());
         return;
     }
     if (state.curve_drag_point && (!ImGui::IsMouseDown(ImGuiMouseButton_Left)
@@ -1165,7 +1279,7 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
         ymin = std::min(0.0, ymin - 120); ymax = std::max(3000.0, ymax + 200);
         // 1.9.1 labels the axes with the bare units.
         if (classic) ImPlot::SetupAxes("mV", "MHz");
-        else ImPlot::SetupAxes("Voltage (mV)", "Core (MHz)");
+        else ImPlot::SetupAxes(tr("Voltage (mV)"), tr("Core (MHz)"));
         // View constraints only: they are not device voltage/frequency limits.
         ImPlot::SetupAxisLimitsConstraints(ImAxis_X1, xmin, xmax);
         ImPlot::SetupAxisLimitsConstraints(ImAxis_Y1, ymin, ymax);
@@ -1217,13 +1331,13 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
         current.Marker = ImPlotMarker_Circle; current.MarkerSize = px(5);
         current.MarkerFillColor = current_color;
         if (classic) current.MarkerLineColor = no_edge;
-        ImPlot::PlotLine(classic ? "current" : "Current", current_x.data(), current_y.data(), static_cast<int>(current_count), current);
+        ImPlot::PlotLine(classic ? tr("current") : tr("Current"), current_x.data(), current_y.data(), static_cast<int>(current_count), current);
         ImPlotSpec edited;
         edited.LineColor = edited_color; edited.LineWeight = classic ? px(3) : u(1);
         edited.Marker = ImPlotMarker_Circle; edited.MarkerSize = px(6);
         edited.MarkerFillColor = edited_color;
         edited.MarkerLineColor = classic ? no_edge : ImVec4(0.055f, 0.078f, 0.11f, 1);
-        ImPlot::PlotLine(classic ? "edited" : "Draft", draft_x.data(), draft_y.data(), static_cast<int>(draft_count), edited);
+        ImPlot::PlotLine(classic ? tr("edited") : tr("Draft"), draft_x.data(), draft_y.data(), static_cast<int>(draft_count), edited);
         const auto selected = std::find_if(points.begin(), points.end(), [&](const auto& point) { return point.idx == state.selected_curve_point; });
         // 1.9.1's legend lists all seven series, an empty one included.
         const double none = 0;
@@ -1232,7 +1346,7 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
             ImPlotSpec mark;
             mark.Marker = ImPlotMarker_Diamond; mark.MarkerSize = px(12);
             mark.MarkerFillColor = selected_color; mark.MarkerLineColor = selected_color;
-            ImPlot::PlotScatter(classic ? "selected" : "Selected", found ? &selected->volt_mv : &none,
+            ImPlot::PlotScatter(classic ? tr("selected") : tr("Selected"), found ? &selected->volt_mv : &none,
                 found ? &selected->freq_mhz : &none, found ? 1 : 0, mark);
         }
         if (classic) {
@@ -1244,12 +1358,12 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
                 ImPlotSpec line; line.LineColor = color; line.LineWeight = px(weight); line.Flags = ImPlotItemFlags_NoFit;
                 ImPlot::PlotInfLines(name, shown ? &*voltage : &none, shown ? 1 : 0, line);
             };
-            guide("cap", state.curve_cap_mv, py(255, 203, 71), 2);
-            guide("ramp floor", state.curve_floor_mv, py(160, 108, 255), 2);
-            guide("hard floor", state.hard_mod_ack ? std::optional<double>(state.hard_floor_mv) : std::nullopt, py(255, 92, 92), 3);
+            guide(tr("cap"), state.curve_cap_mv, py(255, 203, 71), 2);
+            guide(tr("ramp floor"), state.curve_floor_mv, py(160, 108, 255), 2);
+            guide(tr("hard floor"), state.hard_mod_ack ? std::optional<double>(state.hard_floor_mv) : std::nullopt, py(255, 92, 92), 3);
             const auto& hold = snapshot.data.tuning;
             const bool held = hold.owned && hold.confirmed && !hold.recovery && !snapshot.tuning_ownership_uncertain;
-            guide("held", held ? std::optional<double>(hold.voltage_uv / 1000.0) : std::nullopt, py(70, 209, 122), 3);
+            guide(tr("held"), held ? std::optional<double>(hold.voltage_uv / 1000.0) : std::nullopt, py(70, 209, 122), 3);
             if (selected != points.end()) {
                 const auto limits = ImPlot::GetPlotLimits();
                 ImPlot::Annotation(limits.X.Max, limits.Y.Min, ImVec4(0,0,0,0), {-px(8),-px(8)}, true,
@@ -1265,7 +1379,7 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
             observed.MarkerFillColor = teal;
             // A native addition: Classic names it in 1.9.1's lowercase legend style, with a teal swatch.
             if (classic) observed.MarkerLineColor = teal;
-            ImPlot::PlotScatter(classic ? "observed" : "Observed operating point", &telemetry.vcore_mv, &clock, 1, observed);
+            ImPlot::PlotScatter(classic ? tr("observed") : tr("Observed operating point"), &telemetry.vcore_mv, &clock, 1, observed);
         }
         ImPlot::EndPlot();
         state.curve_fit_requested = false;
@@ -1276,68 +1390,128 @@ void interactive_curve_plot(ViewState& state, std::optional<float> fixed_height 
 }
 
 std::vector<uint32_t> replaced_clock_offsets(const SessionSnapshot& snapshot);
+bool front_clock_fields(const SessionSnapshot& snapshot);
 void queue_front_pascal_clock_read(ViewState& state);
-void front_pascal_clock_panel(ViewState& state);
+void front_pascal_clock_panel(ViewState& state, float panel_width = 0);
+void live_identity(const SessionSnapshot& snapshot);
 
-void live_daily(ViewState& state, bool verbose) {
+void focused_requests(ViewState& state) {
     const auto& snapshot = *state.live;
-    state.open_pascal_clocks_requested = false;
-    queue_front_pascal_clock_read(state);
-    if (!short_view()) title(verbose ? "Control" : "Daily tuning", "Stage a request, then Apply. Undo restores the recorded request.");
-    live_summary(snapshot,state.shunt.correction);
-    ImGui::BeginDisabled(snapshot.busy || snapshot.opening);
-    if (ImGui::Button("Refresh readings")) state.refresh_requested = true;
-    ImGui::EndDisabled();
-    const char* names[] = {"Core offset", "Memory offset", "Board power", "Fan target", "Voltage boost"};
+    focused_heading(tr("Daily tuning"));
+    if (!short_view()) ImGui::TextWrapped("%s", tr("Stage a request, then Apply. Undo restores the recorded request."));
+    const float available = ImGui::GetContentRegionAvail().x;
+    const float label_width = std::clamp(available * 0.20f, u(110), u(190));
+    const float configured_width = std::clamp(available * 0.15f, u(95), u(146));
+    ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(u(6), u(short_view() ? 3.0f : 6.0f)));
+    const char* names[] = {tr("Core offset"), tr("Memory offset"), tr("Board power"), tr("Fan target"), tr("Voltage boost")};
     if (ImGui::BeginTable("daily_controls", 5, ImGuiTableFlags_SizingStretchProp | ImGuiTableFlags_RowBg)) {
-        ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed, u(120));
-        ImGui::TableSetupColumn("Configured", ImGuiTableColumnFlags_WidthFixed, u(125));
-        ImGui::TableSetupColumn("Draft", ImGuiTableColumnFlags_WidthStretch);
-        ImGui::TableSetupColumn("Apply", ImGuiTableColumnFlags_WidthFixed, u(58));
-        ImGui::TableSetupColumn("Reset", ImGuiTableColumnFlags_WidthFixed, u(58));
+        ImGui::TableSetupColumn(tr("Control"), ImGuiTableColumnFlags_WidthFixed, label_width);
+        ImGui::TableSetupColumn(tr("Configured"), ImGuiTableColumnFlags_WidthFixed, std::max(configured_width, ImGui::CalcTextSize(tr("Configured")).x));
+        ImGui::TableSetupColumn(tr("Draft"), ImGuiTableColumnFlags_WidthStretch);
+        const float button_padding = ImGui::GetStyle().FramePadding.x * 2;
+        ImGui::TableSetupColumn(tr("Apply"), ImGuiTableColumnFlags_WidthFixed,
+            std::max(u(58), ImGui::CalcTextSize(tr("Apply")).x + button_padding));
+        ImGui::TableSetupColumn(tr("Reset"), ImGuiTableColumnFlags_WidthFixed,
+            std::max({u(58), ImGui::CalcTextSize(tr("Reset")).x,
+                ImGui::CalcTextSize(tr("Stock")).x + button_padding, ImGui::CalcTextSize(tr("Auto")).x + button_padding}));
         ImGui::TableHeadersRow();
         for (size_t i = 0; i < snapshot.data.controls.size(); ++i)
             live_control_row(state, static_cast<ControlId>(i), names[i], false);
         ImGui::EndTable();
     }
+    ImGui::PopStyleVar();
     if (!snapshot.data.xoc_power_range_note.empty()) ImGui::TextWrapped("%s", snapshot.data.xoc_power_range_note.c_str());
-    ImGui::SeparatorText("NVVDD current limit");
-    draw_core_current_limit(snapshot, state.controls_unlocked, false, state.advanced_view, state.commands);
-    front_pascal_clock_panel(state);
-    draw_clock_voltage_offsets(snapshot,state.controls_unlocked,false,state.advanced_view,state.commands,
-                               OffsetGroup::daily_clocks,replaced_clock_offsets(snapshot));
-    if (!state.advanced_view.notice.empty()) ImGui::TextWrapped("%s", state.advanced_view.notice.c_str());
-    if (verbose) {
-        if (ImGui::CollapsingHeader("Rail limits", ImGuiTreeNodeFlags_DefaultOpen))
-            draw_daily_rail_controls(snapshot, state.controls_unlocked, false, state.advanced_view, state.commands);
-        if (ImGui::CollapsingHeader("I2C regulator")) draw_i2c_panel(state);
-    }
-    if (!verbose && ImGui::CollapsingHeader("Control details")) {
+    if (ImGui::CollapsingHeader(tr("Control details"))) {
         for (size_t i = 0; i < snapshot.data.controls.size(); ++i) {
             const auto& control = snapshot.data.controls[i];
-            ImGui::Text("%s: %s%s", names[i], availability_text(control.availability), control.writable ? "" : " / read-only");
+            ImGui::TextWrapped("%s: %s%s", names[i], availability_text(control.availability), control.writable ? "" : tr(" / read-only"));
             if (!control.detail.empty()) ImGui::TextWrapped("%s", control.detail.c_str());
-            ImGui::TextWrapped("Range: %s to %s", number_text(control.low, control.unit.c_str()).c_str(),
+            ImGui::TextWrapped(tr("Range: %s to %s"), number_text(control.low, control.unit.c_str()).c_str(),
                 number_text(control.high, control.unit.c_str()).c_str());
         }
     }
     ImGui::Separator();
     ImGui::BeginDisabled(!state.has_draft());
-    if (ImGui::Button("Revert local drafts")) state.revert_draft();
+    if (ImGui::Button(tr("Revert local drafts"))) state.revert_draft();
     ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::BeginDisabled((!state.controls_unlocked&&!snapshot.data.undo_metadata_only) || !snapshot.data.undo_available || (!snapshot.data.connected&&!snapshot.data.undo_metadata_only)
         || snapshot.busy || snapshot.opening);
-    if (ImGui::Button(snapshot.data.undo_metadata_only?"Undo label update":"Undo hardware write")) state.commands.push_back({Command::Operation::undo, ControlId::memory, 0});
+    if (ImGui::Button(snapshot.data.undo_metadata_only?tr("Undo label update"):tr("Undo hardware write"))) state.commands.push_back({Command::Operation::undo, ControlId::memory, 0});
     ImGui::EndDisabled();
     if (!snapshot.data.undo_label.empty()) hint(snapshot.data.undo_label.c_str());
     if (snapshot.data.enforced_power_w)
-        ImGui::TextWrapped("NVML enforced power limit: %s. This is separate from the configured request and actual draw.",
+        ImGui::TextWrapped(tr("NVML enforced power limit: %s. This is separate from the configured request and actual draw."),
             number_text(snapshot.data.enforced_power_w, "W").c_str());
-    if (ImGui::Button("Open V/F curve")) {
-        state.curve_window_open = true;
-        state.curve_window_focus_requested = true;
+}
+
+void focused_daily(ViewState& state) {
+    if (!state.preview) {
+        state.open_pascal_clocks_requested = false;
+        queue_front_pascal_clock_read(state);
     }
+    // Leave space for both action buttons and the clock table's numeric steppers.
+    // Use one page scrollbar and keep the same panel IDs at either breakpoint.
+    const float gap = u(14);
+    const float available = ImGui::GetContentRegionAvail().x;
+    const bool wide = available >= u(1180) + gap;
+    const float left = wide ? std::floor(std::max(u(690), (available - gap) * 0.55f)) : available;
+    const float right = wide ? available - left - gap : available;
+    ImGui::PushStyleColor(ImGuiCol_TableHeaderBg, ImGui::GetStyleColorVec4(ImGuiCol_FrameBg));
+    const auto readings = [&] {
+        focused_panel("focused-telemetry", right, [&] {
+            if (state.preview) stat_cards();
+            else focused_readings(state, wide);
+        });
+    };
+    // The firmware clock table adds several rows below the curve. Use the
+    // space below Limits for adapter information when that table is present.
+    const bool session_left = wide && !state.preview && front_clock_fields(*state.live);
+    const auto session = [&](float width) {
+        focused_panel("focused-session", width, [&] {
+            focused_heading(tr("Session details"));
+            live_identity(*state.live);
+        });
+    };
+    if (!wide) readings();
+    ImGui::BeginGroup();
+    focused_panel("focused-controls", left, [&] {
+        if (state.preview) {
+            focused_heading(tr("Daily tuning"));
+            tuning_controls(state, false);
+        } else focused_requests(state);
+    });
+    if (!state.preview) {
+        focused_panel("focused-limits", left, [&] {
+            const auto& s = *state.live;
+            focused_heading(tr("Limits"));
+            draw_core_current_limit(s, state.controls_unlocked, false, state.advanced_view, state.commands);
+            draw_clock_voltage_offsets(s, state.controls_unlocked, false, state.advanced_view, state.commands,
+                                       OffsetGroup::daily_clocks, replaced_clock_offsets(s));
+            if (!state.advanced_view.notice.empty()) ImGui::TextWrapped("%s", state.advanced_view.notice.c_str());
+        });
+        if (session_left) session(left);
+    }
+    ImGui::EndGroup();
+    if (wide) ImGui::SameLine(0, gap);
+    ImGui::BeginGroup();
+    if (wide) readings();
+    focused_panel("focused-curve", right, [&] {
+        focused_heading(tr("V/F curve"), tr("Open V/F curve"));
+        if (ImGui::Button(tr("Open V/F curve"))) {
+            state.curve_window_open = true;
+            state.curve_window_focus_requested = true;
+        }
+        const float height = std::clamp(right * 0.32f, u(155), u(235));
+        if (state.preview) vf_plot(state, height);
+        else focused_curve_preview(state, height);
+    });
+    if (!state.preview) {
+        front_pascal_clock_panel(state, right);
+        if (!session_left) session(right);
+    }
+    ImGui::EndGroup();
+    ImGui::PopStyleColor();
 }
 
 bool curve_plan_possible(const ViewState& state) {
@@ -1368,15 +1542,15 @@ bool stage_curve_plan(ViewState& state, CurvePlanKind kind) {
     auto staged = editor; staged.end_gesture(); staged.begin_gesture(label); bool valid = true;
     for (const auto& change : plan.changes) valid = staged.stage_khz(static_cast<uint32_t>(change.idx), static_cast<double>(change.delta_khz)) && valid;
     staged.end_gesture();
-    if (!valid) { state.curve_plan_message = "Plan could not be staged; draft unchanged"; return false; }
+    if (!valid) { state.curve_plan_message = tr("Plan could not be staged; draft unchanged"); return false; }
     editor = std::move(staged); state.curve_entry_dirty = false; sync_curve_entry(state);
     if (kind == CurvePlanKind::hard_deflatten) { state.hard_plan_staged = true; state.hard_staged_floor_mv = state.hard_floor_mv; state.hard_mod_ack = false; }
     // 1.9.1 stage_note: only the ramp and the hard de-flatten replace the note.
     if (kind == CurvePlanKind::ramp || kind == CurvePlanKind::hard_deflatten)
         state.curve_plan_note = curve_stage_note(plan.note, kind == CurvePlanKind::hard_deflatten, hard_underneath);
-    state.curve_plan_message = "Staged " + std::to_string(plan.changes.size()) + " points. Review the dots before Apply.";
-    if (!plan.predicted_khz.empty()) state.curve_plan_message += " Model peak: " +
-        number_text(*std::max_element(plan.predicted_khz.begin(), plan.predicted_khz.end()) / 1000.0, "MHz") + " (estimate).";
+    state.curve_plan_message = tr("Staged ") + std::to_string(plan.changes.size()) + tr(" points. Review the dots before Apply.");
+    if (!plan.predicted_khz.empty()) state.curve_plan_message += tr(" Model peak: ") +
+        number_text(*std::max_element(plan.predicted_khz.begin(), plan.predicted_khz.end()) / 1000.0, "MHz") + tr(" (estimate).");
     return true;
 }
 // Classic: 1.9.1 logs what a planner staged, untagged, and a refusal as [!!];
@@ -1545,8 +1719,8 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         && !snapshot.curve_stale && snapshot.curve_revision != 0 && data.curve_freq_div != 0 && state.controls_unlocked;
     std::optional<CurvePlanKind> kind;
     char rephase[96]{};
-    if (data.curve_step_khz) std::snprintf(rephase, sizeof(rephase), "Re-phase to %.4g MHz increments", data.curve_step_khz / 1000.0);
-    else std::snprintf(rephase, sizeof(rephase), "Re-phase (clock grid unavailable)");
+    if (data.curve_step_khz) std::snprintf(rephase, sizeof(rephase), tr("Re-phase to %.4g MHz increments"), data.curve_step_khz / 1000.0);
+    else std::snprintf(rephase, sizeof(rephase), tr("Re-phase (clock grid unavailable)"));
     // 1.9.1 build_vf tooltips: gs is this card's clock grid; "--" until it is known.
     const auto text_of = [](const char* format, auto... values) {
         char buffer[2048]{}; std::snprintf(buffer, sizeof(buffer), format, values...); return std::string(buffer);
@@ -1556,25 +1730,25 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
     // 1.9.1 snaps an edited voltage DOWN onto the 6.25 mV grid and clamps it;
     // the floors are bounded to this curve's own voltages, as vf_read does.
     const auto curve_bound = [&](double ramp, double hard) { return curve_editor_seed(editor.baseline(), ramp, hard); };
-    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("voltage cap (mV)"); ImGui::SameLine();
+    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr("voltage cap (mV)")); ImGui::SameLine();
     ImGui::SetNextItemWidth(classic_px(130));
     if (ImGui::InputDouble("##vcap", &state.curve_cap_mv, curve_voltage_grid_mv, 0, "%.2f"))
         state.curve_cap_mv = curve_snap_mv(state.curve_cap_mv, curve_cap_min_mv, curve_cap_max_mv);
-    const auto cap_tip = text_of("Voltage ceiling for the deflattener (clamped %.0f-%.0f mV).\n"
+    const auto cap_tip = text_of(tr("Voltage ceiling for the deflattener (clamped %.0f-%.0f mV).\n"
         "VF points are %.4g mV apart, so the reachable top is\n"
         "the highest point at or below this value - and editing\n"
         "this box snaps it DOWN onto that same %.4g mV grid, so\n"
-        "+/- always lands on a voltage a point really has.",
+        "+/- always lands on a voltage a point really has."),
         curve_cap_min_mv, curve_cap_max_mv, curve_voltage_grid_mv, curve_voltage_grid_mv);
     classic_tooltip(cap_tip.c_str());
     ImGui::SameLine(); ImGui::BeginDisabled(snapshot.busy || snapshot.opening);
-    if (ImGui::Button("Read curve", ImVec2(classic_px(110), 0))) {
+    if (ImGui::Button(tr("Read curve"), ImVec2(classic_px(110), 0))) {
         // 1.9.1 vf_read: re-reading rebases the editor and throws staged edits
         // away with no undo, so with edits staged the first press only warns.
         const auto pending = curve_pending_edits(editor.baseline(), points);
         if (pending && !state.classic_discard_armed) {
             state.classic_discard_armed = true;
-            classic_log_line(state, std::to_string(pending) + " unapplied edit(s) would be discarded - press Read curve again to confirm, or Apply first", false);
+            classic_log_line(state, std::to_string(pending) + tr(" unapplied edit(s) would be discarded - press Read curve again to confirm, or Apply first"), false);
         } else {
             state.classic_discard_armed = false;
             state.refresh_requested = state.curve_read_requested = true; state.curve_read_reads = snapshot.completed_reads;
@@ -1584,7 +1758,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
     ImGui::BeginDisabled(!can_plan);
     if (ImGui::Button(rephase, ImVec2(classic_px(350), 0))) kind = CurvePlanKind::rephase;
     ImGui::EndDisabled();
-    const auto rephase_tip = "Puts every point back on one " + gs + " MHz request grid.\n"
+    const auto rephase_tip = tr("Puts every point back on one ") + gs + tr(" MHz request grid.\n"
         "Druta uses the supported clock table when available, then\n"
         "checks the V/F curve for regular spacing. If neither source\n"
         "qualifies, Druta uses a 15 MHz planning step.\n\n"
@@ -1593,17 +1767,17 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         "mod the step. A stray point crosses bin boundaries at a\n"
         "different offset and silently re-creates a flat.\n\n"
         "Off-phase deltas are rounded DOWN, never up, so a point\n"
-        "can only drop, by at most " + gs + " MHz.\n\n"
+        "can only drop, by at most ") + gs + tr(" MHz.\n\n"
         "Rephase is NOT a reset function.\n"
-        "If every point already agrees, it does nothing.";
+        "If every point already agrees, it does nothing.");
     classic_tooltip(rephase_tip.c_str());
     ImGui::SameLine();
-    if (ImGui::Button("Fit view", ImVec2(classic_px(90), 0))) state.curve_fit_requested = true;
+    if (ImGui::Button(tr("Fit view"), ImVec2(classic_px(90), 0))) state.curve_fit_requested = true;
     ImGui::SameLine();
     // Classic keeps the curve writes undimmed during a hold; a click logs why and sends nothing.
     const char* hold = hold_write_blocker(data.tuning);
     ImGui::BeginDisabled(!ready || !data.curve_reset_writable || data.curve.empty() || data.curve.size() > DC_VFP_POINTS);
-    if (ImGui::Button("Reset curve to stock", ImVec2(classic_px(170), 0))) {
+    if (ImGui::Button(tr("Reset curve to stock"), ImVec2(classic_px(170), 0))) {
         if (hold) classic_log_line(state, hold, false);
         else {
             // 1.9.1 vf_reset says what the reset discards before it writes.
@@ -1617,13 +1791,13 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
     ImGui::EndDisabled();
     if (hold) classic_tooltip(hold);
 
-    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("ramp floor (mV)"); ImGui::SameLine();
+    ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr("ramp floor (mV)")); ImGui::SameLine();
     ImGui::SetNextItemWidth(classic_px(130));
     if (ImGui::InputDouble("##rfloor", &state.curve_floor_mv, curve_voltage_grid_mv, 0, "%.2f")) {
         state.curve_floor_mv = curve_snap_mv(state.curve_floor_mv, curve_floor_min_mv, curve_floor_max_mv);
         if (const auto bounded = curve_bound(state.curve_floor_mv, state.hard_floor_mv).ramp_floor_mv) state.curve_floor_mv = *bounded;
     }
-    const auto floor_tip = text_of("Bottom of the band the ramp rebuilds. Snapped DOWN onto\n"
+    const auto floor_tip = text_of(tr("Bottom of the band the ramp rebuilds. Snapped DOWN onto\n"
         "the same %.4g mV grid as the voltage cap, and clamped to\n"
         "the voltages this curve actually has.\n\n"
         "Everything BELOW this is left alone: the low-voltage floor\n"
@@ -1631,22 +1805,22 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         "them means demanding high clocks at tiny voltages.\n\n"
         "The wider the band, the more the top clips - and a clipped\n"
         "ramp pays for it at the floor. The staged plan says by how\n"
-        "much, in MHz, before you press Apply.", curve_voltage_grid_mv);
+        "much, in MHz, before you press Apply."), curve_voltage_grid_mv);
     classic_tooltip(floor_tip.c_str());
     ImGui::SameLine(); ImGui::BeginDisabled(!can_plan);
-    if (ImGui::Button("De-flatten", ImVec2(classic_px(150), 0))) kind = CurvePlanKind::ramp;
+    if (ImGui::Button(tr("De-flatten"), ImVec2(classic_px(150), 0))) kind = CurvePlanKind::ramp;
     ImGui::EndDisabled();
     // The released text's TU102 point count is one card's measurement: left out.
-    const auto ramp_tip = "THE DE-FLATTEN TOOL. Stages a plan (nothing is written\n"
+    const auto ramp_tip = tr("THE DE-FLATTEN TOOL. Stages a plan (nothing is written\n"
         "yet): rebuilds every point from the floor up to the cap\n"
-        "as a STRICTLY INCREASING " + gs + " MHz ramp - one distinct\n"
+        "as a STRICTLY INCREASING ") + gs + tr(" MHz ramp - one distinct\n"
         "frequency per voltage point, no ties.\n\n"
         "A throttling card walks LEFT down the curve until it is\n"
         "under budget, and the arbiter can only sit at the LOWEST\n"
         "voltage carrying each frequency - so every flat run is a\n"
         "voltage band it cannot use at all.\n\n"
         "The cap point takes the highest allowed clock and each\n"
-        "point below it drops one " + gs + " MHz bin. Where the cap\n"
+        "point below it drops one ") + gs + tr(" MHz bin. Where the cap\n"
         "point is ALREADY at the hardware maximum there is nothing\n"
         "to raise into, so the band shrinks to the rungs that fit\n"
         "rather than sliding down and being flattened - the plan\n"
@@ -1657,40 +1831,40 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         "stable in its own right.\n\n"
         "'Limited de-flatten' (Clocks menu) is the narrow version:\n"
         "it only makes the cap point the unique top and leaves the\n"
-        "rest of the band alone.";
+        "rest of the band alone.");
     classic_tooltip(ramp_tip.c_str());
 
     // Open blocks above the plot take their height from the plot, as 1.9.1's
     // hard_block_h does, so the banner and Apply stay on screen together.
     float open_blocks = 0;
-    if (ClassicSection hard{classic_hard_header, 1}) {
+    if (ClassicSection hard{tr(classic_hard_header), 1}) {
         const float top = ImGui::GetCursorPosY();
-        ImGui::Checkbox("I have a functional hardware voltage mod on this card, and `refin_adj` (or this board's "
-            "equivalent circuit) is completely nonoperational", &state.hard_mod_ack);
+        ImGui::Checkbox(tr("I have a functional hardware voltage mod on this card, and `refin_adj` (or this board's "
+            "equivalent circuit) is completely nonoperational"), &state.hard_mod_ack);
         // 1.9.1's text; this build clears the tick when the plan is staged as well.
-        classic_tooltip("This tick is never remembered. It starts clear every\n"
+        classic_tooltip(tr("This tick is never remembered. It starts clear every\n"
             "session - nothing in this app writes it to disk - and it\n"
             "clears itself again as soon as the plan it authorised is\n"
             "staged, written or dropped, so one tick buys exactly one\n"
             "hard de-flatten.\n\n"
             "While it is set, the hard floor is drawn on the plot in\n"
             "red, so 'this card is armed for a mode that assumes a\n"
-            "soldering iron' is visible without opening this header.");
+            "soldering iron' is visible without opening this header."));
         char repair[48]{};
-        if (data.curve_model_max_rise_khz > 0) std::snprintf(repair, sizeof(repair), "the %.4g MHz", data.curve_model_max_rise_khz / 1000.0);
-        else std::snprintf(repair, sizeof(repair), "the model's");
+        if (data.curve_model_max_rise_khz > 0) std::snprintf(repair, sizeof(repair), tr("the %.4g MHz"), data.curve_model_max_rise_khz / 1000.0);
+        else std::snprintf(repair, sizeof(repair), tr("the model's"));
         ImGui::PushStyleColor(ImGuiCol_Text, py_bad);
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + classic_px(1100));
-        ImGui::Text("Without it the card really IS at the floor voltage, cannot hold the flat top, is asked for high clocks "
-            "hundreds of mV lower by %s repair, and crashes the driver.", repair);
+        ImGui::Text(tr("Without it the card really IS at the floor voltage, cannot hold the flat top, is asked for high clocks "
+            "hundreds of mV lower by %s repair, and crashes the driver."), repair);
         ImGui::PopTextWrapPos(); ImGui::PopStyleColor();
-        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("floor (mV)"); ImGui::SameLine();
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr("floor (mV)")); ImGui::SameLine();
         ImGui::SetNextItemWidth(classic_px(130));
         if (ImGui::InputDouble("##hdf_floor", &state.hard_floor_mv, curve_voltage_grid_mv, 0, "%.2f")) {
             state.hard_floor_mv = curve_snap_mv(state.hard_floor_mv, curve_floor_min_mv, curve_floor_max_mv);
             if (const auto bounded = curve_bound(state.curve_floor_mv, state.hard_floor_mv).hard_floor_mv) state.hard_floor_mv = *bounded;
         }
-        const auto hard_floor_tip = text_of("The voltage the GPU will BELIEVE it is running at, and\n"
+        const auto hard_floor_tip = text_of(tr("The voltage the GPU will BELIEVE it is running at, and\n"
             "the voltage the card will park at. Everything at or\n"
             "above it is flattened onto one frequency; the arbiter\n"
             "runs the lowest voltage of a flat run, so that bottom\n"
@@ -1698,28 +1872,28 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
             "%.2f by default. Lower is allowed and lowers the\n"
             "believed voltage further - it also deepens the cascade\n"
             "the driver drags out from under the floor, which the\n"
-            "staged plan states in points and MHz.", curve_hard_floor_default_mv);
+            "staged plan states in points and MHz."), curve_hard_floor_default_mv);
         classic_tooltip(hard_floor_tip.c_str());
-        ImGui::SameLine(); ImGui::TextUnformatted("   target (MHz)"); ImGui::SameLine();
+        ImGui::SameLine(); ImGui::TextUnformatted(tr("   target (MHz)")); ImGui::SameLine();
         ImGui::SetNextItemWidth(classic_px(130));
         const double target_step = std::max(1.0, std::round(data.curve_step_khz / 1000.0));
         if (ImGui::InputScalar("##hdf_target", ImGuiDataType_Double, &state.hard_target_mhz, &target_step, nullptr, "%.0f")
             && std::isfinite(state.hard_target_mhz))
             state.hard_target_mhz = curve_snap_target_mhz(curve_clamp_entry_mhz(state.hard_target_mhz,
                 data.frequency.minimum_mhz, data.frequency.maximum_mhz), data.curve_step_khz);
-        const auto target_tip = "The single frequency every point at or above the floor\n"
-            "is set to. Snapped DOWN to the " + gs + " MHz grid - a mid-bin\n"
+        const auto target_tip = tr("The single frequency every point at or above the floor\n"
+            "is set to. Snapped DOWN to the ") + gs + tr(" MHz grid - a mid-bin\n"
             "target floors on evaluation and the ONE frequency the\n"
             "whole mechanism depends on would quietly become two.\n\n"
             "It has to be high enough to hold the card in P0, so it\n"
-            "is seeded from the curve's own peak on every read.";
+            "is seeded from the curve's own peak on every read.");
         classic_tooltip(target_tip.c_str());
         ImGui::SameLine();
         ImGui::BeginDisabled(!can_plan || !state.planner_api.hard_deflatten || !state.hard_mod_ack);
-        if (ImGui::Button("Hard de-flatten", ImVec2(classic_px(170), 0))) kind = CurvePlanKind::hard_deflatten;
+        if (ImGui::Button(tr("Hard de-flatten"), ImVec2(classic_px(170), 0))) kind = CurvePlanKind::hard_deflatten;
         ImGui::EndDisabled();
         // The released text's 72 points and 800 mV are one card's: named by role here.
-        classic_tooltip("Stages a plan (nothing is written yet): sets EVERY\n"
+        classic_tooltip(tr("Stages a plan (nothing is written yet): sets EVERY\n"
             "point at or above the floor to the target frequency -\n"
             "deliberately making the curve completely flat.\n\n"
             "THE OPPOSITE OF THE RAMP, on purpose. The ramp removes\n"
@@ -1737,48 +1911,48 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
             "including this app.\n\n"
             "Needs the acknowledgement above ticked. Without the mod\n"
             "the card really is at the floor voltage and this will\n"
-            "crash it.");
+            "crash it."));
         open_blocks += ImGui::GetCursorPosY() - top;
     }
-    if (ClassicSection more{"More V/F tools", 1}) {
+    if (ClassicSection more{tr("More V/F tools"), 1}) {
         const float top = ImGui::GetCursorPosY();
-        if (embedded && ImGui::Button("Open V/F curve in a separate window")) {
+        if (embedded && ImGui::Button(tr("Open V/F curve in a separate window"))) {
             end_curve_drag(state);
             state.curve_window_open = true; state.curve_window_focus_requested = true;
         }
         ImGui::BeginDisabled(!editor.can_undo());
-        if (ImGui::Button("Undo edit")) curve_history_step(state, false);
+        if (ImGui::Button(tr("Undo edit"))) curve_history_step(state, false);
         ImGui::EndDisabled(); ImGui::SameLine();
         ImGui::BeginDisabled(!editor.can_redo());
-        if (ImGui::Button("Redo edit")) curve_history_step(state, true);
+        if (ImGui::Button(tr("Redo edit"))) curve_history_step(state, true);
         ImGui::EndDisabled(); ImGui::SameLine();
         ImGui::BeginDisabled((!state.controls_unlocked&&!data.undo_metadata_only) || (!data.connected&&!data.undo_metadata_only) || !data.undo_available || snapshot.busy || snapshot.opening);
-        if (ImGui::Button(data.undo_metadata_only?"Undo label update":"Undo hardware write")) state.commands.push_back({Command::Operation::undo, ControlId::core, 0});
+        if (ImGui::Button(data.undo_metadata_only?tr("Undo label update"):tr("Undo hardware write"))) state.commands.push_back({Command::Operation::undo, ControlId::core, 0});
         ImGui::EndDisabled(); ImGui::SameLine();
         ImGui::BeginDisabled(snapshot.busy || !data.connected || snapshot.curve_stale || points.empty());
-        if (ImGui::Button("Profiles...")) ImGui::OpenPopup("curve-profiles");
+        if (ImGui::Button(tr("Profiles..."))) ImGui::OpenPopup("curve-profiles");
         if (ImGui::BeginPopup("curve-profiles")) {
-            if (ImGui::MenuItem("Save configured curve...")) state.save_curve_profile_requested = true;
-            hint("Save fresh configured V/F requests. Unsaved local edits are not included.");
-            if (ImGui::MenuItem("Load curve to draft...", nullptr, false, !editor.dirty() && !state.curve_entry_dirty)) state.load_curve_profile_requested = true;
-            hint("Validate the saved adapter and curve geometry, then stage for review. Apply writes explicitly. Finish or revert pending edits first.");
+            if (ImGui::MenuItem(tr("Save configured curve..."))) state.save_curve_profile_requested = true;
+            hint(tr("Save fresh configured V/F requests. Unsaved local edits are not included."));
+            if (ImGui::MenuItem(tr("Load curve to draft..."), nullptr, false, !editor.dirty() && !state.curve_entry_dirty)) state.load_curve_profile_requested = true;
+            hint(tr("Validate the saved adapter and curve geometry, then stage for review. Apply writes explicitly. Finish or revert pending edits first."));
             ImGui::EndPopup();
         }
         ImGui::EndDisabled();
         ImGui::BeginDisabled(!can_plan);
-        if (ImGui::Button("Limited de-flatten \xE2\x89\xA4 cap")) kind = CurvePlanKind::deflatten;
+        if (ImGui::Button(tr("Limited de-flatten \xE2\x89\xA4 cap"))) kind = CurvePlanKind::deflatten;
         ImGui::EndDisabled();
-        classic_tooltip("Stages only the narrow plan: makes the cap point the unique top and leaves the rest of\n"
-            "the band alone. De-flatten rebuilds the whole band and is the one to reach for first.");
+        classic_tooltip(tr("Stages only the narrow plan: makes the cap point the unique top and leaves the rest of\n"
+            "the band alone. De-flatten rebuilds the whole band and is the one to reach for first."));
         ImGui::BeginDisabled(!can_hold_selected(state));
-        if (ImGui::Button("Hold selected point")) queue_selected_hold(state);
-        ImGui::EndDisabled(); ImGui::SameLine(); ImGui::Checkbox("Hold headroom",&state.hold_headroom);
+        if (ImGui::Button(tr("Hold selected point"))) queue_selected_hold(state);
+        ImGui::EndDisabled(); ImGui::SameLine(); ImGui::Checkbox(tr("Hold headroom"),&state.hold_headroom);
         ImGui::SameLine(); ImGui::SetNextItemWidth(u(85));
-        if (ImGui::InputDouble("Margin (mV)",&state.headroom_margin_mv,0,0,"%.3f")) state.headroom_margin_mv = clamp_headroom_margin_mv(state.headroom_margin_mv);
+        if (ImGui::InputDouble(tr("Margin (mV)"),&state.headroom_margin_mv,0,0,"%.3f")) state.headroom_margin_mv = clamp_headroom_margin_mv(state.headroom_margin_mv);
         if (!embedded) {ImGui::BeginDisabled(!state.app_actions.administrator);
-            ImGui::Checkbox("Unlock tuning controls", &state.controls_unlocked);ImGui::EndDisabled();}
-        ImGui::TextWrapped("Set MHz floors onto the captured point's clock phase. Drag snaps half up; voltage stays fixed. Empty left-drag pans; wheel zooms. Ctrl+Shift+Z also redoes local edits (64 deep). Closing keeps the draft. Apply and hardware Undo are separate explicit commands.");
-        ImGui::TextWrapped("Request grid %.9g MHz. Request divisor %u. Draft frequency predicts the requested clock.",
+            ImGui::Checkbox(tr("Unlock tuning controls"), &state.controls_unlocked);ImGui::EndDisabled();}
+        ImGui::TextWrapped(tr("Set MHz floors onto the captured point's clock phase. Drag snaps half up; voltage stays fixed. Empty left-drag pans; wheel zooms. Ctrl+Shift+Z also redoes local edits (64 deep). Closing keeps the draft. Apply and hardware Undo are separate explicit commands."));
+        ImGui::TextWrapped(tr("Request grid %.9g MHz. Request divisor %u. Draft frequency predicts the requested clock."),
             data.curve_step_khz / 1000.0, editor.freq_div());
         if (!data.curve_error.empty()) ImGui::TextWrapped("%s", data.curve_error.c_str());
         // The native curve-profile result stays with the tool that made it.
@@ -1795,7 +1969,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
     std::string info = curve_info_text(editor.baseline(), points, state.curve_cap_mv);
     const auto curve_error = data.curve_error.empty() ? editor.status() : data.curve_error;
     const bool read_failed = snapshot.curve_stale || (points.empty() && !snapshot.opening && !data.curve_error.empty());
-    if (read_failed) info = (points.empty() ? "Curve unavailable: " : "Curve refresh failed; showing previous read: ") + curve_error;
+    if (read_failed) info = (points.empty() ? tr("Curve unavailable: ") : tr("Curve refresh failed; showing previous read: ")) + curve_error;
     ImGui::PushStyleColor(ImGuiCol_Text, editor.dirty() || read_failed ? py_warn : py_dim); ImGui::PushTextWrapPos(wrap);
     ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(info.empty() ? "--" : info.c_str());
     ImGui::PopTextWrapPos(); ImGui::PopStyleColor();
@@ -1817,7 +1991,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
 
     if (!points.empty()) {
         const auto selected = std::find_if(points.begin(), points.end(), [&](const auto& point) { return point.idx == state.selected_curve_point; });
-        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted("selected"); ImGui::SameLine();
+        ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr("selected")); ImGui::SameLine();
         int shown = static_cast<int>(state.selected_curve_point);
         ImGui::SetNextItemWidth(classic_px(110));
         if (ImGui::InputInt("##vf_idx", &shown, 1, 10)) {
@@ -1829,7 +2003,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
             std::snprintf(label,sizeof(label),"%+.9g", static_cast<double>(bins) * data.curve_step_khz / 1000.0);
             ImGui::PushID(bins);
             if (ImGui::Button(label, ImVec2(classic_px(58), 0))) nudge_selected_curve(state,bins);
-            if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stage %d request step(s), %+.9g MHz.", bins,
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Stage %d request step(s), %+.9g MHz."), bins,
                 static_cast<double>(bins) * data.curve_step_khz / 1000.0);
             ImGui::PopID();
         }
@@ -1845,7 +2019,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         }
         state.curve_entry_editing = ImGui::IsItemActive();
         ImGui::SameLine();
-        if (ImGui::Button("Set MHz", ImVec2(classic_px(90), 0))) {
+        if (ImGui::Button(tr("Set MHz"), ImVec2(classic_px(90), 0))) {
             const double asked = state.curve_frequency_mhz;
             char label[64]{}; std::snprintf(label, sizeof(label), "set idx %u to %.0f MHz", state.selected_curve_point, asked);
             if (editor.stage_frequency_mhz(state.selected_curve_point, asked,
@@ -1861,7 +2035,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         ImGui::SameLine();
         // 1.9.1 vf_revert: itself one undo step (Ctrl+Z brings the edits back),
         // with no fresh read needed; the plan and its acknowledgement go.
-        if (ImGui::Button("Revert edits", ImVec2(classic_px(120), 0))) {
+        if (ImGui::Button(tr("Revert edits"), ImVec2(classic_px(120), 0))) {
             if (editor.revert_undoable()) { state.curve_entry_dirty = false; state.curve_entry_editing = false; sync_curve_entry(state); }
             state.hard_mod_ack = false;
         }
@@ -1874,7 +2048,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         // Full green whenever writes are possible, as in 1.9.1; a click with
         // nothing applicable writes nothing and says why.
         ImGui::BeginDisabled(!ready || !data.curve_writable);
-        if (ImGui::Button(classic_apply_label, ImVec2(classic_px(300), 0))) {
+        if (ImGui::Button(tr(classic_apply_label), ImVec2(classic_px(300), 0))) {
             if (hold) classic_log_line(state, hold, false);
             else if (editor.can_apply()) {
                 // 1.9.1 vf_apply: the log is the write's receipt, written at the click.
@@ -1884,7 +2058,7 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
                 command.expected_curve = editor.baseline(); command.expected_curve_freq_div = editor.freq_div();
                 command.curve_deltas = editor.changes(); state.commands.push_back(std::move(command));
             } else if (editor.dirty()) classic_log_line(state, editor.status(), false);
-            else classic_log_line(state, "no edits to apply", std::nullopt); // 1.9.1 vf_apply, untagged
+            else classic_log_line(state, tr("no edits to apply"), std::nullopt); // 1.9.1 vf_apply, untagged
         }
         ImGui::EndDisabled();
         if (hold) classic_tooltip(hold);
@@ -1893,10 +2067,10 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
             // 1.9.1 vf_sel_info: mono in its TEXT colour.
             push_classic_mono(); ImGui::PushStyleColor(ImGuiCol_Text, py_text);
             ImGui::AlignTextToFramePadding();
-            if (editor.freq_div()) ImGui::Text("idx %u   %.2f mV   %.0f MHz   delta %+.0f MHz   |   edits pending: %zu", selected->idx,
+            if (editor.freq_div()) ImGui::Text(tr("idx %u   %.2f mV   %.0f MHz   delta %+.0f MHz   |   edits pending: %zu"), selected->idx,
                 selected->volt_mv, selected->freq_mhz, selected->delta_khz / (1000.0 * editor.freq_div()),
                 curve_pending_edits(editor.baseline(), points));
-            else ImGui::Text("idx %u   %.2f mV   %.0f MHz   delta unverified   |   edits pending: %zu", selected->idx,
+            else ImGui::Text(tr("idx %u   %.2f mV   %.0f MHz   delta unverified   |   edits pending: %zu"), selected->idx,
                 selected->volt_mv, selected->freq_mhz, curve_pending_edits(editor.baseline(), points));
             ImGui::PopStyleColor(); ImGui::PopFont();
         }
@@ -1925,7 +2099,7 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
         char preview[128]{};
         if (selected != points.end()) std::snprintf(preview, sizeof(preview), "#%u | %.3f mV", selected->idx, selected->volt_mv);
         ImGui::SetNextItemWidth(u(165));
-        if (ImGui::BeginCombo("Point", preview)) {
+        if (ImGui::BeginCombo(tr("Point"), preview)) {
             for (const auto& point : points) {
                 char name[128]{};
                 std::snprintf(name, sizeof(name), "#%u | %.3f mV | %.9g MHz", point.idx, point.volt_mv, point.freq_mhz);
@@ -1939,7 +2113,7 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
                 std::snprintf(label,sizeof(label),"%+.9g", static_cast<double>(bins) * snapshot.data.curve_step_khz / 1000.0);
                 ImGui::PushID(bins);
                 if (ImGui::Button(label)) nudge_selected_curve(state,bins);
-                if (ImGui::IsItemHovered()) ImGui::SetTooltip("Stage %d request step(s), %+.9g MHz.", bins,
+                if (ImGui::IsItemHovered()) ImGui::SetTooltip(tr("Stage %d request step(s), %+.9g MHz."), bins,
                     static_cast<double>(bins) * snapshot.data.curve_step_khz / 1000.0);
                 ImGui::PopID();
             }
@@ -1952,37 +2126,37 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
         }
         state.curve_entry_editing = ImGui::IsItemActive();
         ImGui::SameLine();
-        if (ImGui::Button("Set MHz")) {
+        if (ImGui::Button(tr("Set MHz"))) {
             if (editor.stage_frequency_mhz(state.selected_curve_point, state.curve_frequency_mhz,
                 snapshot.data.curve_step_khz, snapshot.data.curve_max_abs_delta_khz, true)) {
                 state.curve_entry_dirty = false; sync_curve_entry(state);
             }
         }
         ImGui::SameLine();
-        ImGui::TextColored(secondary, "Delta: %s", number_text(state.curve_delta_mhz, "MHz").c_str());
+        ImGui::TextColored(secondary, tr("Delta: %s"), number_text(state.curve_delta_mhz, "MHz").c_str());
     }
     ImGui::BeginDisabled(!editor.can_undo());
-    if (ImGui::Button("Undo edit")) { editor.undo_edit(); state.curve_entry_dirty = false; sync_curve_entry(state); }
+    if (ImGui::Button(tr("Undo edit"))) { editor.undo_edit(); state.curve_entry_dirty = false; sync_curve_entry(state); }
     ImGui::EndDisabled(); ImGui::SameLine();
     ImGui::BeginDisabled(!editor.can_redo());
-    if (ImGui::Button("Redo edit")) { editor.redo_edit(); state.curve_entry_dirty = false; sync_curve_entry(state); }
+    if (ImGui::Button(tr("Redo edit"))) { editor.redo_edit(); state.curve_entry_dirty = false; sync_curve_entry(state); }
     ImGui::EndDisabled(); ImGui::SameLine();
-    if (ImGui::Button("Revert local curve")) {
+    if (ImGui::Button(tr("Revert local curve"))) {
         if (editor.revert()) { state.curve_entry_dirty = false; state.curve_entry_editing = false; sync_curve_entry(state); }
     }
     ImGui::SameLine();
-    if (ImGui::Button("Fit view")) state.curve_fit_requested = true;
+    if (ImGui::Button(tr("Fit view"))) state.curve_fit_requested = true;
     ImGui::SameLine();
     ImGui::BeginDisabled(snapshot.busy || snapshot.opening);
-    if (ImGui::Button("Refresh curve")) state.refresh_requested = true;
+    if (ImGui::Button(tr("Refresh curve"))) state.refresh_requested = true;
     ImGui::SameLine();
     ImGui::BeginDisabled(snapshot.busy || !snapshot.data.connected || snapshot.curve_stale || points.empty());
-    if (ImGui::Button("Profiles...")) ImGui::OpenPopup("curve-profiles");
+    if (ImGui::Button(tr("Profiles..."))) ImGui::OpenPopup("curve-profiles");
     if (ImGui::BeginPopup("curve-profiles")) {
-        if (ImGui::MenuItem("Save configured curve...")) state.save_curve_profile_requested = true;
-        hint("Save fresh configured V/F requests. Unsaved local edits are not included.");
-        if (ImGui::MenuItem("Load curve to draft...", nullptr, false, !editor.dirty() && !state.curve_entry_dirty)) state.load_curve_profile_requested = true;
-        hint("Validate the saved adapter and curve geometry, then stage for review. Apply writes explicitly. Finish or revert pending edits first.");
+        if (ImGui::MenuItem(tr("Save configured curve..."))) state.save_curve_profile_requested = true;
+        hint(tr("Save fresh configured V/F requests. Unsaved local edits are not included."));
+        if (ImGui::MenuItem(tr("Load curve to draft..."), nullptr, false, !editor.dirty() && !state.curve_entry_dirty)) state.load_curve_profile_requested = true;
+        hint(tr("Validate the saved adapter and curve geometry, then stage for review. Apply writes explicitly. Finish or revert pending edits first."));
         ImGui::EndPopup();
     }
     ImGui::EndDisabled();
@@ -1990,7 +2164,7 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
     if (!state.curve_profile_status.empty()) ImGui::TextWrapped("%s", state.curve_profile_status.c_str());
     if (!embedded) {
         ImGui::BeginDisabled(!state.app_actions.administrator);
-        ImGui::Checkbox("Unlock tuning controls", &state.controls_unlocked);
+        ImGui::Checkbox(tr("Unlock tuning controls"), &state.controls_unlocked);
         ImGui::EndDisabled();
         ImGui::SameLine();
     }
@@ -1998,7 +2172,7 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
         && !snapshot.curve_stale && snapshot.curve_revision != 0 && snapshot.data.curve_freq_div != 0 && state.controls_unlocked;
     const char* hold = hold_write_blocker(snapshot.data.tuning);
     ImGui::BeginDisabled(!ready || !snapshot.data.curve_writable || !editor.can_apply() || hold);
-    if (ImGui::Button("Apply curve")) {
+    if (ImGui::Button(tr("Apply curve"))) {
         Command command;
         command.operation = Command::Operation::apply_curve;
         command.expected_curve = editor.baseline(); command.expected_curve_freq_div = editor.freq_div();
@@ -2006,35 +2180,35 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
     }
     ImGui::EndDisabled(); hint(hold); ImGui::SameLine();
     ImGui::BeginDisabled(!ready || !snapshot.data.curve_reset_writable || snapshot.data.curve.empty() || snapshot.data.curve.size() > DC_VFP_POINTS || hold);
-    if (ImGui::Button("Reset curve to stock")) {
+    if (ImGui::Button(tr("Reset curve to stock"))) {
         Command command;
         command.operation = Command::Operation::reset_curve; command.expected_curve = snapshot.data.curve;
         command.expected_curve_freq_div = snapshot.data.curve_freq_div; state.commands.push_back(std::move(command));
     }
     ImGui::EndDisabled(); hint(hold); ImGui::SameLine();
     ImGui::BeginDisabled((!state.controls_unlocked&&!snapshot.data.undo_metadata_only) || (!snapshot.data.connected&&!snapshot.data.undo_metadata_only) || !snapshot.data.undo_available || snapshot.busy || snapshot.opening);
-    if (ImGui::Button(snapshot.data.undo_metadata_only?"Undo label update":"Undo hardware write")) state.commands.push_back({Command::Operation::undo, ControlId::core, 0});
+    if (ImGui::Button(snapshot.data.undo_metadata_only?tr("Undo label update"):tr("Undo hardware write"))) state.commands.push_back({Command::Operation::undo, ControlId::core, 0});
     ImGui::EndDisabled();
-    if (ImGui::CollapsingHeader("Curve shape tools", embedded ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
-        ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble("Cap (mV)", &state.curve_cap_mv, 0, 0, "%.3f");
-        ImGui::SameLine(); ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble("Ramp floor (mV)", &state.curve_floor_mv, 0, 0, "%.3f");
+    if (ImGui::CollapsingHeader(tr("Curve shape tools"), embedded ? ImGuiTreeNodeFlags_DefaultOpen : 0)) {
+        ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble(tr("Cap (mV)"), &state.curve_cap_mv, 0, 0, "%.3f");
+        ImGui::SameLine(); ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble(tr("Ramp floor (mV)"), &state.curve_floor_mv, 0, 0, "%.3f");
         std::optional<CurvePlanKind> kind;
         const bool can_plan = curve_plan_possible(state);
         ImGui::BeginDisabled(!can_plan);
-        if (ImGui::Button("Stage de-flatten")) kind = CurvePlanKind::deflatten;
-        ImGui::SameLine(); if (ImGui::Button("Stage ramp")) kind = CurvePlanKind::ramp;
-        ImGui::SameLine(); if (ImGui::Button("Stage re-phase")) kind = CurvePlanKind::rephase;
+        if (ImGui::Button(tr("Stage de-flatten"))) kind = CurvePlanKind::deflatten;
+        ImGui::SameLine(); if (ImGui::Button(tr("Stage ramp"))) kind = CurvePlanKind::ramp;
+        ImGui::SameLine(); if (ImGui::Button(tr("Stage re-phase"))) kind = CurvePlanKind::rephase;
         ImGui::EndDisabled();
-        if (ImGui::CollapsingHeader("Hard de-flatten (needs an external voltage mod)")) {
-            ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble("Hard floor (mV)", &state.hard_floor_mv, 0, 0, "%.3f");
-            ImGui::SameLine(); ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble("Hard target (MHz)", &state.hard_target_mhz, 0, 0, "%.3f");
-            ImGui::Checkbox("I have the external voltage modification required for hard de-flatten", &state.hard_mod_ack);
-            ImGui::TextWrapped("Hard de-flatten requests one clock for all points at or above the floor. It requires an external voltage modification; without it the requested clocks may be unstable or crash the driver. Effects below the floor are model estimates, not measurements.");
+        if (ImGui::CollapsingHeader(tr("Hard de-flatten (needs an external voltage mod)"))) {
+            ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble(tr("Hard floor (mV)"), &state.hard_floor_mv, 0, 0, "%.3f");
+            ImGui::SameLine(); ImGui::SetNextItemWidth(u(100)); ImGui::InputDouble(tr("Hard target (MHz)"), &state.hard_target_mhz, 0, 0, "%.3f");
+            ImGui::Checkbox(tr("I have the external voltage modification required for hard de-flatten"), &state.hard_mod_ack);
+            ImGui::TextWrapped(tr("Hard de-flatten requests one clock for all points at or above the floor. It requires an external voltage modification; without it the requested clocks may be unstable or crash the driver. Effects below the floor are model estimates, not measurements."));
             ImGui::BeginDisabled(!can_plan || !state.planner_api.hard_deflatten || !state.hard_mod_ack);
-            if (ImGui::Button("Stage hard de-flatten")) kind = CurvePlanKind::hard_deflatten;
+            if (ImGui::Button(tr("Stage hard de-flatten"))) kind = CurvePlanKind::hard_deflatten;
             ImGui::EndDisabled();
         }
-        hint("Shape tools stage local edits. Prediction uses the backend's software model; Apply and readback establish the stored request.");
+        hint(tr("Shape tools stage local edits. Prediction uses the backend's software model; Apply and readback establish the stored request."));
         if (kind) stage_curve_plan(state, *kind);
         if (!state.curve_plan_message.empty()) ImGui::TextWrapped("%s", state.curve_plan_message.c_str());
     }
@@ -2048,31 +2222,31 @@ void live_curve_workspace(ViewState& state, bool verbose, bool embedded = false)
             const auto previous = std::find_if(baseline.begin(), baseline.end(), [&](const auto& p) { return p.idx == point.idx; });
             if (previous != baseline.end()) { before_peak = std::max(before_peak, previous->freq_mhz); if (previous->delta_khz != point.delta_khz) ++changed_points; }
         }
-        ImGui::TextColored(amber, "Apply would request %zu changed point(s). Curve peak: %.3f -> %.3f MHz (requested model, not measured).", changed_points, before_peak, after_peak);
+        ImGui::TextColored(amber, tr("Apply would request %zu changed point(s). Curve peak: %.3f -> %.3f MHz (requested model, not measured)."), changed_points, before_peak, after_peak);
         if (state.hard_plan_staged) {
-            ImGui::TextColored(amber, "Hard de-flatten remains in this draft; external voltage modification is required. Revert to discard the draft.");
+            ImGui::TextColored(amber, tr("Hard de-flatten remains in this draft; external voltage modification is required. Revert to discard the draft."));
             const auto estimate = estimate_below_floor(state.planner_api, baseline, points, state.hard_staged_floor_mv,
                 snapshot.data.curve_model_max_rise_khz);
             if (estimate.available) {
-                ImGui::TextWrapped("Model estimate below %.3f mV: %zu point(s) raised%s", state.hard_staged_floor_mv, estimate.raised, estimate.raised ? ":" : ".");
-                if (estimate.raised) ImGui::TextWrapped("Lowest affected %.3f mV; largest increase %.3f MHz. These are predictions, not measurements.",
+                ImGui::TextWrapped(tr("Model estimate below %.3f mV: %zu point(s) raised%s"), state.hard_staged_floor_mv, estimate.raised, estimate.raised ? ":" : ".");
+                if (estimate.raised) ImGui::TextWrapped(tr("Lowest affected %.3f mV; largest increase %.3f MHz. These are predictions, not measurements."),
                     estimate.lowest_mv, estimate.largest_rise_mhz);
-            } else ImGui::TextWrapped("Below-floor model estimate unavailable; physical response is unknown.");
+            } else ImGui::TextWrapped(tr("Below-floor model estimate unavailable; physical response is unknown."));
         }
     }
     ImGui::BeginDisabled(!can_hold_selected(state));
-    if (ImGui::Button("Hold selected point")) queue_selected_hold(state);
-    ImGui::EndDisabled(); ImGui::SameLine(); ImGui::Checkbox("Hold headroom",&state.hold_headroom);
+    if (ImGui::Button(tr("Hold selected point"))) queue_selected_hold(state);
+    ImGui::EndDisabled(); ImGui::SameLine(); ImGui::Checkbox(tr("Hold headroom"),&state.hold_headroom);
     ImGui::SameLine(); ImGui::SetNextItemWidth(u(85));
-    if (ImGui::InputDouble("Margin (mV)",&state.headroom_margin_mv,0,0,"%.3f")) state.headroom_margin_mv = clamp_headroom_margin_mv(state.headroom_margin_mv);
+    if (ImGui::InputDouble(tr("Margin (mV)"),&state.headroom_margin_mv,0,0,"%.3f")) state.headroom_margin_mv = clamp_headroom_margin_mv(state.headroom_margin_mv);
     hold_status(snapshot);
-    const char* status = snapshot.curve_stale ? "Curve stale; edits retained" : editor.status().c_str();
+    const char* status = snapshot.curve_stale ? tr("Curve stale; edits retained") : editor.status().c_str();
     ImGui::TextColored(editor.dirty() ? amber : secondary, "%s", status);
-    ImGui::TextColored(muted, "Drag dots | A/D select | W/S +/- %.9g MHz | Shift x3 | Ctrl+Z / Y | Ctrl+H hold / release",
+    ImGui::TextColored(muted, tr("Drag dots | A/D select | W/S +/- %.9g MHz | Shift x3 | Ctrl+Z / Y | Ctrl+H hold / release"),
         snapshot.data.curve_step_khz / 1000.0);
-    if (ImGui::CollapsingHeader("Curve details")) {
-        ImGui::TextWrapped("Set MHz floors onto the captured point's clock phase. Drag snaps half up; voltage stays fixed. Empty left-drag pans; wheel zooms. Ctrl+Shift+Z also redoes local edits (64 deep). Closing keeps the draft. Apply and hardware Undo are separate explicit commands.");
-        ImGui::TextWrapped("Request grid %.9g MHz. Request divisor %u. Draft frequency predicts the requested clock.",
+    if (ImGui::CollapsingHeader(tr("Curve details"))) {
+        ImGui::TextWrapped(tr("Set MHz floors onto the captured point's clock phase. Drag snaps half up; voltage stays fixed. Empty left-drag pans; wheel zooms. Ctrl+Shift+Z also redoes local edits (64 deep). Closing keeps the draft. Apply and hardware Undo are separate explicit commands."));
+        ImGui::TextWrapped(tr("Request grid %.9g MHz. Request divisor %u. Draft frequency predicts the requested clock."),
             snapshot.data.curve_step_khz / 1000.0, editor.freq_div());
         if (verbose) ImGui::TextWrapped("%s", snapshot.data.curve_error.c_str());
     }
@@ -2094,10 +2268,10 @@ void draw_curve_window(ViewState& state) {
     ImGui::SetNextWindowSize(ImVec2(maximum.x - u(12), maximum.y - u(12)), ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos(ImVec2(display.x * 0.5f, display.y * 0.5f), ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
     if (state.curve_window_focus_requested) { ImGui::SetNextWindowFocus(); state.curve_window_focus_requested = false; }
-    if (ImGui::Begin("V/F curve editor###druta_curve_editor", &state.curve_window_open, ImGuiWindowFlags_NoSavedSettings)) {
-        if (state.preview) { label("Preview / sample data. No GPU session is connected."); vf_plot(state, ImGui::GetContentRegionAvail().y); }
+    if (ImGui::Begin(tr_label("V/F curve editor###druta_curve_editor"), &state.curve_window_open, ImGuiWindowFlags_NoSavedSettings)) {
+        if (state.preview) { label(tr("Preview / sample data. No GPU session is connected.")); vf_plot(state, ImGui::GetContentRegionAvail().y); }
         else if (state.live) live_curve_workspace(state, state.presentation == Presentation::classic);
-        else ImGui::TextUnformatted("Waiting for a fresh curve...");
+        else ImGui::TextUnformatted(tr("Waiting for a fresh curve..."));
     }
     ImGui::End();
     if (!state.curve_window_open) end_curve_drag(state);
@@ -2105,16 +2279,16 @@ void draw_curve_window(ViewState& state) {
 
 void live_identity(const SessionSnapshot& snapshot) {
     const auto& identity = snapshot.data.identity;
-    ImGui::TextWrapped("Name: %s", identity.name[0] ? identity.name : "--");
-    ImGui::TextWrapped("Slot: %s", snapshot.selected_slot.empty() ? "--" : snapshot.selected_slot.c_str());
+    ImGui::TextWrapped(tr("Name: %s"), identity.name[0] ? identity.name : "--");
+    ImGui::TextWrapped(tr("Slot: %s"), snapshot.selected_slot.empty() ? "--" : snapshot.selected_slot.c_str());
     ImGui::TextWrapped("UUID: %s", identity.uuid[0] ? identity.uuid : "--");
-    ImGui::TextWrapped("Driver: %s", identity.driver[0] ? identity.driver : "--");
+    ImGui::TextWrapped(tr("Driver: %s"), identity.driver[0] ? identity.driver : "--");
     ImGui::TextWrapped("VBIOS: %s", identity.vbios[0] ? identity.vbios : "--");
-    ImGui::Text("NVAPI: %s | NVML: %s", identity.nvapi_ok ? "available" : "unavailable",
-        identity.nvml_ok ? "available" : "unavailable");
+    ImGui::Text("NVAPI: %s | NVML: %s", identity.nvapi_ok ? tr("available") : tr("unavailable"),
+        identity.nvml_ok ? tr("available") : tr("unavailable"));
     if (identity.nvapi_error[0]) ImGui::TextWrapped("NVAPI: %s", identity.nvapi_error);
     if (identity.nvml_error[0]) ImGui::TextWrapped("NVML: %s", identity.nvml_error);
-    if (identity.pairing_error[0]) ImGui::TextWrapped("Pairing: %s", identity.pairing_error);
+    if (identity.pairing_error[0]) ImGui::TextWrapped(tr("Pairing: %s"), identity.pairing_error);
 }
 
 // Panel bodies shared by Focused's flat headers and Classic's released 1.9.1
@@ -2238,12 +2412,12 @@ std::optional<PascalClockReference> clock_preview_reference(const ViewState& sta
 
 void firmware_timing_panel(ViewState& state) {
     const auto& s=*state.live;
-    ImGui::SeparatorText("BIOS memory timing");
+    ImGui::SeparatorText(tr("BIOS memory timing"));
     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.22f, 0.22f, 1.0f));
-    ImGui::TextWrapped("%s", timing_support_notice);
+    ImGui::TextWrapped("%s", tr(timing_support_notice));
     ImGui::PopStyleColor();
     if(s.data.clock_architecture!=4u) {
-        ImGui::TextWrapped("P0 BIOS timing control requires a Pascal GPU with a supported memory table.");
+        ImGui::TextWrapped(tr("P0 BIOS timing control requires a Pascal GPU with a supported memory table."));
         return;
     }
     const bool busy=s.busy||s.opening||!s.data.connected;
@@ -2255,10 +2429,10 @@ void firmware_timing_panel(ViewState& state) {
         draft.generation=s.generation;
         draft.source=table;
     }
-    ImGui::TextWrapped("Read the selected GPU at P0 to locate its memory timing row. "
-                       "This path uses the NVIDIA driver and works without nvtune.");
+    ImGui::TextWrapped(tr("Read the selected GPU at P0 to locate its memory timing row. "
+                       "This path uses the NVIDIA driver and works without nvtune."));
     ImGui::BeginDisabled(busy);
-    if(ImGui::Button("Read P0 BIOS timings"))state.power_weights_intents.push_back({PowerWeightsIntent::Operation::read_firmware_timings,{}});
+    if(ImGui::Button(tr("Read P0 BIOS timings")))state.power_weights_intents.push_back({PowerWeightsIntent::Operation::read_firmware_timings,{}});
     ImGui::EndDisabled();
     if(table&&!table->timing_message.empty())ImGui::TextWrapped("%s",table->timing_message.c_str());
     if(!s.data.pascal_clock_fresh&&!s.data.pascal_clock_status.empty())ImGui::TextWrapped("%s",s.data.pascal_clock_status.c_str());
@@ -2270,18 +2444,18 @@ void firmware_timing_panel(ViewState& state) {
     std::string why;
     const bool restart=restart_device_target(s,why,state.app_actions.administrator).has_value();
     if (sample && !table->timing_fields.empty()) {
-        ImGui::Text("P0 memory clock: %d MHz. Values use the controller's register encoding.",sample->memory_mhz);
+        ImGui::Text(tr("P0 memory clock: %d MHz. Values use the controller's register encoding."),sample->memory_mhz);
         const bool scroll = table->timing_fields.size() > 8;
         ImGuiTableFlags flags = ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit;
         if (scroll) flags |= ImGuiTableFlags_ScrollY;
         if (ImGui::BeginTable("firmware-timing-fields",5,flags,
                               ImVec2(0,scroll ? 9 * ImGui::GetFrameHeightWithSpacing() : 0))) {
             ImGui::TableSetupScrollFreeze(0,1);
-            ImGui::TableSetupColumn("Timing");
-            ImGui::TableSetupColumn("Controller");
-            ImGui::TableSetupColumn("New value",ImGuiTableColumnFlags_WidthFixed,ImGui::GetFontSize()*9);
-            ImGui::TableSetupColumn("Range");
-            ImGui::TableSetupColumn("Register");
+            ImGui::TableSetupColumn(tr("Timing"));
+            ImGui::TableSetupColumn(tr("Controller"));
+            ImGui::TableSetupColumn(tr("New value"),ImGuiTableColumnFlags_WidthFixed,ImGui::GetFontSize()*9);
+            ImGui::TableSetupColumn(tr("Range"));
+            ImGui::TableSetupColumn(tr("Register"));
             ImGui::TableHeadersRow();
             for (const auto& field : table->timing_fields) {
                 const auto* descriptor = pascal_timing_field(field.domain);
@@ -2290,14 +2464,14 @@ void firmware_timing_panel(ViewState& state) {
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextUnformatted(pascal_timing_label(field.domain));
                 ImGui::TableSetColumnIndex(1);
-                if (field.domain == PascalClockDomain::tfaw) ImGui::Text("%d cycles",field.current);
+                if (field.domain == PascalClockDomain::tfaw) ImGui::Text(tr("%d cycles"),field.current);
                 else ImGui::Text("%d",field.current);
                 ImGui::TableSetColumnIndex(4);
                 const unsigned high_bit = descriptor->shift + descriptor->width - 1;
                 ImGui::Text("CONFIG%u[%u:%u]",descriptor->word,high_bit,descriptor->shift);
                 ImGui::TableSetColumnIndex(2);
                 if (!descriptor->writable) {
-                    ImGui::TextDisabled("Read only");
+                    ImGui::TextDisabled(tr("Read only"));
                     continue;
                 }
                 ImGui::PushID(static_cast<int>(field.domain));
@@ -2313,7 +2487,7 @@ void firmware_timing_panel(ViewState& state) {
                 ImGui::EndDisabled();
                 ImGui::PopID();
                 ImGui::TableSetColumnIndex(3);
-                ImGui::Text("%d to %d",field.minimum,field.maximum);
+                ImGui::Text(tr("%d to %d"),field.minimum,field.maximum);
             }
             ImGui::EndTable();
         }
@@ -2324,7 +2498,7 @@ void firmware_timing_panel(ViewState& state) {
             const auto change = draft.changes.find(field.domain);
             if (!descriptor || !descriptor->writable || change == draft.changes.end() || change->second == field.current) continue;
             if (change->second < field.minimum || change->second > field.maximum) {
-                ImGui::TextWrapped("%s must be between %d and %d.",pascal_timing_label(field.domain),field.minimum,field.maximum);
+                ImGui::TextWrapped(tr("%s must be between %d and %d."),pascal_timing_label(field.domain),field.minimum,field.maximum);
                 valid = false;
             }
             edits.push_back({field.domain,0,field.current,change->second,sample});
@@ -2332,42 +2506,42 @@ void firmware_timing_panel(ViewState& state) {
         const bool can_apply = valid && !edits.empty() && !busy && ready && restart && state.controls_unlocked;
         if (!can_apply) draft.reviewing = false;
         ImGui::BeginDisabled(!can_apply || draft.reviewing);
-        if (ImGui::Button("Review BIOS timing changes")) draft.reviewing = true;
+        if (ImGui::Button(tr("Review BIOS timing changes"))) draft.reviewing = true;
         ImGui::EndDisabled();
         if (!draft.changes.empty()) {
             ImGui::SameLine();
-            if (ImGui::Button("Discard timing changes")) {
+            if (ImGui::Button(tr("Discard timing changes"))) {
                 draft.changes.clear();
                 draft.reviewing = false;
             }
         }
         if (draft.reviewing) {
             for (const auto& edit : edits)
-                ImGui::Text("%s: %d to %d",pascal_timing_label(edit.domain),edit.expected,edit.value);
-            ImGui::TextWrapped("Apply changes the P0 memory-band row and restarts the selected GPU. "
-                               "Verification needs the same P0 memory clock after restart.");
-            if (ImGui::Button("Apply timings and refresh selected GPU")) {
+                ImGui::Text(tr("%s: %d to %d"),pascal_timing_label(edit.domain),edit.expected,edit.value);
+            ImGui::TextWrapped(tr("Apply changes the P0 memory-band row and restarts the selected GPU. "
+                               "Verification needs the same P0 memory clock after restart."));
+            if (ImGui::Button(tr("Apply timings and refresh selected GPU"))) {
                 state.power_weights_intents.push_back({PowerWeightsIntent::Operation::prepare_clocks,{},std::move(edits)});
                 draft.reviewing = false;
             }
         }
         if (!restart) ImGui::TextWrapped("%s",why.c_str());
-        if (!state.controls_unlocked) ImGui::TextWrapped("Unlock controls to apply BIOS timing edits.");
+        if (!state.controls_unlocked) ImGui::TextWrapped(tr("Unlock controls to apply BIOS timing edits."));
     }
     if(owned && receipt->is_pascal_clocks() && receipt_timing_sample(*receipt,PascalTimingPhase::applied)) {
-        ImGui::TextWrapped("Saved timing override (%s). %s",receipt->phase.c_str(),receipt->message.c_str());
+        ImGui::TextWrapped(tr("Saved timing override (%s). %s"),receipt->phase.c_str(),receipt->message.c_str());
         ImGui::BeginDisabled(busy);
-        if(ImGui::Button("Verify P0 timing override"))state.power_weights_intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::verify,*receipt,s.generation));
+        if(ImGui::Button(tr("Verify P0 timing override")))state.power_weights_intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::verify,*receipt,s.generation));
         ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(busy||!state.controls_unlocked||!restart);
-        if(ImGui::Button("Restore original firmware settings and refresh GPU"))
+        if(ImGui::Button(tr("Restore original firmware settings and refresh GPU")))
             state.power_weights_intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::remove,*receipt,s.generation));
         ImGui::EndDisabled();
     } else if(owned&&!ready) {
-        ImGui::TextWrapped("Verify or restore the existing override before editing BIOS timings.");
+        ImGui::TextWrapped(tr("Verify or restore the existing override before editing BIOS timings."));
     }
-    ImGui::SeparatorText("nvtune timings");
+    ImGui::SeparatorText(tr("nvtune timings"));
 }
 
 void pascal_clock_panel(ViewState& state, bool front = false) {
@@ -2385,13 +2559,13 @@ void pascal_clock_panel(ViewState& state, bool front = false) {
     ImGui::PushID("pascal-clock-panel");
     if (!front || !s.data.pascal_clock_fresh) {
         ImGui::BeginDisabled(busy || !s.data.connected);
-        if (ImGui::Button("Read clock table")) state.power_weights_intents.push_back({PowerWeightsIntent::Operation::read_clocks, {}});
+        if (ImGui::Button(tr("Read clock table"))) state.power_weights_intents.push_back({PowerWeightsIntent::Operation::read_clocks, {}});
         ImGui::EndDisabled();
     }
     if (!front) {
         ImGui::SameLine();
         ImGui::BeginDisabled(busy);
-        if (ImGui::Button("Inspect saved override")) state.power_weights_intents.push_back({PowerWeightsIntent::Operation::inspect, {}});
+        if (ImGui::Button(tr("Inspect saved override"))) state.power_weights_intents.push_back({PowerWeightsIntent::Operation::inspect, {}});
         ImGui::EndDisabled();
     }
     if ((!front || !s.data.pascal_clock_fresh) && !s.data.pascal_clock_status.empty())
@@ -2403,7 +2577,7 @@ void pascal_clock_panel(ViewState& state, bool front = false) {
     auto apply = draw_pascal_clock_sliders(state.pascal_clock_view, table, s.generation,
                                            editable, editable && state.controls_unlocked && can_restart,
                                            clock_preview_reference(state));
-    if (editable && !state.controls_unlocked) ImGui::TextWrapped("Unlock tuning controls to apply clock changes.");
+    if (editable && !state.controls_unlocked) ImGui::TextWrapped(tr("Unlock tuning controls to apply clock changes."));
     if (!busy && !can_restart && (!front || front_clock_fields(s) || (receipt && receipt->is_pascal_clocks())))
         ImGui::TextWrapped("%s", restart_reason.c_str());
     if (!apply.edits.empty())
@@ -2412,50 +2586,58 @@ void pascal_clock_panel(ViewState& state, bool front = false) {
 
     if (receipt && receipt->is_pascal_clocks()) {
         if (receipt->id == s.data.pascal_clock_original_receipt)
-            ImGui::TextWrapped("The original clock image is running. Verify the clock override to close the previous session.");
+            ImGui::TextWrapped(tr("The original clock image is running. Verify the clock override to close the previous session."));
         else {
-            ImGui::TextWrapped("Saved clock override (%s). %s",receipt->phase.c_str(),receipt->message.c_str());
+            ImGui::TextWrapped(tr("Saved clock override (%s). %s"),receipt->phase.c_str(),receipt->message.c_str());
             if (active_clocks && s.data.pascal_clock_fresh)
-                ImGui::TextWrapped("You can adjust the running clocks again. Restore returns to the clocks from before the first apply.");
+                ImGui::TextWrapped(tr("You can adjust the running clocks again. Restore returns to the clocks from before the first apply."));
             else if (owned)
-                ImGui::TextWrapped("Read the clock table before editing. If editing is still unavailable, verify the saved override or restore the original clocks.");
+                ImGui::TextWrapped(tr("Read the clock table before editing. If editing is still unavailable, verify the saved override or restore the original clocks."));
         }
         if (owned) {
             ImGui::BeginDisabled(busy);
-            if (ImGui::Button("Verify clock override"))
+            if (ImGui::Button(tr("Verify clock override")))
                 state.power_weights_intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::verify,*receipt,s.generation,front));
             ImGui::EndDisabled();
             ImGui::SameLine();
             ImGui::BeginDisabled(busy || !state.controls_unlocked || !can_restart);
-            if (ImGui::Button("Restore original clocks and refresh GPU"))
+            if (ImGui::Button(tr("Restore original clocks and refresh GPU")))
                 state.power_weights_intents.push_back(PowerWeightsIntent::for_receipt(PowerWeightsIntent::Operation::remove,*receipt,s.generation,front));
             ImGui::EndDisabled();
         }
     } else if (owned) {
-        ImGui::TextWrapped("Resolve the saved power relationship override before applying clock changes.");
+        ImGui::TextWrapped(tr("Resolve the saved power relationship override before applying clock changes."));
     }
     ImGui::PopID();
 }
 
-void front_pascal_clock_panel(ViewState& state) {
+void front_pascal_clock_panel(ViewState& state, float panel_width) {
     const auto& s = *state.live;
     const auto* receipt = selected_override(state);
     if (!front_clock_fields(s) && !(receipt && receipt->is_pascal_clocks()) &&
         (!front_clock_candidate(s) || s.data.pascal_clock_availability != Availability::transient)) return;
-    ImGui::SeparatorText(s.data.pascal_clocks && s.data.pascal_clocks->state_targets ?
-        "Clock targets" : "Clock ceilings and ratios");
-    pascal_clock_panel(state, true);
+    const char* caption = s.data.pascal_clocks && s.data.pascal_clocks->state_targets ?
+        tr("Clock targets") : tr("Clock ceilings and ratios");
+    if (panel_width > 0) {
+        focused_panel("focused-clocks", panel_width, [&] {
+            focused_heading(caption);
+            pascal_clock_panel(state, true);
+        });
+    } else {
+        ImGui::SeparatorText(caption);
+        pascal_clock_panel(state, true);
+    }
 }
 
 const char* advanced_clock_title(const SessionSnapshot& snapshot) {
     const auto arch = snapshot.data.clock_architecture;
-    return arch && *arch < 4 ? "Firmware clock targets" : "Pascal clock ceilings and ratios";
+    return arch && *arch < 4 ? tr("Firmware clock targets") : tr("Pascal clock ceilings and ratios");
 }
 
 void tuning_support_panel(ViewState& state) {
     const auto& live = *state.live;
     ImGui::BeginDisabled(state.preview || !live.data.connected || live.opening || live.busy || state.select_slot.has_value());
-    if (ImGui::Button("Read tuning support")) {
+    if (ImGui::Button(tr("Read tuning support"))) {
         Command read;
         read.operation = Command::Operation::read_tuning_support;
         state.commands.push_back(std::move(read));
@@ -2464,21 +2646,21 @@ void tuning_support_panel(ViewState& state) {
     const auto& inventory = live.data.firmware_inventory;
     if (!inventory && !live.data.model_inputs) return;
     if (!live.data.connected || live.opening || state.select_slot.has_value()) {
-        ImGui::TextWrapped("Waiting for the selected GPU's identity before showing its tuning support.");
+        ImGui::TextWrapped(tr("Waiting for the selected GPU's identity before showing its tuning support."));
         return;
     }
     const auto& max = live.data.max_it;
-    if (max.ready()) ImGui::TextWrapped("Max it targets %u%% fan, %.6g W board power, voltage boost and a V/F hold.", max.fan_percent, max.board_mw / 1000.0);
-    else ImGui::TextWrapped("Max it unavailable. %s", max.reason.c_str());
+    if (max.ready()) ImGui::TextWrapped(tr("Max it targets %u%% fan, %.6g W board power, voltage boost and a V/F hold."), max.fan_percent, max.board_mw / 1000.0);
+    else ImGui::TextWrapped(tr("Max it unavailable. %s"), max.reason.c_str());
     if (!max.fan_range_note.empty()) ImGui::TextWrapped("%s", max.fan_range_note.c_str());
     ImGui::TextWrapped("%s", live.data.inspected_xoc_note.c_str());
     if (const auto& inputs = live.data.model_inputs) {
-        ImGui::SeparatorText("Speedo and IDDQ");
+        ImGui::SeparatorText(tr("Speedo and IDDQ"));
         if (!inputs->error.empty()) ImGui::TextWrapped("%s", inputs->error.c_str());
         else if (ImGui::BeginTable("model-input-inventory", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("Model input");
-            ImGui::TableSetupColumn("Active (raw)");
-            ImGui::TableSetupColumn("Driver readback", ImGuiTableColumnFlags_WidthStretch, 3.f);
+            ImGui::TableSetupColumn(tr("Model input"));
+            ImGui::TableSetupColumn(tr("Active (raw)"));
+            ImGui::TableSetupColumn(tr("Driver readback"), ImGuiTableColumnFlags_WidthStretch, 3.f);
             ImGui::TableHeadersRow();
             for (uint32_t i = 0; i < DC_MODEL_INPUT_COUNT; ++i) {
                 const auto& row = inputs->values.rows[i];
@@ -2488,14 +2670,14 @@ void tuning_support_panel(ViewState& state) {
                 else ImGui::TextDisabled("%s", model_input_status(row.state));
                 ImGui::TableNextColumn();
                 if (row.state == DC_MODEL_READY) {
-                    ImGui::TextWrapped("Input %u, hardware %lld, default %lld. Range %.7g to %.7g.",
+                    ImGui::TextWrapped(tr("Input %u, hardware %lld, default %lld. Range %.7g to %.7g."),
                         row.index, static_cast<long long>(row.raw_hardware), static_cast<long long>(row.default_value),
                         row.minimum, row.maximum);
-                    if (row.override_present) ImGui::Text("Override %u", row.override_value);
+                    if (row.override_present) ImGui::Text(tr("Override %u"), row.override_value);
                 } else ImGui::TextWrapped("%s", row.reason);
             }
             ImGui::EndTable();
-            ImGui::TextWrapped("IDDQ uses raw model units. Its conversion to electrical current is unknown.");
+            ImGui::TextWrapped(tr("IDDQ uses raw model units. Its conversion to electrical current is unknown."));
         }
     }
     if (!inventory) return;
@@ -2503,10 +2685,10 @@ void tuning_support_panel(ViewState& state) {
         ImGui::TextWrapped("%s", inventory->error.c_str());
         return;
     }
-    ImGui::TextWrapped("These values come from the running firmware image. Each editor checks its own write and recovery support.");
+    ImGui::TextWrapped(tr("These values come from the running firmware image. Each editor checks its own write and recovery support."));
     if (ImGui::BeginTable("firmware-field-inventory", 2, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp)) {
-        ImGui::TableSetupColumn("Field", ImGuiTableColumnFlags_WidthStretch, 1.0f);
-        ImGui::TableSetupColumn("Firmware evidence", ImGuiTableColumnFlags_WidthStretch, 3.0f);
+        ImGui::TableSetupColumn(tr("Field"), ImGuiTableColumnFlags_WidthStretch, 1.0f);
+        ImGui::TableSetupColumn(tr("Firmware evidence"), ImGuiTableColumnFlags_WidthStretch, 3.0f);
         ImGui::TableHeadersRow();
         for (const auto& family : inventory->families) {
             ImGui::TableNextRow();
@@ -2696,8 +2878,8 @@ void voltage_policy_shared_panel(ViewState& state) {
 }
 
 void live_perf_panel(ViewState& state) {
-    if (ImGui::CollapsingHeader("PERF diagnostics")) perf_panel_body(state);
-    if (ImGui::CollapsingHeader("Power arbitration")) arbitration_panel_body(state);
+    if (ImGui::CollapsingHeader(tr("PERF diagnostics"))) perf_panel_body(state);
+    if (ImGui::CollapsingHeader(tr("Power arbitration"))) arbitration_panel_body(state);
 }
 
 void live_semantic_controls(ViewState& state, bool classic) {
@@ -2714,18 +2896,18 @@ void live_semantic_controls(ViewState& state, bool classic) {
     state.open_pascal_clocks_requested=false;
     const bool policy_navigation=clocks_navigation||voltage_navigation||integral_navigation||tables_navigation||limits_navigation||saving_navigation||gating_navigation||weights_navigation||ceiling_navigation;
     ImGui::PushID("advanced-semantic-controls");
-    if (ImGui::Button("Policy workspace...")) state.policy_workspace.open=true;
+    if (ImGui::Button(tr("Policy workspace..."))) state.policy_workspace.open=true;
     state.open_power_weights_requested=false;
     if(show_maxwell_power_panel(state)) {
         if(policy_navigation)ImGui::SetNextItemOpen(weights_navigation||ceiling_navigation);
-        if(ImGui::CollapsingHeader("Experimental Maxwell power table")) board_maximum_panel(state, false);
+        if(ImGui::CollapsingHeader(tr("Experimental Maxwell power table"))) board_maximum_panel(state, false);
     } else {
         if(policy_navigation)ImGui::SetNextItemOpen(weights_navigation);
-        if(ImGui::CollapsingHeader("Power relationship weights")) power_weights_panel(state, classic);
+        if(ImGui::CollapsingHeader(tr("Power relationship weights"))) power_weights_panel(state, classic);
         if(policy_navigation) ImGui::SetNextItemOpen(ceiling_navigation);
-        if(state.live && ImGui::CollapsingHeader("Board maximum")) board_maximum_panel(state, true);
+        if(state.live && ImGui::CollapsingHeader(tr("Board maximum"))) board_maximum_panel(state, true);
     }
-    if(ImGui::CollapsingHeader("Tuning support")) tuning_support_panel(state);
+    if(ImGui::CollapsingHeader(tr("Tuning support"))) tuning_support_panel(state);
     if (show_pascal_clocks(state)) {
         if (policy_navigation) ImGui::SetNextItemOpen(clocks_navigation);
         if (ImGui::CollapsingHeader(advanced_clock_title(*state.live))) {
@@ -2735,37 +2917,37 @@ void live_semantic_controls(ViewState& state, bool classic) {
     }
     if(policy_navigation)ImGui::SetNextItemOpen(saving_navigation);
     state.open_power_saving_requested=false;
-    if(ImGui::CollapsingHeader("Power saving")){
+    if(ImGui::CollapsingHeader(tr("Power saving"))){
         if(saving_navigation)ImGui::SetScrollHereY(0.0f);
         power_saving_panel(state, classic);
     }
     if(policy_navigation)ImGui::SetNextItemOpen(gating_navigation);
     state.open_clock_gating_requested=false;
-    if(ImGui::CollapsingHeader("Clock gating and PCIe speed")){
+    if(ImGui::CollapsingHeader(tr("Clock gating and PCIe speed"))){
         if(gating_navigation)ImGui::SetScrollHereY(0.0f);
         clock_gating_panel(state, classic);
     }
     if(policy_navigation)ImGui::SetNextItemOpen(tables_navigation);
     state.open_voltage_tables_requested=false;
-    if (ImGui::CollapsingHeader("Voltage request and offset tables")) {
+    if (ImGui::CollapsingHeader(tr("Voltage request and offset tables"))) {
         if(tables_navigation)ImGui::SetScrollHereY(0.0f);
         voltage_tables_panel(state, classic);
     }
     if(policy_navigation)ImGui::SetNextItemOpen(limits_navigation);
     state.open_voltage_limits_requested=false;
-    if (ImGui::CollapsingHeader("Voltage definitions and device delays")) {
+    if (ImGui::CollapsingHeader(tr("Voltage definitions and device delays"))) {
         if(limits_navigation)ImGui::SetScrollHereY(0.0f);
         voltage_limits_panel(state, classic);
     }
     if(policy_navigation)ImGui::SetNextItemOpen(integral_navigation);
     state.open_power_integral_requested=false;
-    if (ImGui::CollapsingHeader("Power feedback ratios")) {
+    if (ImGui::CollapsingHeader(tr("Power feedback ratios"))) {
         if(integral_navigation)ImGui::SetScrollHereY(0.0f);
         power_integral_panel(state);
     }
     if(policy_navigation)ImGui::SetNextItemOpen(voltage_navigation);
     state.open_voltage_policy_requested=false;
-    if (ImGui::CollapsingHeader("Voltage admission and V/F policies")) {
+    if (ImGui::CollapsingHeader(tr("Voltage admission and V/F policies"))) {
         if(voltage_navigation)ImGui::SetScrollHereY(0.0f);
         voltage_policy_panel(state, classic);
     }
@@ -2789,8 +2971,8 @@ void classic_policy_max_all(ViewState& state) {
     else for (const auto& p : s.data.power_policies) workspace.selected.push_back(ScopedKey::policy_request(p.id));
     if (scoped && !workspace.selected.empty()) {
         workspace.preview = preview_policy_max(*scoped, workspace.selected);
-        workspace.status = "Max all: every policy is selected. Review the maxima, then Apply reviewed maxima.";
-    } else workspace.status = "Max all: reading the current policy requests; select Preview selected maxima when the read completes.";
+        workspace.status = tr("Max all: every policy is selected. Review the maxima, then Apply reviewed maxima.");
+    } else workspace.status = tr("Max all: reading the current policy requests; select Preview selected maxima when the read completes.");
     Command command; command.operation = Command::Operation::prepare_scoped_profile; state.commands.push_back(command);
 }
 
@@ -2818,8 +3000,8 @@ void classic_advanced_sections(ViewState& state) {
         if (ClassicSection section{label, 1}) { if (target && scroll) ImGui::SetScrollHereY(0.0f); body(); }
     };
     next(integral);
-    if (ClassicSection section{"Power policies", 0,
-        "Live policy requests last for this driver session. The firmware feedback fallback below persists until Undo."}) {
+    if (ClassicSection section{tr("Power policies"), 0,
+        tr("Live policy requests last for this driver session. The firmware feedback fallback below persists until Undo.")}) {
         // Python refresh_power_policies re-reads the table about once a second
         // while this header is open; the host passes this on as a read-only hint.
         state.power_policies_open = true;
@@ -2833,117 +3015,117 @@ void classic_advanced_sections(ViewState& state) {
         // of Power policies, not a subsection of its own.
         ImGui::Separator();
         if (integral) ImGui::SetScrollHereY(0.0f);
-        classic_text("Power-policy feedback adjustment");
+        classic_text(tr("Power-policy feedback adjustment"));
         power_integral_panel(state, true);
     }
     next(weights||clocks||ceiling);
-    if (ClassicSection section{"Registry / BIOS overrides", 0,
-        "Applying changes refreshes the selected GPU. Relationship weights and board maximum overrides persist until removed. "
-        "Firmware clock settings last for the driver session."}) {
+    if (ClassicSection section{tr("Registry / BIOS overrides"), 0,
+        tr("Applying changes refreshes the selected GPU. Relationship weights and board maximum overrides persist until removed. "
+        "Firmware clock settings last for the driver session.")}) {
         if (show_pascal_clocks(state))
             sub(advanced_clock_title(*state.live), clocks, true, [&]{ pascal_clock_panel(state); });
         if(show_maxwell_power_panel(state))
-            sub("Experimental Maxwell power table", weights||ceiling, true, [&]{ board_maximum_panel(state, false); });
+            sub(tr("Experimental Maxwell power table"), weights||ceiling, true, [&]{ board_maximum_panel(state, false); });
         else {
-            sub("Power relationship weights", weights, true, [&]{ power_weights_panel(state, true); });
-            if(state.live) sub("Board maximum", ceiling, true, [&]{ board_maximum_panel(state, true); });
+            sub(tr("Power relationship weights"), weights, true, [&]{ power_weights_panel(state, true); });
+            if(state.live) sub(tr("Board maximum"), ceiling, true, [&]{ board_maximum_panel(state, true); });
         }
-        sub("Tuning support", false, false, [&]{ tuning_support_panel(state); });
+        sub(tr("Tuning support"), false, false, [&]{ tuning_support_panel(state); });
         // registry_panel.py build_registry "DIFR configured state". Its reader
         // (lpwr_runtime.read) has no native port yet, so the subsection says so
         // rather than offering a Read that cannot run.
-        sub("DIFR configured state", false, false, [&]{
+        sub(tr("DIFR configured state"), false, false, [&]{
             ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + classic_px(900));
-            classic_text("Read the loaded P-state to LPWR mapping and configured DFPR/MS DIFR support. "
+            classic_text(tr("Read the loaded P-state to LPWR mapping and configured DFPR/MS DIFR support. "
                 "These values describe configuration, not the current P-state, residency or measured power savings. "
-                "Persistent DIFR entry and subfeature disables use the registry field editing this build does not offer.");
-            ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("The DIFR configuration read is not available in this build.");
+                "Persistent DIFR entry and subfeature disables use the registry field editing this build does not offer."));
+            ImGui::AlignTextToFramePadding(); ImGui::TextDisabled(tr("The DIFR configuration read is not available in this build."));
             ImGui::PopTextWrapPos(); });
     }
     next(voltage||tables||limits);
-    if (ClassicSection section{"Live voltage controls", 0,
-        "This driver session only. A GPU restart returns these to the driver's values. Exception: voltage policy "
+    if (ClassicSection section{tr("Live voltage controls"), 0,
+        tr("This driver session only. A GPU restart returns these to the driver's values. Exception: voltage policy "
         "offsets need offset definitions installed persistently beforehand, with a GPU restart; this build does not "
-        "install them."}) {
-        sub("Runtime voltage-request control", voltage, true, [&]{ voltage_policy_panel(state, true, VoltagePolicyPart::admission); });
-        sub("Runtime VF policy control", voltage, false, [&]{ voltage_policy_panel(state, true, VoltagePolicyPart::vf_policies); });
-        sub("Voltage policy offsets", tables, true, [&]{ voltage_tables_panel(state, true, VoltageTablesPart::offsets); });
-        sub("Live voltage rail requests", tables, false, [&]{ voltage_tables_panel(state, true, VoltageTablesPart::requests); });
-        sub("Live REL equation bounds", limits, true, [&]{ voltage_limits_panel(state, true, VoltageLimitsPart::rel); });
-        sub("Live voltage constants", limits, false, [&]{ voltage_limits_panel(state, true, VoltageLimitsPart::constants); });
-        sub("Voltage switch-delay requests", limits, false, [&]{ voltage_limits_panel(state, true, VoltageLimitsPart::switch_delay); });
-        sub("Undo, recovery and profiles##live-voltage", false, false, [&]{
-            ImGui::SeparatorText("Voltage requests and VF policies"); voltage_policy_shared_panel(state);
-            ImGui::SeparatorText("Voltage policy offsets and rail requests"); voltage_tables_shared_panel(state);
-            ImGui::SeparatorText("REL bounds, constants and switch delays"); voltage_limits_shared_panel(state); });
+        "install them.")}) {
+        sub(tr("Runtime voltage-request control"), voltage, true, [&]{ voltage_policy_panel(state, true, VoltagePolicyPart::admission); });
+        sub(tr("Runtime VF policy control"), voltage, false, [&]{ voltage_policy_panel(state, true, VoltagePolicyPart::vf_policies); });
+        sub(tr("Voltage policy offsets"), tables, true, [&]{ voltage_tables_panel(state, true, VoltageTablesPart::offsets); });
+        sub(tr("Live voltage rail requests"), tables, false, [&]{ voltage_tables_panel(state, true, VoltageTablesPart::requests); });
+        sub(tr("Live REL equation bounds"), limits, true, [&]{ voltage_limits_panel(state, true, VoltageLimitsPart::rel); });
+        sub(tr("Live voltage constants"), limits, false, [&]{ voltage_limits_panel(state, true, VoltageLimitsPart::constants); });
+        sub(tr("Voltage switch-delay requests"), limits, false, [&]{ voltage_limits_panel(state, true, VoltageLimitsPart::switch_delay); });
+        sub(tr_label("Undo, recovery and profiles##live-voltage"), false, false, [&]{
+            ImGui::SeparatorText(tr("Voltage requests and VF policies")); voltage_policy_shared_panel(state);
+            ImGui::SeparatorText(tr("Voltage policy offsets and rail requests")); voltage_tables_shared_panel(state);
+            ImGui::SeparatorText(tr("REL bounds, constants and switch delays")); voltage_limits_shared_panel(state); });
     }
     next(saving||gating);
-    if (ClassicSection section{"Live power-saving & PCIe", 0, classic_session_only_note}) {
-        sub("Live engine-level power gating (ELPG)", saving, true, [&]{ power_saving_panel(state, true, PowerSavingFamily::gr_elpg); });
-        sub("Individual engine power gating", saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::individual); });
-        sub("Live idle thresholds", saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::idle_threshold); });
-        sub("Live adaptive power policy", saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::adaptive); });
-        sub("Live engine clock gating", gating, true, [&]{ clock_gating_panel(state, true, ClockGatingFamily::engine); });
-        sub("Live block clock gating", gating, false, [&]{ clock_gating_panel(state, true, ClockGatingFamily::block); });
-        sub("Live second-level clock gating (SLCG)", gating, false, [&]{ clock_gating_panel(state, true, ClockGatingFamily::second_level); });
-        sub("Live DIFR disable request", saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::difr); });
-        sub("Manual PCIe speed request", gating, false, [&]{ clock_gating_panel(state, true, ClockGatingFamily::pcie); });
-        sub("Undo, recovery and profiles##live-saving", false, false, [&]{
-            ImGui::SeparatorText("Power saving"); power_saving_shared_panel(state);
-            ImGui::SeparatorText("Clock gating and PCIe"); clock_gating_shared_panel(state); });
+    if (ClassicSection section{tr("Live power-saving & PCIe"), 0, tr(classic_session_only_note)}) {
+        sub(tr("Live engine-level power gating (ELPG)"), saving, true, [&]{ power_saving_panel(state, true, PowerSavingFamily::gr_elpg); });
+        sub(tr("Individual engine power gating"), saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::individual); });
+        sub(tr("Live idle thresholds"), saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::idle_threshold); });
+        sub(tr("Live adaptive power policy"), saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::adaptive); });
+        sub(tr("Live engine clock gating"), gating, true, [&]{ clock_gating_panel(state, true, ClockGatingFamily::engine); });
+        sub(tr("Live block clock gating"), gating, false, [&]{ clock_gating_panel(state, true, ClockGatingFamily::block); });
+        sub(tr("Live second-level clock gating (SLCG)"), gating, false, [&]{ clock_gating_panel(state, true, ClockGatingFamily::second_level); });
+        sub(tr("Live DIFR disable request"), saving, false, [&]{ power_saving_panel(state, true, PowerSavingFamily::difr); });
+        sub(tr("Manual PCIe speed request"), gating, false, [&]{ clock_gating_panel(state, true, ClockGatingFamily::pcie); });
+        sub(tr_label("Undo, recovery and profiles##live-saving"), false, false, [&]{
+            ImGui::SeparatorText(tr("Power saving")); power_saving_shared_panel(state);
+            ImGui::SeparatorText(tr("Clock gating and PCIe")); clock_gating_shared_panel(state); });
     }
     next(false);
-    if (ClassicSection section{"Diagnostics", 0, "Read-only."}) {
+    if (ClassicSection section{tr("Diagnostics"), 0, tr("Read-only.")}) {
         // Adapter identity and Refresh capabilities are in the Device menu and its
         // report, as in 1.9.1; this section holds only the two read-only views.
-        sub("Driver policy diagnostics", false, false, [&]{ perf_panel_body(state, true); });
-        sub("Power/current arbitration", false, false, [&]{ arbitration_panel_body(state, true); relationships_panel_body(state); });
+        sub(tr("Driver policy diagnostics"), false, false, [&]{ perf_panel_body(state, true); });
+        sub(tr("Power/current arbitration"), false, false, [&]{ arbitration_panel_body(state, true); relationships_panel_body(state); });
     }
 }
 
 void live_advanced(ViewState& state, bool verbose) {
     const auto& snapshot = *state.live;
-    title("Advanced", "Stage a selected request, then Apply. Details explain reported capabilities.");
+    title(tr("Advanced"), tr("Stage a selected request, then Apply. Details explain reported capabilities."));
     ImGui::BeginDisabled(snapshot.busy || snapshot.opening);
-    if (ImGui::Button("Refresh details")) state.refresh_requested = true;
+    if (ImGui::Button(tr("Refresh details"))) state.refresh_requested = true;
     ImGui::SameLine();
-    if (ImGui::Button("Reconnect")) state.reconnect_requested = true;
+    if (ImGui::Button(tr("Reconnect"))) state.reconnect_requested = true;
     ImGui::SameLine();
-    if (ImGui::Button("Frequency locks...")) state.frequency_view.open=true;
+    if (ImGui::Button(tr("Frequency locks..."))) state.frequency_view.open=true;
     ImGui::EndDisabled();
     if (!verbose) draw_clock_voltage_offsets(snapshot,state.controls_unlocked,false,state.advanced_view,state.commands,OffsetGroup::additional_memory);
     draw_advanced_controls(snapshot, state.controls_unlocked, verbose, state.advanced_view, state.commands, verbose, verbose, &state.policy_annotations);
     live_semantic_controls(state, verbose);
     const auto flags = verbose ? ImGuiTreeNodeFlags_DefaultOpen : ImGuiTreeNodeFlags_None;
     live_perf_panel(state);
-    if (ImGui::CollapsingHeader("Adapter and driver", flags)) live_identity(snapshot);
-    if (ImGui::CollapsingHeader("Control capabilities", flags)) {
-        const char* names[] = {"Core offset", "Memory offset", "Board power", "Fan target", "Voltage boost"};
+    if (ImGui::CollapsingHeader(tr("Adapter and driver"), flags)) live_identity(snapshot);
+    if (ImGui::CollapsingHeader(tr("Control capabilities"), flags)) {
+        const char* names[] = {tr("Core offset"), tr("Memory offset"), tr("Board power"), tr("Fan target"), tr("Voltage boost")};
         for (size_t i = 0; i < snapshot.data.controls.size(); ++i) {
             const auto& control = snapshot.data.controls[i];
-            ImGui::Text("%s: %s%s", names[i], availability_text(control.availability), control.writable ? " / writable" : " / read-only");
-            ImGui::TextWrapped("Configured: %s | Range: %s to %s",
+            ImGui::Text("%s: %s%s", names[i], availability_text(control.availability), control.writable ? tr(" / writable") : tr(" / read-only"));
+            ImGui::TextWrapped(tr("Configured: %s | Range: %s to %s"),
                 number_text(control.current, control.unit.c_str()).c_str(),
                 number_text(control.low, control.unit.c_str()).c_str(), number_text(control.high, control.unit.c_str()).c_str());
             if (!control.detail.empty()) ImGui::TextWrapped("%s", control.detail.c_str());
             ImGui::Separator();
         }
     }
-    if (ImGui::CollapsingHeader("Locks and diagnostics", flags)) {
+    if (ImGui::CollapsingHeader(tr("Locks and diagnostics"), flags)) {
         const auto& telemetry = snapshot.data.telemetry;
-        measured_value(snapshot, "V/F lock entries", DC_T_VF_LOCKED, telemetry.vf_locked_count, "");
-        measured_value(snapshot, "Requested lock voltage", DC_T_VF_LOCK_MV, telemetry.vf_lock_mv, "mV");
-        measured_value(snapshot, "Clock lock minimum", DC_T_CLK_LOCK, telemetry.clk_lock_min_mhz, "MHz");
-        measured_value(snapshot, "Clock lock maximum", DC_T_CLK_LOCK, telemetry.clk_lock_max_mhz, "MHz");
+        measured_value(snapshot, tr("V/F lock entries"), DC_T_VF_LOCKED, telemetry.vf_locked_count, "");
+        measured_value(snapshot, tr("Requested lock voltage"), DC_T_VF_LOCK_MV, telemetry.vf_lock_mv, "mV");
+        measured_value(snapshot, tr("Clock lock minimum"), DC_T_CLK_LOCK, telemetry.clk_lock_min_mhz, "MHz");
+        measured_value(snapshot, tr("Clock lock maximum"), DC_T_CLK_LOCK, telemetry.clk_lock_max_mhz, "MHz");
         hold_status(snapshot);
-        ImGui::TextWrapped("Unreadable lock state does not establish an unlocked GPU. Use the V/F editor to hold a point; release owned holds from the main controls.");
+        ImGui::TextWrapped(tr("Unreadable lock state does not establish an unlocked GPU. Use the V/F editor to hold a point; release owned holds from the main controls."));
         if (!snapshot.data.status.empty()) ImGui::TextWrapped("%s", snapshot.data.status.c_str());
     }
 }
 
 void live_history_plot(const SessionSnapshot& snapshot, const char* id, const char* unit, int channel,
                        const ImVec4& color,const ShuntCorrection* correction=nullptr) {
-    if (snapshot.history.empty()) { ImGui::TextColored(muted, "No observed history yet."); return; }
+    if (snapshot.history.empty()) { ImGui::TextColored(muted, tr("No observed history yet.")); return; }
     std::array<double, 360> time{}, values{};
     // Bound view work as well as the session's history storage. NaN leaves a gap for a missing sample.
     const size_t count = std::min(snapshot.history.size(), time.size());
@@ -2956,40 +3138,51 @@ void live_history_plot(const SessionSnapshot& snapshot, const char* id, const ch
         values[i] = value.value_or(std::numeric_limits<double>::quiet_NaN());
     }
     if (ImPlot::BeginPlot(id, ImVec2(-1, u(180)), ImPlotFlags_NoTitle | ImPlotFlags_NoLegend)) {
-        ImPlot::SetupAxes("Seconds from latest sample", unit, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
+        ImPlot::SetupAxes(tr("Seconds from latest sample"), unit, ImPlotAxisFlags_AutoFit, ImPlotAxisFlags_AutoFit);
         ImPlotSpec style;
         style.LineColor = color;
         style.LineWeight = 2;
-        ImPlot::PlotLine("Observed history", time.data(), values.data(), static_cast<int>(count), style);
+        ImPlot::PlotLine(tr("Observed history"), time.data(), values.data(), static_cast<int>(count), style);
         ImPlot::EndPlot();
     }
 }
 
 void monitor_history(const SessionSnapshot& snapshot,const ShuntViewState& shunt) {
-    label("CORE CLOCK");
+    label(tr("CORE CLOCK"));
     live_history_plot(snapshot, "##live_clock_history", "MHz", 0, accent);
-    label("TEMPERATURE");
+    label(tr("TEMPERATURE"));
     live_history_plot(snapshot, "##live_temp_history", "C", 1, teal);
-    const bool corrected=shunt.correction.valid && shunt.correction.active;
-    label(corrected?(shunt.correction.exact?"BOARD POWER â€” CORRECTED":"BOARD POWER â€” ESTIMATE"):"BOARD POWER");
-    live_history_plot(snapshot, "##live_power_history", corrected?(shunt.correction.exact?"W corrected":"W estimate"):"W", 2, amber,&shunt.correction);
-    if(corrected || !shunt.correction.valid || !shunt.config.load_error.empty())
+    const auto& correction=shunt.monitor_correction();
+    const bool corrected=correction.valid && correction.active;
+    label(corrected?(correction.exact?tr("BOARD POWER — CORRECTED"):tr("BOARD POWER — ESTIMATE")):tr("BOARD POWER"));
+    live_history_plot(snapshot, "##live_power_history", corrected?(correction.exact?tr("W corrected"):tr("W estimate")):"W", 2, amber,&correction);
+    if(shunt.correction.active || !shunt.correction.valid || !shunt.config.load_error.empty())
         draw_shunt_power_summary(shunt,telemetry_value(snapshot,DC_T_POWER_W,snapshot.data.telemetry.power_w),snapshot.data.controls[static_cast<size_t>(ControlId::power)].current,snapshot.data.enforced_power_w,snapshot.paused || (snapshot.telemetry_stale_mask&DC_T_POWER_W));
 }
 
-void live_monitor(const SessionSnapshot& snapshot, bool verbose,const ShuntViewState& shunt) {
-    title("Monitor", "Observed telemetry; unavailable readings remain empty.");
-    draw_monitor_tiles(snapshot,shunt.correction);
+void live_monitor(const SessionSnapshot& snapshot, bool verbose,ShuntViewState& shunt) {
+    title(tr("Monitor"), tr("Observed telemetry; unavailable readings remain empty."));
+    draw_monitor_tiles(snapshot,shunt);
     draw_monitor_details(snapshot,verbose);
-    if (ImGui::CollapsingHeader("History")) monitor_history(snapshot,shunt);
+    if (ImGui::CollapsingHeader(tr("History"))) monitor_history(snapshot,shunt);
 }
 
-void live_operations(const SessionSnapshot& snapshot) {
+void live_operations(const SessionSnapshot& snapshot, bool& open) {
     if (snapshot.log.empty()) {
-        ImGui::TextColored(muted, "Operation log: no tuning actions in this session.");
+        ImGui::TextColored(muted, tr("Operation log: no tuning actions in this session."));
         return;
     }
-    ImGui::SeparatorText("Operation log");
+    ImGui::SetNextItemOpen(open);
+    open = ImGui::TreeNodeEx(tr_label("Operation log###focused-log"),
+        ImGuiTreeNodeFlags_NoTreePushOnOpen | ImGuiTreeNodeFlags_SpanLabelWidth | ImGuiTreeNodeFlags_NoAutoOpenOnLog);
+    if (!open) {
+        const auto& latest = snapshot.log.back();
+        ImGui::SameLine();
+        const auto end = latest.message.find('\n');
+        ImGui::TextColored(latest.ok ? secondary : amber, "%s", latest.message.substr(0, end).c_str());
+        hint(latest.message.c_str());
+        return;
+    }
     ImGui::BeginChild("operations", ImVec2(0, ImGui::GetTextLineHeightWithSpacing() * 2), false);
     for (auto it = snapshot.log.rbegin(); it != snapshot.log.rend(); ++it) {
         ImGui::PushStyleColor(ImGuiCol_Text, it->ok ? secondary : amber);
@@ -3052,16 +3245,16 @@ unsigned push_classic_palette() {
 std::string classic_read_error(const SessionSnapshot& s) {
     if (s.opening || s.paused || !s.completed_reads || (s.data.connected && s.data.telemetry_valid)) return {};
     if (!s.data.connected && !s.status.empty()) return s.status;
-    return !s.data.telemetry_error.empty() ? s.data.telemetry_error : !s.status.empty() ? s.status : "telemetry unavailable";
+    return !s.data.telemetry_error.empty() ? s.data.telemetry_error : !s.status.empty() ? s.status : tr("telemetry unavailable");
 }
 // 1.9.1 set_stale's wording; the age runs from the last sample with a reading
 // to the newest read, which the session takes about once a second.
 std::string classic_stale_text(const SessionSnapshot& s) {
-    std::string text = "   \xE2\x9A\xA0 TELEMETRY STALE - ";
+    std::string text = tr("   \xE2\x9A\xA0 TELEMETRY STALE - ");
     const auto good = std::find_if(s.history.rbegin(), s.history.rend(),
         [](const HistorySample& h) { return h.core_mhz || h.temp_c || h.power_w; });
-    if (good == s.history.rend()) return text + "no reading yet";
-    char age[48]{}; std::snprintf(age, sizeof(age), "last good read %.0fs ago", std::max(0.0, s.history.back().time - good->time));
+    if (good == s.history.rend()) return text + tr("no reading yet");
+    char age[112]{}; std::snprintf(age, sizeof(age), tr("last good read %.0fs ago"), std::max(0.0, s.history.back().time - good->time));
     return text + age;
 }
 
@@ -3078,9 +3271,9 @@ void classic_header(ViewState& state) {
     const float title_width = ImGui::CalcTextSize(title_text).x;
     ImGui::PopFont();
     ImGui::PushFont(classic_fonts.heading, 21.0f);
-    const float card_width = ImGui::CalcTextSize("card").x;
+    const float card_width = ImGui::CalcTextSize(tr("card")).x;
     ImGui::PopFont();
-    const float button_width = ImGui::CalcTextSize(classic_panic_label).x + classic_px(28);
+    const float button_width = ImGui::CalcTextSize(tr(classic_panic_label)).x + classic_px(28);
     const float left_width = std::max(classic_px(80), ImGui::GetIO().DisplaySize.x - button_width - classic_px(32));
     const bool inline_identity = left_width >= title_width + card_width + classic_px(460);
     float combo_space = left_width - card_width - classic_px(12);
@@ -3101,9 +3294,9 @@ void classic_header(ViewState& state) {
     ImGui::PopFont(); if (inline_identity) ImGui::SameLine();
     ImGui::PushFont(classic_fonts.heading, 21.0f);
     if (!inline_identity) ImGui::AlignTextToFramePadding();
-    ImGui::TextDisabled("card"); ImGui::SameLine();
-    const std::string selected = state.preview ? "Sample adapter (preview)"
-        : id && id->name[0] ? std::string(id->name) + "   " + snapshot->selected_slot : "Opening adapter...";
+    ImGui::TextDisabled(tr("card")); ImGui::SameLine();
+    const std::string selected = state.preview ? tr("Sample adapter (preview)")
+        : id && id->name[0] ? std::string(id->name) + "   " + snapshot->selected_slot : tr("Opening adapter...");
     ImGui::SetNextItemWidth(combo_width);
     ImGui::BeginDisabled(!snapshot || snapshot->busy || snapshot->opening);
     if (ImGui::BeginCombo("##adapter", selected.c_str())) {
@@ -3120,13 +3313,13 @@ void classic_header(ViewState& state) {
     // down (FramePadding.y): a DPG rebuild of this header puts the details at
     // y 74 (text 77-93), the empty "stale" line at 100-122 and the gate row at
     // 128. Align each header line the same way so the rows below line up.
-    if (state.preview) { ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("Preview / sample data. No GPU session is connected."); }
+    if (state.preview) { ImGui::AlignTextToFramePadding(); ImGui::TextDisabled(tr("Preview / sample data. No GPU session is connected.")); }
     else if (id) {
         ImGui::AlignTextToFramePadding();
         // 1.9.1 hdr_details: bullet separators, DIM as admin and WARN when not.
-        ImGui::TextColored(id->admin ? py_dim : py_warn, "%s  \xE2\x80\xA2  driver %s  \xE2\x80\xA2  vbios %s  \xE2\x80\xA2  %s",
+        ImGui::TextColored(id->admin ? py_dim : py_warn, tr("%s  \xE2\x80\xA2  driver %s  \xE2\x80\xA2  vbios %s  \xE2\x80\xA2  %s"),
             id->name[0] ? id->name : "--", id->driver[0] ? id->driver : "--", id->vbios[0] ? id->vbios : "--",
-            id->admin ? "admin" : "NOT admin");
+            id->admin ? tr("admin") : tr("NOT admin"));
     }
     // 1.9.1 set_stale: a failed telemetry read fills the header's "stale" line
     // in BAD with the age of the last good read, and log_once("read") logs the
@@ -3163,8 +3356,8 @@ void float_classic_page(ViewState& state, int index) {
 }
 void classic_tabs(ViewState& state) {
     const std::pair<Page, const char*> tabs[] = {
-        {Page::daily,"  Control  "}, {Page::advanced,"  Advanced  "},
-        {Page::monitor,"  Monitor  "}, {Page::timings,"  Timings  (needs nvtune)  "}};
+        {Page::daily,tr("  Control  ")}, {Page::advanced,tr("  Advanced  ")},
+        {Page::monitor,tr("  Monitor  ")}, {Page::timings,tr("  Timings  (needs nvtune)  ")}};
     const auto selected_page = state.page;
     if (ImGui::BeginTabBar("legacy-tabs", ImGuiTabBarFlags_NoTooltip)) {
         for (int index = 0; index < 4; ++index) {
@@ -3179,7 +3372,7 @@ void classic_tabs(ViewState& state) {
                 state.classic_tab_bottom = ImGui::GetItemRectMax().y;
             }
             if (ImGui::BeginPopupContextItem()) {
-                if (ImGui::MenuItem("Float page")) float_classic_page(state, index);
+                if (ImGui::MenuItem(tr("Float page"))) float_classic_page(state, index);
                 ImGui::EndPopup();
             }
             if (active) ImGui::EndTabItem();
@@ -3212,8 +3405,8 @@ ClassicHoldInfo classic_hold_line(const SessionSnapshot& s) {
         const auto requested_mv = hold.voltage_uv / 1000.0;
         const auto requested = fixed("%.2f", requested_mv);
         if (!hold.confirmed || hold.recovery || s.tuning_ownership_uncertain)
-            return {std::string(hold.recovery ? "V/F HOLD RECOVERY REQUIRED" : "V/F HOLD readback unavailable") + dot
-                + "requested " + requested + " mV; current state is unconfirmed" + dot + "Release retries cleanup"};
+            return {std::string(hold.recovery ? tr("V/F HOLD RECOVERY REQUIRED") : tr("V/F HOLD readback unavailable")) + dot
+                + tr("requested ") + requested + tr(" mV; current state is unconfirmed") + dot + tr("Release retries cleanup")};
         // The request is a point's own voltage. Where the card sits follows
         // Python's resolve_vf_point on the read curve: the highest point at or
         // below the request fixes the clock, the lowest voltage on that clock's
@@ -3229,33 +3422,33 @@ ClassicHoldInfo classic_hold_line(const SessionSnapshot& s) {
         const dc_vf_point* held = nullptr;
         if (top) for (const auto& p : curve)
             if (std::isfinite(p.volt_mv) && p.freq_mhz == top->freq_mhz && (!held || p.volt_mv < held->volt_mv)) held = &p;
-        const auto head = "HOLD  V/F point lock on domain " + std::to_string(hold.domain) + dot;
-        const std::string tail = "   \xE2\x80\xA2   Ctrl+H releases";
+        const auto head = tr("HOLD  V/F point lock on domain ") + std::to_string(hold.domain) + dot;
+        const std::string tail = tr("   \xE2\x80\xA2   Ctrl+H releases");
         // No single curve point carries the request (no curve read yet): name only what was held.
         if (asked_count != 1 || !held) return {head + requested + " mV" + tail, true};
-        const auto point = "point " + std::to_string(held->idx) + " @ " + fixed("%.2f", held->volt_mv) + " mV, "
+        const auto point = tr("point ") + std::to_string(held->idx) + " @ " + fixed("%.2f", held->volt_mv) + " mV, "
             + fixed("%.0f", held->freq_mhz) + " MHz";
         if (held->idx == asked->idx) return {head + point + tail, true};
-        return {head + "asked for point " + std::to_string(asked->idx) + " @ " + requested
-            + " mV, the card holds the point at or below it: " + point + tail};
+        return {head + tr("asked for point ") + std::to_string(asked->idx) + " @ " + requested
+            + tr(" mV, the card holds the point at or below it: ") + point + tail};
     }
     const auto& clock = s.data.frequency.ownership;
     if (clock.mode == FrequencyLockMode::legacy_p0)
         // Python names a measured boost only for boards in its own profile
         // table; without one it prints this sentence.
-        return {std::string(clock.confirmed && !clock.recovery ? "HOLD  legacy P0 hold"
-            : "HOLD  legacy P0 request remains after failed verification / release") + dot
-            + "Maximum core boost is not guaranteed by a performance-state hold" + dot + "Release P0 drops the hold"};
+        return {std::string(clock.confirmed && !clock.recovery ? tr("HOLD  legacy P0 hold")
+            : tr("HOLD  legacy P0 request remains after failed verification / release")) + dot
+            + tr("Maximum core boost is not guaranteed by a performance-state hold") + dot + tr("Release P0 drops the hold")};
     if (clock.mode == FrequencyLockMode::nvml) {
         if (clock.confirmed && !clock.recovery && clock.range)
-            return {"clock lock requested at [" + std::to_string(clock.range->minimum) + ".." + std::to_string(clock.range->maximum)
-                + "] MHz from the Clocks menu (NVML locked clocks) - no V/F point is held"};
-        return {std::string("GPU clock lock accepted; its submitted range is unavailable") + dot + "Release retries cleanup"};
+            return {tr("clock lock requested at [") + std::to_string(clock.range->minimum) + ".." + std::to_string(clock.range->maximum)
+                + tr("] MHz from the Clocks menu (NVML locked clocks) - no V/F point is held")};
+        return {std::string(tr("GPU clock lock accepted; its submitted range is unavailable")) + dot + tr("Release retries cleanup")};
     }
     // Native: the session lost track of whether it still owns a hold.
-    if (s.tuning_ownership_uncertain) return {"V/F hold ownership uncertain"};
+    if (s.tuning_ownership_uncertain) return {tr("V/F hold ownership uncertain")};
     // Hold stays greyed until the worker confirms a timing helper or CUDA worker exit.
-    if (s.timing_exit_pending) return {"Timing helper exit unconfirmed; a hold waits for it"};
+    if (s.timing_exit_pending) return {tr("Timing helper exit unconfirmed; a hold waits for it")};
     return {};
 }
 ClassicHoldInfo classic_hold_info(const SessionSnapshot& s) {
@@ -3264,8 +3457,8 @@ ClassicHoldInfo classic_hold_info(const SessionSnapshot& s) {
     // is shown whatever the lock says, in WARN. The service does not report why
     // a raise was withheld or not applied, so those notes have no source here.
     if (s.data.tuning.headroom && !s.data.tuning.owned) {
-        info.text = (info.text.empty() ? std::string("No V/F hold") : info.text)
-            + "\nVOLTAGE LIMITS STILL RAISED - the headroom raise could not be taken off; Druta retries (see log)";
+        info.text = (info.text.empty() ? std::string(tr("No V/F hold")) : info.text)
+            + tr("\nVOLTAGE LIMITS STILL RAISED - the headroom raise could not be taken off; Druta retries (see log)");
         info.good = false;
     }
     return info;
@@ -3281,9 +3474,9 @@ void classic_control_summary(const SessionSnapshot& s) {
         char buffer[48]{}; std::snprintf(buffer, sizeof(buffer), "%.0f", *observed); return buffer;
     };
     const auto memory = [&](uint64_t bit, double value) { return memory_clock_text(s.data, telemetry_value(s, bit, value)).value; };
-    const auto clocks = "core " + whole(DC_T_CORE, t.core, "?") + " MHz (P0 max " + whole(DC_T_CORE_P0MAX, t.core_p0max, "?") + ")   "
-        + "VRAM " + memory(DC_T_MEM, t.mem) + " MHz (P0 max " + memory(DC_T_MEM_P0MAX, t.mem_p0max) + ")";
-    const auto rail = "Vcore " + whole(DC_T_VCORE_MV, t.vcore_mv, "--") + " mV   volt-boost "
+    const auto clocks = tr("core ") + whole(DC_T_CORE, t.core, "?") + tr(" MHz (P0 max ") + whole(DC_T_CORE_P0MAX, t.core_p0max, "?") + ")   "
+        + "VRAM " + memory(DC_T_MEM, t.mem) + tr(" MHz (P0 max ") + memory(DC_T_MEM_P0MAX, t.mem_p0max) + ")";
+    const auto rail = "Vcore " + whole(DC_T_VCORE_MV, t.vcore_mv, "--") + tr(" mV   volt-boost ")
         + whole(DC_T_VBOOST, t.vboost_pct, "--") + "%   P" + whole(DC_T_PSTATE, t.pstate, "?");
     // One text item holding both lines, as Python's single dpg text with "\n":
     // the second line sits at the font's line height, without ItemSpacing.
@@ -3308,37 +3501,40 @@ void classic_control_summary(const SessionSnapshot& s) {
 }
 
 void classic_daily(ViewState& state) {
-    if (!state.live) { ImGui::TextUnformatted("Opening adapter..."); return; }
+    if (!state.live) { ImGui::TextUnformatted(tr("Opening adapter...")); return; }
     const auto& s = *state.live;
     queue_front_pascal_clock_read(state);
     classic_control_summary(s);
-    // Python build_control: a two-column table with no width of its own, each
-    // column fixed at the released knob width. ImGui narrows the columns that do
-    // not fit to the table's work rect and the cells clip; there is no
-    // horizontal scrollbar at any window width.
+    // Small monitors and detached Control windows may have less than the
+    // normal two-column minimum. Keep Rails accessible below Limits there.
     const float column_width = classic_px(classic_column_width);
+    const float available = ImGui::GetContentRegionAvail().x;
+    const bool stacked = available < 2 * (column_width + ImGui::GetStyle().CellPadding.x);
+    const bool scroll = available < column_width;
+    if (scroll) ImGui::SetNextWindowContentSize(ImVec2(column_width, 0));
     if (ImGui::BeginChild("classic-knob-columns", ImVec2(0, 0),
-        ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize)) {
+        ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysAutoResize,
+        scroll ? ImGuiWindowFlags_HorizontalScrollbar : 0)) {
     // A disabled Dear PyGui 2.3.1 item keeps its normal look: the knob rows
     // (live_control_row included) refuse input without dimming.
     ImGui::PushStyleVar(ImGuiStyleVar_DisabledAlpha, 1.0f);
     // Python ui_sections.section: an 8 px spacer after every level-0 section, open or not.
     const auto section_gap = [] { ImGui::Dummy(ImVec2(0, classic_px(8))); };
-    if (ImGui::BeginTable("classic-control-columns", 2,
+    if (ImGui::BeginTable("classic-control-columns", stacked ? 1 : 2,
         ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_NoHostExtendX)) {
-        ImGui::TableSetupColumn("Clocks and limits", ImGuiTableColumnFlags_WidthFixed, column_width);
-        ImGui::TableSetupColumn("Rails", ImGuiTableColumnFlags_WidthFixed, column_width);
+        ImGui::TableSetupColumn(tr("Clocks and limits"), ImGuiTableColumnFlags_WidthFixed, column_width);
+        if (!stacked) ImGui::TableSetupColumn(tr("Rails"), ImGuiTableColumnFlags_WidthFixed, column_width);
         ImGui::TableNextColumn();
         if (state.open_pascal_clocks_requested) ImGui::SetNextItemOpen(true);
         state.open_pascal_clocks_requested = false;
-        if (ImGui::CollapsingHeader("Clock offsets", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::CollapsingHeader(tr("Clock offsets"), ImGuiTreeNodeFlags_DefaultOpen)) {
             if (classic_knob_table("classic-clock-offsets")) {
-                live_control_row(state, ControlId::core, "Core clock offset (MHz)", true);
+                live_control_row(state, ControlId::core, tr("Core clock offset (MHz)"), true);
                 // Python: f"Memory offset ({munit})" from mem_offset_scale(), the
                 // unit the slider is in ("MHz true" with a known divisor, else "MHz eff").
                 const auto& memory = s.data.controls[static_cast<size_t>(ControlId::memory)];
-                const auto memory_label = "Memory offset (" + (!memory.unit.empty() ? memory.unit
-                    : std::string(s.data.memory_divisor ? "MHz true" : "MHz eff")) + ")";
+                const auto memory_label = tr("Memory offset (") + (!memory.unit.empty() ? memory.unit
+                    : std::string(s.data.memory_divisor ? tr("MHz true") : tr("MHz eff"))) + ")";
                 live_control_row(state, ControlId::memory, memory_label.c_str(), true);
                 // Python build_domain_offset_rows: the per-domain rows share this table.
                 draw_clock_domain_controls(s, state.controls_unlocked, true, state.advanced_view, state.commands,
@@ -3348,13 +3544,13 @@ void classic_daily(ViewState& state) {
             front_pascal_clock_panel(state);
         }
         section_gap();
-        if (ImGui::CollapsingHeader("Limits", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::CollapsingHeader(tr("Limits"), ImGuiTreeNodeFlags_DefaultOpen)) {
             // Python's single Limits table: power, current limit, boost, fan.
             if (classic_knob_table("classic-limits")) {
-                live_control_row(state, ControlId::power, "Power limit (W)", true);
+                live_control_row(state, ControlId::power, tr("Power limit (W)"), true);
                 draw_core_current_limit(s, state.controls_unlocked, true, state.advanced_view, state.commands, true);
-                live_control_row(state, ControlId::boost, "Core voltage boost (%)", true);
-                live_control_row(state, ControlId::fan, "Fan duty (%)", true);
+                live_control_row(state, ControlId::boost, tr("Core voltage boost (%)"), true);
+                live_control_row(state, ControlId::fan, tr("Fan duty (%)"), true);
                 ImGui::EndTable();
             }
             // Python power_request_status: DIM, or WARN on a mismatch, wrapped at
@@ -3371,7 +3567,7 @@ void classic_daily(ViewState& state) {
         }
         section_gap();
         ImGui::TableNextColumn();
-        if (ImGui::CollapsingHeader("Rails", ImGuiTreeNodeFlags_DefaultOpen)) {
+        if (ImGui::CollapsingHeader(tr("Rails"), ImGuiTreeNodeFlags_DefaultOpen)) {
             // Python's estimated-limits summary, Link and Reference rows lead
             // the same knob table as the rail sliders.
             draw_daily_rail_controls(s, state.controls_unlocked, true, state.advanced_view, state.commands, true,
@@ -3389,18 +3585,18 @@ void classic_daily(ViewState& state) {
     }
     // Python ui_sections.section: the I2C and V/F sections are level-0 sections
     // too, each followed by its 8 px spacer, open or not.
-    if (ImGui::CollapsingHeader("I2C regulator")) draw_i2c_panel(state);
+    if (ImGui::CollapsingHeader(tr("I2C regulator"))) draw_i2c_panel(state);
     ImGui::Dummy(ImVec2(0, classic_px(8)));
-    if (ImGui::CollapsingHeader("V/F curve editor", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (ImGui::CollapsingHeader(tr("V/F curve editor"), ImGuiTreeNodeFlags_DefaultOpen)) {
         // 1.9.1 opens straight onto the cap row; the separate window is a native
         // extra reached from the editor's "More V/F tools" header.
         if (state.curve_window_open) {
-            if (ImGui::Button("Open V/F curve", ImVec2(u(220), 0))) {
+            if (ImGui::Button(tr("Open V/F curve"), ImVec2(u(220), 0))) {
                 end_curve_drag(state);
                 state.curve_window_focus_requested = true;
             }
             ImGui::SameLine();
-            ImGui::TextDisabled("%zu points | editing in separate window", s.data.curve.size());
+            ImGui::TextDisabled(tr("%zu points | editing in separate window"), s.data.curve.size());
         } else {
             // A separate child scopes WASD to the editor while the parent scrolls
             // normally past the curve and operation log. It is as tall as its
@@ -3415,9 +3611,9 @@ void classic_daily(ViewState& state) {
     ImGui::Dummy(ImVec2(0, classic_px(8)));
     // 1.9.1's log follows the editor directly; the native draft/undo row moves below it.
     classic_log(state);
-    if (ImGui::Button("Revert local drafts")) state.revert_draft();
+    if (ImGui::Button(tr("Revert local drafts"))) state.revert_draft();
     ImGui::SameLine(); ImGui::BeginDisabled((!state.controls_unlocked&&!s.data.undo_metadata_only) || !s.data.undo_available || (!s.data.connected&&!s.data.undo_metadata_only) || s.busy || s.opening);
-    if (ImGui::Button(s.data.undo_metadata_only?"Undo label update":"Undo hardware write")) state.commands.push_back({Command::Operation::undo, ControlId::memory, 0});
+    if (ImGui::Button(s.data.undo_metadata_only?tr("Undo label update"):tr("Undo hardware write"))) state.commands.push_back({Command::Operation::undo, ControlId::memory, 0});
     ImGui::EndDisabled();
 }
 
@@ -3430,7 +3626,7 @@ void classic_advanced(ViewState& state) {
     // the first entry), then a 4 px spacer.
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + classic_px(900));
     ImGui::AlignTextToFramePadding();
-    ImGui::TextColored(py_dim, "Every section states whether its changes last for this driver session or persist across GPU restarts.");
+    ImGui::TextColored(py_dim, tr("Every section states whether its changes last for this driver session or persist across GPU restarts."));
     ImGui::AlignTextToFramePadding();
     // The same Classic log the Control page shows (1.9.1 log() sets vf_status
     // and adv_status together): untagged lines DIM, timing captures filtered.
@@ -3444,18 +3640,18 @@ void classic_advanced(ViewState& state) {
     ImGui::EndChild();
 }
 
-void classic_monitor(const SessionSnapshot& s,const ShuntViewState& shunt) {
+void classic_monitor(const SessionSnapshot& s,ShuntViewState& shunt) {
     // druta.py build_monitor: the tiles start the page; no status line mirrors the
     // log here (Control's log box and Advanced's status line still show it).
-    draw_monitor_tiles(s,shunt.correction,true);
+    draw_monitor_tiles(s,shunt,true);
     draw_monitor_details(s,true);
-    const bool history = ImGui::CollapsingHeader("History");
+    const bool history = ImGui::CollapsingHeader(tr("History"));
     note_classic_monitor_page_end();
     if (history) monitor_history(s,shunt);
 }
 
 void classic_log(const ViewState& state) {
-    ImGui::Separator(); ImGui::AlignTextToFramePadding(); ImGui::TextDisabled("log  (newest line first)");
+    ImGui::Separator(); ImGui::AlignTextToFramePadding(); ImGui::TextDisabled(tr("log  (newest line first)"));
     // 1.9.1 shows the newest 40 lines, newest first, in a box sized
     // max(90 px, 13% of the page share height) by its relayout, with no button
     // beside the caption. The native-only Copy log moves to the box's
@@ -3468,14 +3664,14 @@ void classic_log(const ViewState& state) {
         all += line;
         if (shown < 40) text = all;
     }
-    if (text.empty()) text = all = "No tuning actions in this session.";
+    if (text.empty()) text = all = tr("No tuning actions in this session.");
     const float height = curve_log_height(classic_curve_share_height(), classic_px(90));
     push_classic_mono();
     ImGui::InputTextMultiline("##classic-log", text.data(), text.size() + 1,
         ImVec2(-1, height), ImGuiInputTextFlags_ReadOnly);
     ImGui::PopFont();
     if (ImGui::BeginPopupContextItem("classic-log-menu")) {
-        if (ImGui::MenuItem("Copy log")) ImGui::SetClipboardText(all.c_str());
+        if (ImGui::MenuItem(tr("Copy log"))) ImGui::SetClipboardText(all.c_str());
         ImGui::EndPopup();
     }
 }
@@ -3487,7 +3683,7 @@ void classic_page_content(ViewState& state, Page page) {
         else monitor(true);
         return;
     }
-    if (!state.live) { ImGui::TextUnformatted("Waiting for the first session snapshot..."); return; }
+    if (!state.live) { ImGui::TextUnformatted(tr("Waiting for the first session snapshot...")); return; }
     if (page == Page::daily) classic_daily(state);
     else if (page == Page::advanced) classic_advanced(state);
     else if (page == Page::monitor) classic_monitor(*state.live, state.shunt);
@@ -3514,8 +3710,8 @@ void classic_page_content(ViewState& state, Page page) {
     }
 }
 void classic_floating_pages(ViewState& state) {
-    const char* titles[]{"Control###druta_float_control", "Advanced###druta_float_advanced",
-        "Monitor###druta_float_monitor", "Timings###druta_float_timings"};
+    const char* titles[]{tr_label("Control###druta_float_control"), tr_label("Advanced###druta_float_advanced"),
+        tr_label("Monitor###druta_float_monitor"), tr_label("Timings###druta_float_timings")};
     for (int index = 0; index < 4; ++index) {
         if (!state.classic_floating[index]) continue;
         ImGui::SetNextWindowSize({classic_px(760), classic_px(640)}, ImGuiCond_FirstUseEver);
@@ -3529,8 +3725,8 @@ void classic_floating_pages(ViewState& state) {
         }
         bool open = true;
         if (ImGui::Begin(titles[index], &open, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoCollapse)) {
-            if (ImGui::Button("Dock back")) { state.classic_floating[index] = false; state.page = classic_pages[index]; }
-            ImGui::SameLine(); ImGui::TextDisabled("Same GPU session; shared drafts. Close also docks this page.");
+            if (ImGui::Button(tr("Dock back"))) { state.classic_floating[index] = false; state.page = classic_pages[index]; }
+            ImGui::SameLine(); ImGui::TextDisabled(tr("Same GPU session; shared drafts. Close also docks this page."));
             if (state.classic_floating[index]) {
                 ImGui::BeginChild("floating-page-content", {0, 0});
                 classic_page_content(state, classic_pages[index]);
@@ -3656,6 +3852,7 @@ void apply_theme(float scale) {
 }
 
 void draw(ViewState& state) {
+    set_ui_language(state.appearance.language);
     state.curve_inline_active = false;
     state.power_policies_open = false;
     state.automatic_clock_read.reset();
@@ -3693,6 +3890,7 @@ void draw(ViewState& state) {
         // Dear PyGui draws a 1 px (78,78,78) border round the root window.
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
     }
+    const auto skin_colors = push_custom_skin(state.appearance.skin);
     unsigned risk_colors = 0;
     if (!state.preview && state.live) {
         const auto risk = session_risk(state.live->data);
@@ -3705,6 +3903,9 @@ void draw(ViewState& state) {
             risk_colors = 4;
         }
     }
+    const auto display = ImGui::GetIO().DisplaySize;
+    const bool large = !classic && display.x >= u(1680) && display.y >= u(980);
+    if (large) ImGui::PushFont(nullptr, 20.0f);
     const bool compact = short_view();
     if (compact && !classic) {
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(u(8), u(4)));
@@ -3719,11 +3920,16 @@ void draw(ViewState& state) {
     ImGui::Begin("Druta workspace", nullptr, flags);
     state.limited_deflatten_ready = classic && !state.preview && state.live && curve_plan_possible(state);
     if (classic) classic_header(state); else top_bar(state);
+    auto& appearance = state.appearance;
+    if (!appearance.error.empty()) {
+        ImGui::TextWrapped("%s", tr(appearance.error.c_str()));
+        if (ImGui::SmallButton(tr_label("Dismiss##appearance"))) appearance.error.clear();
+    }
     if (!state.preview && !state.app_actions.administrator) {
         ImGui::PushStyleColor(ImGuiCol_Text,amber);
-        ImGui::TextWrapped("Druta is not elevated. Administrator approval is needed for GPU writes and device recovery.");
+        ImGui::TextWrapped(tr("Druta is not elevated. Administrator approval is needed for GPU writes and device recovery."));
         ImGui::PopStyleColor();
-        if (ImGui::Button("Restart as administrator##elevation"))state.app_actions.elevation_requested=true;
+        if (ImGui::Button(tr_label("Restart as administrator##elevation")))state.app_actions.elevation_requested=true;
         if (!state.app_actions.status.empty())ImGui::TextWrapped("%s",state.app_actions.status.c_str());
     }
     // Clocks > Limited de-flatten stages the same local plan as the editor's
@@ -3747,36 +3953,36 @@ void draw(ViewState& state) {
             const auto risk = session_risk(state.live->data);
             const bool unknown = risk.band == RiskBand::unknown && state.live->data.connected && !state.live->opening;
             if (risk.score || unknown) {
-                std::string banner = risk.name + " (risk " + std::to_string(risk.score) + ") - ";
+                std::string banner = std::string(tr(risk.name.c_str())) + tr(" (risk ") + std::to_string(risk.score) + ") - ";
                 const char* band_text = risk.band == RiskBand::yellow || risk.band == RiskBand::amber
-                    ? "A software envelope has been removed. Requests still go through the driver, so the GPU's own reliability ceiling is still underneath you."
+                    ? tr("A software envelope has been removed. Requests still go through the driver, so the GPU's own reliability ceiling is still underneath you.")
                     : risk.band == RiskBand::red
-                    ? "A write on this path reaches hardware with no firmware clamp on it, or two software envelopes are off at once."
+                    ? tr("A write on this path reaches hardware with no firmware clamp on it, or two software envelopes are off at once.")
                     : risk.band == RiskBand::crimson
-                    ? "NOTHING MEANINGFUL IS BETWEEN THESE SLIDERS AND YOUR HARDWARE. A wrong number here kills the card."
+                    ? tr("NOTHING MEANINGFUL IS BETWEEN THESE SLIDERS AND YOUR HARDWARE. A wrong number here kills the card.")
                     : "";
                 std::string parts = band_text;
                 const auto part = [&](const std::string& text) { parts += (parts.empty() ? "" : "  ") + text; };
                 if (risk.i2c == RiskFlag::active)
-                    part("I2C: direct board-controller writes bypass the GPU's voltage request limits. Register readback is not "
-                        "a physical rail-voltage measurement; changes may persist through a reboot.");
+                    part(tr("I2C: direct board-controller writes bypass the GPU's voltage request limits. Register readback is not "
+                        "a physical rail-voltage measurement; changes may persist through a reboot."));
                 if (risk.rail_limits == RiskFlag::active)
-                    part("RAIL LIMITS: the driver-held per-rail voltage ceilings are being written directly. EXPERIMENTAL.");
+                    part(tr("RAIL LIMITS: the driver-held per-rail voltage ceilings are being written directly. EXPERIMENTAL."));
                 if (risk.xoc == RiskFlag::active) {
                     // The cap is the core's own XOC request envelope (1.9.1 POWER_LIMIT_XOC_MAX_MW).
                     char cap[32]{}; std::snprintf(cap, sizeof(cap), "%g", DC_PL_XOC_MAX_MW / 1000.0);
-                    part(std::string("XOC: expanded voltage and clock ranges; current limits use the API ceilings. Supported GPUs "
-                        "also expose live extended power requests; the ") + cap + " W software request cap does not raise firmware "
-                        "limits. Native policy limits can wrap at high requests.");
+                    part(std::string(tr("XOC: expanded voltage and clock ranges; current limits use the API ceilings. Supported GPUs "
+                        "also expose live extended power requests; the ")) + cap + tr(" W software request cap does not raise firmware "
+                        "limits. Native policy limits can wrap at high requests."));
                 }
-                if (risk.incomplete) part("Some control states are unknown.");
+                if (risk.incomplete) part(tr("Some control states are unknown."));
                 banner += parts;
                 ImGui::AlignTextToFramePadding();
                 ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + classic_px(720));
                 ImGui::TextColored(rgb(risk.tint.text.r, risk.tint.text.g, risk.tint.text.b), "%s", banner.c_str());
                 ImGui::PopTextWrapPos();
-                hint("XOC +1; Rail limits +2; I2C +3. Green 0, yellow 1, amber 2, red 3, crimson 4+. "
-                    "The score describes enabled control modes, not measured hardware safety. Locking edits does not release an active controller request.");
+                hint(tr("XOC +1; Rail limits +2; I2C +3. Green 0, yellow 1, amber 2, red 3, crimson 4+. "
+                    "The score describes enabled control modes, not measured hardware safety. Locking edits does not release an active controller request."));
             }
         }
         if (classic) draw_classic_profile_bar(state);
@@ -3789,14 +3995,22 @@ void draw(ViewState& state) {
             const auto spacer = [](float width) { ImGui::SameLine(); ImGui::Dummy(ImVec2(classic_px(width), 0)); ImGui::SameLine(); };
             const ImVec2 reset_size = classic ? ImVec2(classic_px(150), classic_px(28)) : ImVec2(0, 0);
             const ImVec2 max_size = classic ? ImVec2(classic_px(290), classic_px(28)) : ImVec2(0, 0);
-            const char* max_label = classic ? "Max it  (fan + power + volts + curve)" : "Max it (fan + power + volts + curve)";
+            const char* max_label = classic ? tr("Max it  (fan + power + volts + curve)") : tr("Max it (fan + power + volts + curve)");
             if (classic) spacer(16);
+            else {
+                const auto& style = ImGui::GetStyle();
+                const float actions = ImGui::CalcTextSize(tr("Reset controls")).x + ImGui::CalcTextSize(max_label).x
+                    + 4 * style.FramePadding.x + style.ItemSpacing.x;
+                const float x = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - actions;
+                if (!s.data.tuning.maintenance_needed() && ImGui::GetItemRectMax().x + style.ItemSpacing.x <= ImGui::GetWindowPos().x + x)
+                    ImGui::SameLine(x);
+            }
             const bool reset_ready = s.data.connected && !s.busy && !s.opening && state.controls_unlocked && s.data.reset_controls_available;
             if (!reset_ready || state.classic_reset_deadline <= ImGui::GetTime()
                 || state.classic_reset_generation != s.generation || state.classic_reset_slot != s.selected_slot
                 || (state.select_slot && *state.select_slot != s.selected_slot)) state.classic_reset_deadline = 0;
             ImGui::BeginDisabled(!reset_ready);
-            if (ImGui::Button("Reset controls", reset_size)) {
+            if (ImGui::Button(tr("Reset controls"), reset_size)) {
                 if (!classic || state.classic_reset_deadline > ImGui::GetTime()) {
                     Command c; c.operation=Command::Operation::reset_controls; state.commands.push_back(c);
                     state.classic_reset_deadline = 0;
@@ -3805,22 +4019,22 @@ void draw(ViewState& state) {
                     // says so in the log; nothing is added under the gate row.
                     state.classic_reset_deadline = std::numeric_limits<double>::infinity();
                     state.classic_reset_generation = s.generation; state.classic_reset_slot = s.selected_slot;
-                    classic_log_line(state, "this zeroes offsets + voltage boost, restores the default power limit, releases the clock lock, "
-                        "returns fans to auto and resets the V/F curve - press again to confirm", false);
+                    classic_log_line(state, tr("this zeroes offsets + voltage boost, restores the default power limit, releases the clock lock, "
+                        "returns fans to auto and resets the V/F curve - press again to confirm"), false);
                 }
             }
             ImGui::EndDisabled();
             // Native-only, kept reachable: disarm without unlocking, from the Reset
             // button's right-click menu (1.9.1 has no cancel; it writes nothing).
             if (classic && ImGui::BeginPopupContextItem("##reset-arm")) {
-                if (ImGui::MenuItem("Cancel reset", nullptr, false, state.classic_reset_deadline > ImGui::GetTime())) {
+                if (ImGui::MenuItem(tr("Cancel reset"), nullptr, false, state.classic_reset_deadline > ImGui::GetTime())) {
                     state.classic_reset_deadline = 0;
-                    classic_log_line(state, "reset disarmed - nothing was written", std::nullopt);
+                    classic_log_line(state, tr("reset disarmed - nothing was written"), std::nullopt);
                 }
                 ImGui::EndPopup();
             }
-            if (classic) hint("First press arms; press again to reset offsets, voltage boost, power, fan and V/F curve, and release owned holds/I2C requests. "
-                "Registry overrides are unchanged. Unticking Unlock controls, changing card, or Cancel reset in this button's right-click menu cancels the arm.");
+            if (classic) hint(tr("First press arms; press again to reset offsets, voltage boost, power, fan and V/F curve, and release owned holds/I2C requests. "
+                "Registry overrides are unchanged. Unticking Unlock controls, changing card, or Cancel reset in this button's right-click menu cancels the arm."));
             if (classic) spacer(12); else ImGui::SameLine();
             // 1.9.1: an adapter with legacy-P0 support gets Lock P0 and max fan
             // and Release P0 in Max it's place (the Frequency locks window keeps
@@ -3851,13 +4065,13 @@ void draw(ViewState& state) {
             if (s.data.max_it.ready()) {
                 char board[48]{};
                 std::snprintf(board, sizeof(board), "%.7g W", s.data.max_it.board_mw / 1000.0);
-                targets = "Max it requests " + std::to_string(s.data.max_it.fan_percent) + "% manual fan, " + board + " board power"
-                    + (s.data.max_it.board_note.empty() ? "" : " (" + s.data.max_it.board_note + ")") + " and 100% voltage boost.\n";
+                targets = tr("Max it requests ") + std::to_string(s.data.max_it.fan_percent) + tr("% manual fan, ") + board + tr(" board power")
+                    + (s.data.max_it.board_note.empty() ? "" : " (" + s.data.max_it.board_note + ")") + tr(" and 100% voltage boost.\n");
             }
             const std::string plan_note = s.data.max_it.ready() ? targets + s.data.max_it.fan_range_note + "\n\n" :
                 s.data.max_it.reason.empty() ? "" : s.data.max_it.reason + "\n\n";
             if (classic) classic_tooltip((plan_note +
-                "The four things done by hand at the start of every\n"
+                tr("The four things done by hand at the start of every\n"
                 "session, in one click and in a safe order:\n\n"
                 "  1. fan            -> highest common manual request\n"
                 "  2. power limit    -> XOC limit with XOC on, else normal max\n"
@@ -3888,14 +4102,14 @@ void draw(ViewState& state) {
                 "the cap point becomes the unique peak so the arbiter\n"
                 "parks THERE instead of at the bottom of a flat run.\n\n"
                 "This raises voltage, power and clocks together. It is\n"
-                "an overclock, and it can destabilise the driver.").c_str());
-            else hint((plan_note + "The selected ramp floor and cap set the V/F hold. Apply or revert curve drafts first.").c_str());
+                "an overclock, and it can destabilise the driver.")).c_str());
+            else hint((plan_note + tr("The selected ramp floor and cap set the V/F hold. Apply or revert curve drafts first.")).c_str());
             }
             // 1.9.1's gate row has no hold button or line: Classic releases from
             // Ctrl+H, the Clocks menu or Reset, and states the hold under the read-out.
             if (!classic && s.data.tuning.maintenance_needed()) {
                 ImGui::SameLine(); ImGui::BeginDisabled(s.busy || hold_queued(state));
-                if (ImGui::Button("Release hold (Ctrl+H)")) queue_hold_release(state);
+                if (ImGui::Button(tr("Release hold (Ctrl+H)"))) queue_hold_release(state);
                 ImGui::EndDisabled();
                 hold_status(s);
             }
@@ -3913,22 +4127,22 @@ void draw(ViewState& state) {
                     ImGui::PopTextWrapPos(); ImGui::EndTooltip();
                 }
                 ImGui::SameLine(); ImGui::BeginDisabled(s.opening || s.busy || bool(state.select_slot));
-                if (ImGui::Button("Retry")) state.capability_refresh_requested = true;
-                ImGui::EndDisabled(); hint("Read this adapter's capabilities again, rail limits included. Nothing is written.");
+                if (ImGui::Button(tr("Retry"))) state.capability_refresh_requested = true;
+                ImGui::EndDisabled(); hint(tr("Read this adapter's capabilities again, rail limits included. Nothing is written."));
                 ImGui::SameLine();
                 // 1.9.1 copy_rail_limit_diagnostics confirms the copy in the log.
-                if (ImGui::Button("Copy info")) {
+                if (ImGui::Button(tr("Copy info"))) {
                     ImGui::SetClipboardText(rail_limit_diagnostics(s).c_str());
                     classic_log_line(state, "rail detection details copied to clipboard", true);
                 }
-                hint("Copy the rail-limit detection details for support. Nothing is written.");
+                hint(tr("Copy the rail-limit detection details for support. Nothing is written."));
                 // 1.9.1 tear_hint_marker: the tab drag-off help sits here rather
                 // than on the tab labels, whose tooltip would fire over the page.
                 // The risk score is the banner above the row.
                 spacer(12);
                 ImGui::TextColored(py_dim, "(?)");
-                classic_tooltip("Drag a Control, Advanced, Monitor or Timings tab off the selector to float that page in this window.\n"
-                    "Dock back returns it. Right-click a tab for Float page.");
+                classic_tooltip(tr("Drag a Control, Advanced, Monitor or Timings tab off the selector to float that page in this window.\n"
+                    "Dock back returns it. Right-click a tab for Float page."));
             }
             const auto& io = ImGui::GetIO();
             if (!io.AppFocusLost && !io.WantTextInput && !ImGui::IsAnyItemActive()
@@ -3942,8 +4156,8 @@ void draw(ViewState& state) {
         // 1.9.1 unlock_note: a WARN line under the gate row only while read-only;
         // no rule separates the row from the tabs.
         if (classic && !state.controls_unlocked)
-            ImGui::TextColored(py_warn, "READ-ONLY - every write control below is disabled%s",
-                state.live->data.curve.empty() ? "" : " (curve edits are still staged, not written)");
+            ImGui::TextColored(py_warn, tr("READ-ONLY - every write control below is disabled%s"),
+                state.live->data.curve.empty() ? "" : tr(" (curve edits are still staged, not written)"));
         if (!classic) ImGui::Separator();
     } else if (classic) draw_classic_profile_bar(state);
     if (classic) classic_tabs(state);
@@ -3953,16 +4167,16 @@ void draw(ViewState& state) {
         ImGui::Separator();
     }
     const char* footer = state.preview
-        ? (state.hotkey_available ? "Sample data only. Draft edits stay in this window."
-            : "Sample data only. Restore shortcut unavailable; use the taskbar.")
-        : (state.hotkey_available ? "Session-only tuning."
-            : "Session-only tuning. Restore shortcut unavailable; use the taskbar.");
+        ? (state.hotkey_available ? tr("Sample data only. Draft edits stay in this window.")
+            : tr("Sample data only. Restore shortcut unavailable; use the taskbar."))
+        : (state.hotkey_available ? tr("Session-only tuning.")
+            : tr("Session-only tuning. Restore shortcut unavailable; use the taskbar."));
     // 1.9.1 has no footer; Classic keeps the hotkey state in Help > Keyboard
     // shortcuts and the Pause tooltip, and session-only tuning in About.
     const float footer_height = classic ? 0.0f : ImGui::CalcTextSize(footer, nullptr, false,
         ImGui::GetContentRegionAvail().x).y + ImGui::GetStyle().ItemSpacing.y * 2 + u(3);
     const float log_height = !classic && !state.preview && state.live
-        ? ImGui::GetTextLineHeightWithSpacing() * (state.live->log.empty() ? 1 : 3) + u(8) : 0;
+        ? ImGui::GetTextLineHeightWithSpacing() * (state.live->log.empty() || !state.focused_log_open ? 1 : 3) + u(8) : 0;
     const float body_height = std::max(u(50), ImGui::GetContentRegionAvail().y - footer_height - log_height);
     if (!narrow) {
         ImGui::BeginChild("navigation", ImVec2(u(162), body_height), false);
@@ -3974,23 +4188,23 @@ void draw(ViewState& state) {
     const bool verbose = state.presentation == Presentation::classic;
     if (classic) {
         const int index = classic_page_index(state.page);
-        if (index >= 0 && state.classic_floating[index]) ImGui::TextUnformatted("This page is floating. Use Dock back in its window to return it.");
+        if (index >= 0 && state.classic_floating[index]) ImGui::TextUnformatted(tr("This page is floating. Use Dock back in its window to return it."));
         else classic_page_content(state, state.page);
     } else if (!state.preview) {
-        if (!state.live) ImGui::TextUnformatted("Waiting for the first session snapshot...");
-        else if (state.page == Page::daily) { if (classic) classic_daily(state); else live_daily(state, false); }
+        if (!state.live) ImGui::TextUnformatted(tr("Waiting for the first session snapshot..."));
+        else if (state.page == Page::daily) focused_daily(state);
         else if (state.page == Page::advanced) { if (classic) classic_advanced(state); else live_advanced(state, false); }
         else if (state.page == Page::rails) {
-            title("Rails", "Rail limits and voltage offsets.");
+            title(tr("Rails"), tr("Rail limits and voltage offsets."));
             const auto& snapshot = *state.live;
             ImGui::TextWrapped("%s", rail_limit_badge(snapshot).detail.c_str());
             ImGui::BeginDisabled(snapshot.opening || snapshot.busy || state.select_slot.has_value());
-            if (ImGui::Button("Retry rail detection")) state.capability_refresh_requested = true;
+            if (ImGui::Button(tr("Retry rail detection"))) state.capability_refresh_requested = true;
             ImGui::EndDisabled();
             draw_daily_rail_controls(*state.live, state.controls_unlocked, false, state.advanced_view, state.commands);
             if (!state.advanced_view.notice.empty()) ImGui::TextWrapped("%s",state.advanced_view.notice.c_str());
         }
-        else if (state.page == Page::i2c) { title("I2C", "Inspect and control the selected I2C regulator."); draw_i2c_panel(state); }
+        else if (state.page == Page::i2c) { title("I2C", tr("Inspect and control the selected I2C regulator.")); draw_i2c_panel(state); }
         else if (state.page == Page::timings) {
             TimingSupportWatermark watermark;
             const auto& s=*state.live;
@@ -4005,11 +4219,11 @@ void draw(ViewState& state) {
             state.commands.insert(state.commands.end(),output.commands.begin(),output.commands.end());
         }
         else { if (classic) classic_monitor(*state.live,state.shunt); else live_monitor(*state.live, false,state.shunt); }
-    } else if (state.page == Page::daily) daily(state, verbose);
+    } else if (state.page == Page::daily) focused_daily(state);
     else if (state.page == Page::advanced) advanced(verbose);
     else monitor(verbose);
     ImGui::EndChild();
-    if (!classic && !state.preview && state.live) live_operations(*state.live);
+    if (!classic && !state.preview && state.live) live_operations(*state.live, state.focused_log_open);
     if (!classic) {
         ImGui::Separator();
         ImGui::PushTextWrapPos(0);
@@ -4017,6 +4231,7 @@ void draw(ViewState& state) {
         ImGui::PopTextWrapPos();
     }
     ImGui::End();
+    if (large) ImGui::PopFont();
     draw_app_actions_windows(state);
     if (state.live)
         queue_frequency_lock_intents(state, draw_frequency_lock(state.frequency_view,state.live->data.frequency,frequency_lock_context(state)));
@@ -4034,12 +4249,14 @@ void draw(ViewState& state) {
             state.live ? hold_write_blocker(state.live->data.tuning) : nullptr);
         state.profile_catalog_intents.insert(state.profile_catalog_intents.end(),output.intents.begin(),output.intents.end());
     }
+    draw_expert_profiles(state);
     if (classic) classic_floating_pages(state);
     draw_curve_window(state);
     draw_shunt_window(state.shunt);
     if (classic && !state.preview && state.live) curve_keyboard(state, true);
     if (compact && !classic) ImGui::PopStyleVar(3);
     if (risk_colors) ImGui::PopStyleColor(static_cast<int>(risk_colors));
+    if (skin_colors) ImGui::PopStyleColor(static_cast<int>(skin_colors));
     if (classic) { ImGui::PopStyleVar(11); ImGui::PopFont(); ImGui::PopStyleColor(static_cast<int>(classic_colors)); }
 }
 

@@ -121,7 +121,7 @@ std::optional<std::vector<std::vector<std::uint32_t>>> VfLock::legacy_clk_limit_
     packet[14] = 0x20802077;
     packet[15] = 16;
     packet[16] = 0;
-    EscapeResult r = escape_raw(gpu_, packet, sizeof packet, transport.fields);
+    EscapeResult r = escape_raw(gpu_, packet, sizeof packet, transport.fields, transport.linked);
     // The current client understands this envelope but no longer implements
     // the separate legacy performance-limit GET. Its active NVML lock is
     // represented by the validated mode-2 entries in BoostLock instead.

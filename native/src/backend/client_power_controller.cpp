@@ -260,7 +260,11 @@ CpExchangeResult ClientPowerController::exchange(std::uint32_t command, const st
     dispatched = true;
     // ctypes.sizeof(packet): the whole words of the guarded allocation.
     EscapeResult escape =
-        escape_raw(gpu_, buffer.data(), static_cast<std::uint32_t>(buffer.words() * 4), transport.fields);
+        escape_raw(gpu_, buffer.data(), static_cast<std::uint32_t>(buffer.words() * 4), transport.fields,
+                   transport.linked);
+    // A rejected linked lookup never reached the driver. A compensating
+    // SET here could write through a different, newly captured route.
+    if (escape.outcome == EscapeOutcome::unavailable && gpu_.nvapi.gpus.size() > 1) dispatched = false;
     // An unavailable escape is Python's `status = None` (nvbackend returns None, it does not raise).
     // Python's "Client-power transport failed: {exc}" covers an exception from the escape itself;
     // escape_raw reports every failure as unavailable, so that path has no native counterpart.
@@ -287,6 +291,10 @@ CpExchangeResult ClientPowerController::exchange(std::uint32_t command, const st
         return out;
     }
     const std::uint32_t completion = buffer.word(11);
+    if (!status && gpu_.nvapi.gpus.size() > 1) {
+        out.error = failure(RmErrorKind::transient, "Client-power request not sent: " + escape.why.message);
+        return out;
+    }
     if (!status || *status != 0 || completion != 1) {
         out.error = failure(RmErrorKind::transient, "Client-power escape failed (NT " +
                                                         (status ? std::to_string(*status) : std::string("None")) +

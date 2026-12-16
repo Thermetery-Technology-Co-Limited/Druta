@@ -29,6 +29,12 @@ builds also include a copy of the catalog for offline use.
 Druta builds the name for you, as in **[AIR] Jiacheng's Titan Xp Thermetery
 internal binning**. Pick a short title that makes your profile name unique.
 
+You can share more than one tune for the same GPU. Add one entry for each
+tune. Keep your card's `device_id` and give each tune a different title.
+For example, Jiacheng has two Titan Xp tunes called
+**Thermetery internal binning** and **2062 MHz at 1.100 V**. Druta lists
+them together when both are in the same catalog.
+
 | Field | What to enter |
 | --- | --- |
 | `author` | Your name or handle, such as `Jiacheng`. |

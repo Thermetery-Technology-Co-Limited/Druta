@@ -1,0 +1,541 @@
+Expert profiles	Perfis de especialistas	专家配置	專家設定檔
+Before you use expert profiles	Antes de usar perfis de especialistas	使用专家配置前请阅读	使用專家設定檔前請閱讀
+Device ID mismatch	ID do dispositivo diferente	设备 ID 不匹配	裝置 ID 不符
+Overclocking can permanently damage hardware.	O overclock pode danificar o hardware de forma permanente.	超频可能导致硬件永久损坏。	超頻可能造成硬體永久損壞。
+A tune that worked on another card can cause crashes, data loss or damage to your GPU or system. Only [DAILY] profiles are intended for daily use. No profile is guaranteed stable.	Um ajuste que funcionou em outra placa pode causar travamentos, perda de dados ou danos à GPU ou ao sistema. Apenas os perfis [DAILY] se destinam ao uso diário. Nenhum perfil tem estabilidade garantida.	适用于其他显卡的设置可能导致死机、数据丢失，或损坏您的 GPU 或系统。只有 [DAILY] 配置面向日常使用。任何配置都无法保证稳定。	適用於其他顯示卡的設定可能導致當機、資料遺失，或損壞您的 GPU 或系統。只有 [DAILY] 設定檔適合日常使用。任何設定檔都無法保證穩定。
+I accept these risks. To the fullest extent permitted by law, I release the overclockers who supply these settings from liability for my use of them. I agree to indemnify and hold them harmless against third-party claims, losses and reasonable legal costs arising from my use, including claims of their negligence or gross negligence where the law allows. I keep all rights the law does not allow me to waive.	Aceito esses riscos. Até o limite permitido por lei, isento os overclockers que fornecem estes ajustes de responsabilidade pelo uso que faço deles. Concordo em indenizá-los e mantê-los isentos de responsabilidade por reivindicações de terceiros, perdas e custos jurídicos razoáveis decorrentes do meu uso, inclusive por alegações de negligência ou negligência grave da parte deles, quando permitido por lei. Conservo todos os direitos aos quais a lei não me permite renunciar.	我接受上述风险。在法律允许的最大范围内，我免除提供这些设置的超频者因我使用这些设置而产生的责任。对于因我使用这些设置而产生的第三方索赔、损失及合理的法律费用，我同意向他们提供赔偿并使其免受损害。在法律允许的范围内，这也包括指控他们存在过失或重大过失的索赔。我保留法律不允许我放弃的一切权利。	我接受上述風險。在法律允許的最大範圍內，我免除提供這些設定的超頻者因我使用這些設定而產生的責任。對於因我使用這些設定而產生的第三方求償、損失及合理的法律費用，我同意賠償他們並使其免受損害。在法律允許的範圍內，這也包括指稱他們有過失或重大過失的求償。我保留法律不允許我放棄的一切權利。
+Druta comes without warranty under GPLv3. This acknowledgment covers optional expert settings only and does not change your GPL rights.	O Druta é fornecido sem garantia conforme a GPLv3. Este termo abrange apenas os ajustes opcionais dos especialistas e não altera seus direitos previstos na GPL.	根据 GPLv3，Druta 不提供任何担保。此声明仅适用于可选的专家设置，不会改变您在 GPL 下的权利。	依據 GPLv3，Druta 不提供任何擔保。此聲明僅適用於選用的專家設定，不會改變您在 GPL 下的權利。
+Opening the catalog checks GitHub for updates. No GPU details are sent.	Ao abrir o catálogo, o Druta busca atualizações no GitHub. Nenhum dado da GPU é enviado.	打开目录时会前往 GitHub 检查更新。不会发送任何 GPU 信息。	開啟目錄時會前往 GitHub 檢查更新。不會傳送任何 GPU 資訊。
+I agree and accept the risks	Concordo e aceito os riscos	我同意并接受风险	我同意並接受風險
+Load blocked	Carregamento bloqueado	已阻止加载	已阻止載入
+Written for %s (Device ID %04X)	Criado para %s (ID do dispositivo %04X)	适用于 %s（设备 ID %04X）	適用於 %s（裝置 ID %04X）
+Selected %s (Device ID %04X) at %s	Seleção atual %s (ID do dispositivo %04X) em %s	已选择 %s（设备 ID %04X），位置 %s	已選取 %s（裝置 ID %04X），位置 %s
+Different GPUs can have different power and voltage limits. These settings may crash your system or permanently damage it. Override only to stage this profile once. All other checks remain active.	Os limites de potência e tensão podem variar entre GPUs. Estes ajustes podem travar o sistema ou causar danos permanentes. Ignore a divergência apenas para preparar este perfil uma vez. As demais verificações continuam ativas.	不同 GPU 的功耗和电压限制可能不同。这些设置可能导致系统死机或永久损坏。仅本次允许忽略差异，加载配置以供检查。其他检查仍然有效。	不同 GPU 的功耗和電壓限制可能不同。這些設定可能導致系統當機或永久損壞。僅限這次忽略差異，載入設定檔以供檢查。其他檢查仍然有效。
+Override and stage once	Ignorar e preparar só desta vez	仅本次忽略并暂存	僅這次忽略並暫存
+Bundled	Incluídos	内置	內建
+Checking GitHub...	Consultando GitHub...	正在检查 GitHub...	正在檢查 GitHub...
+Refresh from GitHub	Atualizar do GitHub	从 GitHub 更新	從 GitHub 更新
+Clear	Limpar	清除	清除
+Search GPU, author, MHz, cooling, VRAM or ID	GPU, autor, MHz, refrigeração, VRAM ou ID	搜索 GPU、作者、MHz、散热、VRAM 或 ID	搜尋 GPU、作者、MHz、散熱、VRAM 或 ID
+Profiles	Perfis	配置	設定檔
+Contribute	Contribuir	投稿	投稿
+Share a GPU tune	Compartilhe um ajuste da GPU	分享 GPU 调校方案	分享 GPU 調校設定
+Share settings you tested on your own card. Druta's maintainers review each tune on GitHub.	Compartilhe os ajustes que testou na sua placa. A equipe do Druta analisa cada proposta no GitHub.	请分享您在自己显卡上测试过的设置。Druta 维护者会在 GitHub 上逐一审核。	請分享您在自己顯示卡上測試過的設定。Druta 維護者會在 GitHub 上逐一審核。
+Open guide on GitHub	Abrir guia no GitHub	在 GitHub 上打开指南	在 GitHub 上開啟指南
+Open catalog.json	Abrir catalog.json	打开 catalog.json	開啟 catalog.json
+Copy guide link	Copiar link do guia	复制指南链接	複製指南連結
+Guide link copied.	Link do guia copiado.	已复制指南链接。	已複製指南連結。
+1. Copy a profile	1. Copie um perfil	1. 复制一份配置	1. 複製一份設定檔
+Open catalog.json and click the pencil. Choose Fork if GitHub asks. Copy one profile from { to } and paste it before the final ]. Put a comma between the profiles.	Abra catalog.json e clique no lápis. Se o GitHub pedir, escolha Fork. Copie um perfil de { até } e cole antes do último ]. Separe os perfis com uma vírgula.	打开 catalog.json，点击铅笔图标。如有提示，请选择 Fork。复制从 { 到 } 的一份完整配置，粘贴到最后一个 ] 之前。配置之间用英文逗号分隔。	開啟 catalog.json，按一下鉛筆圖示。若有提示，請選擇 Fork。複製從 { 到 } 的一份完整設定檔，貼到最後一個 ] 之前。設定檔之間用半形逗號分隔。
+2. Enter your settings	2. Informe seus ajustes	2. 填写您的设置	2. 填寫您的設定
+Use your public name, GPU model, Device ID and cooling tag. Give each tune a unique title, even when you share several tunes for the same GPU. The guide explains each field and its units.	Informe seu nome público, modelo da GPU, ID do dispositivo e tipo de refrigeração. Dê um título único a cada ajuste, mesmo que haja vários para a mesma GPU. O guia explica cada campo e suas unidades.	填写公开署名、GPU 型号、设备 ID 和散热标签。同一款 GPU 可以有多份配置，每份都要有独一无二的标题。指南中有各字段和单位的说明。	填寫公開署名、GPU 型號、裝置 ID 和散熱標籤。同一款 GPU 可以有多份設定檔，每份都要有獨一無二的標題。指南中有各欄位和單位的說明。
+3. Send it for review	3. Envie para análise	3. 提交审核	3. 提交審核
+Choose Commit changes and open a pull request to Druta's main branch. Tell us which test you ran, how long it ran, the result, and any changes you made to the card.	Escolha Commit changes e abra um pull request para a branch main do Druta. Informe o teste que executou, a duração, o resultado e as alterações feitas na placa.	选择 Commit changes，向 Druta 的 main 分支发起拉取请求（pull request）。请注明测试项目、时长、结果，以及您对显卡所做的改动。	選擇 Commit changes，向 Druta 的 main 分支發出提取要求（pull request）。請註明測試項目、時間、結果，以及您對顯示卡所做的變更。
+Your submission will be public. Leave out serial numbers, GPU UUIDs, private files and full Druta backups.	O envio será público. Não inclua números de série, UUIDs de GPU, arquivos privados nem backups completos do Druta.	提交的内容将公开。请勿包含序列号、GPU UUID、私人文件或完整的 Druta 备份。	提交的內容將公開。請勿包含序號、GPU UUID、私人檔案或完整的 Druta 備份。
+Rail limits only	Só limites das linhas	仅供电轨限制	僅供電軌限制
+NVVDD changes	Altera NVVDD	修改 NVVDD	變更 NVVDD
+Rails unchanged	Linhas inalteradas	供电轨不变	供電軌不變
+\s\s\s/   Selected GPU	\s\s\s/   GPU selecionada	\s\s\s/   所选 GPU	\s\s\s/   所選 GPU
+Daily use intended. Stability depends on your system.	Para uso diário. A estabilidade depende do seu sistema.	面向日常使用。稳定性取决于您的系统。	適合日常使用。穩定性取決於您的系統。
+Not daily stable. For benchmarking only.	Sem estabilidade para uso diário. Apenas para benchmarks.	不适合日常使用。仅供跑分测试。	不適合日常使用。僅供效能測試。
+Written for %s   /   Device ID %04X%s	Criado para %s   /   ID do dispositivo %04X%s	适用于 %s   /   设备 ID %04X%s	適用於 %s   /   裝置 ID %04X%s
+\s\s\s/   VRAM used\s\s\s	\s\s\s/   VRAM usada\s\s\s	\s\s\s/   所用显存\s\s\s	\s\s\s/   所用顯示記憶體\s\s\s
+Requested settings	Ajustes solicitados	请求的设置	要求的設定
+Rail limits only   /   XOC %s	Só limites das linhas   /   XOC %s	仅供电轨限制   /   XOC %s	僅供電軌限制   /   XOC %s
+on	ativado	开启	開啟
+off	desativado	关闭	關閉
+De-flatten	De-flatten	解除平坦化	解除平坦化
+Cooling	Refrigeração	散热	散熱
+On	Ativado	开启	開啟
+Off	Desativado	关闭	關閉
+Changes NVVDD limits	Altera os limites de NVVDD	将更改 NVVDD 限制	將變更 NVVDD 限制
+%s   Unchanged	%s   Sem alteração	%s   不变	%s   不變
+These limits use estimated references. Actual voltage may differ. Voltage boost and offsets stay unchanged.	Esses limites usam referências estimadas. A tensão real pode variar. O boost de tensão e os offsets não mudam.	这些限制基于估算的参考值。实际电压可能不同。电压提升和偏移量保持不变。	這些限制以估算的參考值為準。實際電壓可能不同。電壓提升與偏移量維持不變。
+Start with stock rail voltages. Druta leaves previous limits in place. The curve sets a target and does not lock voltage or change voltage boost.	Comece com as tensões originais das linhas. O Druta mantém os limites anteriores. A curva define um alvo sem travar a tensão nem alterar o boost de tensão.	请从出厂供电轨电压开始。Druta 会保留原有的限制。曲线仅设定目标，不锁定电压，也不改变电压提升设置。	請從出廠供電軌電壓開始。Druta 會保留原有的限制。曲線僅設定目標，不鎖定電壓，也不變更電壓提升設定。
+Description	Descrição	描述	說明
+About the author	Sobre o autor	关于作者	關於作者
+Session mode changed. Run preflight again.	O modo da sessão mudou. Repita a verificação prévia.	会话模式已更改。请重新预检。	工作階段模式已變更。請重新預檢。
+Device ID override for this load only	ID do dispositivo ignorado apenas neste carregamento	仅本次加载忽略设备 ID 差异	僅這次載入忽略裝置 ID 差異
+XOC session mode	Modo XOC na sessão	本次会话 XOC 模式	本工作階段 XOC 模式
+Rail limits	Limites das linhas	供电轨限制	供電軌限制
+Undo keeps session modes.	Desfazer mantém os modos da sessão.	撤销时保留会话模式。	復原時保留工作階段模式。
+XOC state is unavailable. Refresh the GPU and try again.	Estado do XOC indisponível. Atualize os dados da GPU e tente de novo.	无法获取 XOC 状态。请刷新 GPU 后重试。	無法取得 XOC 狀態。請重新整理 GPU 後再試。
+Turn XOC %s to match this profile. XOC expands the session's request ranges.	Deixe o XOC %s para corresponder ao perfil. O XOC amplia as faixas de ajuste da sessão.	请将 XOC 设为%s以匹配此配置。XOC 会扩大当前会话可请求的数值范围。	請將 XOC 設為%s以符合此設定檔。XOC 會擴大目前工作階段可要求的數值範圍。
+Enable Rail limits for preflight, Apply and Undo.	Ative os limites das linhas para verificar, aplicar e desfazer.	请启用供电轨限制，以便预检、应用及撤销。	請啟用供電軌限制，以便預檢、套用及復原。
+Rail limits mode is unavailable. Refresh the GPU and try again.	Modo de limites das linhas indisponível. Atualize os dados da GPU e tente de novo.	供电轨限制模式不可用。请刷新 GPU 后重试。	供電軌限制模式無法使用。請重新整理 GPU 後再試。
+Unlock tuning controls to apply this profile.	Desbloqueie os controles de ajuste para aplicar este perfil.	请解锁调校控件后再应用此配置。	請解除調校控制項的鎖定後再套用此設定檔。
+Preflight	Verificar	预检	預檢
+Apply expert profile	Aplicar perfil de especialista	应用专家配置	套用專家設定檔
+Discard	Descartar	丢弃	捨棄
+Browse overclockers' GPU tunes from Druta's GitHub catalog.	Veja os ajustes dos overclockers no catálogo do Druta no GitHub.	浏览超频者在 Druta GitHub 目录中分享的 GPU 调校方案。	瀏覽超頻者在 Druta GitHub 目錄中分享的 GPU 調校設定。
+The GPU session changed. Load the profile again.	A sessão da GPU mudou. Carregue o perfil de novo.	GPU 会话已更改。请重新加载配置。	GPU 工作階段已變更。請重新載入設定檔。
+No matching profiles	Nenhum perfil encontrado	没有匹配的配置	找不到符合的設定檔
+Try another GPU, author or cooling tag, or clear the search.	Tente outra GPU, autor ou tipo de refrigeração, ou limpe a pesquisa.	请尝试其他 GPU、作者或散热标签，或清空搜索。	請嘗試其他 GPU、作者或散熱標籤，或清除搜尋內容。
+Device ID matches	ID do dispositivo confere	设备 ID 匹配	裝置 ID 相符
+Preview only. Connect a GPU to load a profile.	Apenas visualização. Conecte uma GPU para carregar um perfil.	仅供预览。请连接 GPU 以加载配置。	僅供預覽。請連接 GPU 以載入設定檔。
+Select a connected GPU with a verified Device ID to load a profile.	Selecione uma GPU conectada com ID de dispositivo verificado para carregar um perfil.	请选择已连接且设备 ID 已验证的 GPU 以加载配置。	請選取已連接且裝置 ID 已驗證的 GPU 以載入設定檔。
+Preflight complete	Verificação concluída	预检完成	預檢完成
+Staged for review	Pronto para revisão	已暂存，待检查	已暫存，待檢查
+Load for review	Carregar para revisar	加载以供检查	載入以供檢查
+Loading does not change settings.	Carregar não altera os ajustes.	加载不会更改设置。	載入不會變更設定。
+%04X   /   %zu profile%s	%04X   /   %zu perfil%s	%04X   /   %zu 份配置%s	%04X   /   %zu 份設定檔%s
+%04X   /   %zu profiles%s	%04X   /   %zu perfis%s	%04X   /   %zu 份配置%s	%04X   /   %zu 份設定檔%s
+Maximum fan	Ventoinha no máximo	风扇全速	風扇全速
+Automatic fan	Ventoinha automática	风扇自动	風扇自動
+Fan unchanged	Ventoinha inalterada	风扇不变	風扇不變
+Could not save your choice. Druta will ask again next time.	Não foi possível salvar sua escolha. O Druta perguntará de novo na próxima vez.	无法保存您的选择。Druta 下次会再次询问。	無法儲存您的選擇。Druta 下次會再次詢問。
+Applying expert profile...	Aplicando perfil de especialista...	正在应用专家配置...	正在套用專家設定檔...
+Checking this GPU...	Verificando esta GPU...	正在检查此 GPU...	正在檢查此 GPU...
+Release the V/F hold first. This write can move the held point or its voltage headroom.	Libere a retenção V/F primeiro. Esta gravação pode deslocar o ponto retido ou a margem de tensão.	请先解除 V/F 保持。此次写入可能改变保持点或其电压余量。	請先解除 V/F 保持。這次寫入可能改變保持點或其電壓餘裕。
+Could not open your browser. Open this link manually.\n%s	Não foi possível abrir o navegador. Abra este link manualmente.\n%s	无法打开浏览器。请手动打开以下链接。\n%s	無法開啟瀏覽器。請手動開啟以下連結。\n%s
+PCIe slot	Slot PCIe	PCIe 插槽	PCIe 插槽
+6-pin	6 pinos	6 针	6 針
+8-pin	8 pinos	8 针	8 針
+Unknown rail	Linha desconhecida	未知供电轨	未知供電軌
+Correction unavailable	Correção indisponível	无法校正	無法校正
+No mod: driver-reported power	Sem modificação, potência informada pelo driver	未改装，显示驱动报告的功耗	未改裝，顯示驅動程式回報的功耗
+Uniform correction	Correção uniforme	统一校正	統一校正
+Mixed-rail ESTIMATE	ESTIMATIVA com linhas diferentes	不同供电轨的估算值	不同供電軌的估算值
+%s: unavailable	%s indisponível	%s 不可用	%s 無法使用
+%s: reported %.1f W | correction unavailable	%s informado %.1f W | correção indisponível	%s 报告值 %.1f W | 无法校正	%s 回報值 %.1f W | 無法校正
+%s: reported %.1f W	%s informado %.1f W	%s 报告值 %.1f W	%s 回報值 %.1f W
+%s: reported %.1f W | %s %.1f W	%s informado %.1f W | %s %.1f W	%s 报告值 %.1f W | %s %.1f W	%s 回報值 %.1f W | %s %.1f W
+corrected	corrigido	校正值	校正值
+ESTIMATE	ESTIMATIVA	估算值	估算值
+Showing driver-reported power	Potência informada pelo driver	正在显示驱动报告的功耗	正在顯示驅動程式回報的功耗
+Power telemetry is stale	Leituras de potência desatualizadas	功耗读数已过期	功耗讀數已過期
+Board draw	Consumo da placa	整卡功耗	整卡功耗
+Requested limit	Limite solicitado	请求的限制	要求的限制
+Shunt mod	Shunt mod	分流改装	分流改裝
+Shunt-mod corrected power	Potência corrigida pelo shunt mod	分流电阻改装后的校正功耗	分流電阻改裝後的校正功耗
+Enter each rail's original and effective sense resistance. Correction is original / effective. Two equal 5 mOhm resistors in parallel give 2.5 mOhm (x2). This calculator changes displayed power only.	Insira a resistência de medição original e efetiva de cada linha. A correção é a original dividida pela efetiva. Dois resistores de 5 mOhm em paralelo resultam em 2,5 mOhm (x2). A calculadora altera apenas a potência exibida.	输入每条供电轨的原始和有效采样电阻。校正倍数为原始阻值除以有效阻值。两个 5 mOhm 的电阻并联后为 2.5 mOhm（x2）。计算器仅改变功耗显示。	輸入每條供電軌的原始與有效感測電阻。校正倍數為原始阻值除以有效阻值。兩個 5 mOhm 的電阻並聯後為 2.5 mOhm（x2）。計算機僅改變功耗顯示。
+Connector layout and 5 mOhm starting values are editable templates, not detected topology or measured factory values.	A disposição dos conectores e os valores iniciais de 5 mOhm são exemplos editáveis. Não representam conexões detectadas nem valores de fábrica medidos.	接口布局及初始的 5 mOhm 阻值仅为可编辑的模板，未检测实际连接方式或测量出厂阻值。	接頭配置及初始的 5 mOhm 阻值僅為可編輯的範本，未偵測實際連接方式或量測出廠阻值。
+Rail	Linha	供电轨	供電軌
+Original mOhm	Original mOhm	原始 mOhm	原始 mOhm
+Effective mOhm	Efetiva mOhm	有效 mOhm	有效 mOhm
+Multiplier	Fator	倍数	倍數
+Action	Ação	操作	操作
+Invalid	Inválido	无效	無效
+Remove	Remover	移除	移除
+Add 8-pin	Adicionar 8 pinos	添加 8 针	新增 8 針
+Add 6-pin	Adicionar 6 pinos	添加 6 针	新增 6 針
+Add PCIe slot	Adicionar slot PCIe	添加 PCIe 插槽	新增 PCIe 插槽
+Reset no mod (keep layout and originals)	Voltar ao original (manter layout e resistências originais)	恢复未改装状态（保留布局和原始阻值）	恢復未改裝狀態（保留配置與原始阻值）
+Board total x%.4g	Total da placa x%.4g	整卡合计 x%.4g	整卡合計 x%.4g
+Every configured rail has the same multiplier; correction is exact under the entered resistance model, not an independent power measurement.	Todas as linhas configuradas usam o mesmo fator. A correção é exata para as resistências informadas e não constitui uma medição independente da potência.	已配置的供电轨倍数相同。校正值仅在输入的电阻模型下精确，不能视为独立的功耗测量结果。	已設定的供電軌倍數相同。校正值僅在輸入的電阻模型下精確，無法視為獨立的功耗量測結果。
+Parallel-resistance helper	Calculadora de resistência em paralelo	并联电阻计算器	並聯電阻計算機
+Calculate a resistance, then optionally copy it or use it for all effective rail values. Save changes explicitly.	Calcule a resistência. Você pode copiar o resultado ou usá-lo como resistência efetiva em todas as linhas. Salve as alterações manualmente.	计算阻值后可复制结果，或用作所有供电轨的有效阻值。请手动保存更改。	計算阻值後可複製結果，或用作所有供電軌的有效阻值。請手動儲存變更。
+Base shunt mOhm	Shunt original mOhm	原始分流电阻 mOhm	原始分流電阻 mOhm
+Stacked resistor mOhm	Resistor sobreposto mOhm	叠加电阻 mOhm	疊加電阻 mOhm
+Remove resistor	Remover resistor	移除电阻	移除電阻
+Add resistor	Adicionar resistor	添加电阻	新增電阻
+Equivalent: %.4g mOhm	Equivalente %.4g mOhm	等效阻值 %.4g mOhm	等效阻值 %.4g mOhm
+Enter positive, finite resistance values.	Insira resistências positivas e finitas.	请输入有限的正阻值。	請輸入有限的正阻值。
+Use for all rails	Usar em todas as linhas	用于所有供电轨	用於所有供電軌
+Copy value	Copiar valor	复制数值	複製數值
+Save unavailable: %s	Não foi possível salvar. %s	无法保存。%s	無法儲存。%s
+Save	Salvar	保存	儲存
+Close	Fechar	关闭	關閉
+Unsaved edits	Alterações não salvas	有未保存的更改	有未儲存的變更
+Configuration loaded	Configuração carregada	已加载设置	已載入設定
+No rails configured	Nenhuma linha configurada	未配置供电轨	未設定供電軌
+Unknown rail or invalid resistance	Linha desconhecida ou resistência inválida	未知供电轨或阻值无效	未知供電軌或阻值無效
+Resistance ratio is out of range	Razão de resistência fora da faixa	电阻比超出范围	電阻比超出範圍
+Correction factor is out of range	Fator de correção fora da faixa	校正倍数超出范围	校正倍數超出範圍
+Uniform correction; configured rails assumed complete	Correção uniforme. Pressupõe que todas as linhas foram configuradas.	统一校正。假设已配置所有供电轨。	統一校正。假設已設定所有供電軌。
+Estimate weighted by rated rail capacity; per-rail power is unavailable	Estimativa ponderada pela capacidade nominal das linhas. A potência de cada linha está indisponível.	无法获取每条供电轨的功耗，故按额定供电能力加权估算。	無法取得每條供電軌的功耗，因此依額定供電能力加權估算。
+Shunt display configuration saved; board-power requests are unchanged.	Exibição do shunt salva. As solicitações de potência da placa continuam iguais.	已保存分流电阻显示设置。整卡功耗请求未改变。	已儲存分流電阻顯示設定。整卡功耗要求未變更。
+ACTIVE	ATIVO	已触发	已觸發
+inactive	inativo	未触发	未觸發
+Reading	Leitura	读数	讀數
+Value	Valor	数值	數值
+Switch Monitor readings and history between corrected and driver-reported watts. Power requests stay unchanged.	Alterne entre potência corrigida e informada pelo driver nas leituras e no histórico do monitor. As solicitações de potência continuam iguais.	在监控读数和历史记录中切换校正功耗与驱动报告的功耗。功耗请求不变。	在監控讀數和歷史記錄中切換校正功耗與驅動程式回報的功耗。功耗要求不變。
+Set up shunt resistances to correct the displayed watts.	Configure as resistências dos shunts para corrigir a potência exibida.	设置分流电阻以校正功耗显示。	設定分流電阻以校正功耗顯示。
+Edit	Editar	编辑	編輯
+Edit shunt resistances and calculate parallel resistance.	Edite as resistências dos shunts e calcule a resistência em paralelo.	编辑分流电阻并计算并联阻值。	編輯分流電阻並計算並聯阻值。
+Telemetry paused; displayed readings are last known.	Telemetria pausada. São exibidas as últimas leituras conhecidas.	遥测已暂停。显示的是最近一次已知读数。	遙測已暫停。目前顯示最近一次已知讀數。
+Telemetry: %s	Telemetria: %s	遥测：%s	遙測：%s
+(stale)	(antigo)	（已过期）	（已過期）
+(not read)	(sem leitura)	（未读取）	（未讀取）
+THROTTLE / CLOCKS-EVENT REASONS	MOTIVOS DA REDUÇÃO DE CLOCK	降频与频率事件原因	降頻與時脈事件原因
+perf-decrease (NVAPI)	Queda de desempenho (NVAPI)	性能下降（NVAPI）	效能下降（NVAPI）
+POWER SPLIT & UTILIZATION	DISTRIBUIÇÃO DE POTÊNCIA E USO	功耗分布与利用率	功耗分布與使用率
+PCIE LINK	LINK PCIE	PCIe 链路	PCIe 連線
+link and AER counters	link e contadores AER	链路与 AER 计数器	連線與 AER 計數器
+STATE	ESTADO	状态	狀態
+state and sensor readings	estado e leituras dos sensores	状态与传感器读数	狀態與感測器讀數
+W corrected	W corrigidos	W 已校正	W 已校正
+W estimate	W estimados	W 估算	W 估算
+%s W raw	%s W brutos	%s W 原始值	%s W 原始值
+Throttle / clocks-event reasons	Motivos da redução de clock e outros eventos	降频与频率事件原因	降頻與時脈事件原因
+Performance-decrease reasons (NVAPI)	Motivos da queda de desempenho (NVAPI)	性能下降原因（NVAPI）	效能下降原因（NVAPI）
+TDP used	TDP usado	已用 TDP	已用 TDP
+Unrecognized bits\s	Bits desconhecidos\s	未知位\s	未知位元\s
+\s(raw)	\s(bruto)	（原始值）	（原始值）
+MEM CLOCK	CLK MEM	显存频率	顯示記憶體時脈
+MHz programmed	MHz definidos	MHz 设定值	MHz 設定值
+MHz driver	MHz do driver	MHz 驱动值	MHz 驅動程式值
+XBAR CLOCK	CLK XBAR	XBAR 频率	XBAR 時脈
+EDGE TEMP	TEMP. BORDA	边缘温度	邊緣溫度
+HOTSPOT	PONTO QUENTE	热点温度	熱點溫度
+POWER	POTÊNCIA	功耗	功耗
+\svs core	\svs. núcleo	\s相对核心	\s相對核心
+\s°C over edge	\s°C acima da borda	\s°C 相对边缘	\s°C 相對邊緣
+Idle	Ocioso	空闲	閒置
+App clock setting	Clock do aplicativo	应用程序频率设置	應用程式時脈設定
+SW power cap	Limite de potência por software	软件功耗限制	軟體功耗限制
+HW slowdown	Redução por hardware	硬件降频	硬體降頻
+Sync boost	Boost sincronizado	同步加速	同步加速
+SW thermal	Limite térmico por software	软件温度限制	軟體溫度限制
+HW thermal	Limite térmico por hardware	硬件温度限制	硬體溫度限制
+HW power brake	Freio de potência por hardware	硬件功耗制动	硬體功耗制動
+Display clock	Clock de vídeo do monitor	显示频率	顯示時脈
+Thermal	Temperatura	温度	溫度
+Power	Potência	功耗	功耗
+AC/battery	Tomada/bateria	交流电源/电池	交流電源/電池
+API triggered	Acionado pela API	API 触发	API 觸發
+Insufficient aux power	Potência auxiliar insuficiente	辅助供电不足	輔助供電不足
+Unknown	Desconhecido	未知	未知
+Power policy target	Alvo da política de potência	功耗策略目标	功耗原則目標
+Configured board request	Solicitação da placa configurada	已配置的整卡请求	已設定的整卡要求
+Reported power limit	Limite de potência informado	报告的功耗限制	回報的功耗限制
+Energy counter	Contador de energia	能耗计数器	能耗計數器
+Power split & utilization	Distribuição de potência e uso	功耗分布与利用率	功耗分布與使用率
+GPU power	Potência da GPU	GPU 功耗	GPU 功耗
+GPU utilization	Uso da GPU	GPU 利用率	GPU 使用率
+FB utilization	Uso de FB	FB 利用率	FB 使用率
+Video utilization	Uso de vídeo	视频利用率	視訊使用率
+Bus utilization	Uso do barramento	总线利用率	匯流排使用率
+Board	Placa	整卡	整卡
+GPU util	Uso da GPU	GPU 利用率	GPU 使用率
+FB util	Uso de FB	FB 利用率	FB 使用率
+VID util	Uso de VID	VID 利用率	VID 使用率
+BUS util	Uso de BUS	BUS 利用率	BUS 使用率
+PCIe link & errors	Link e erros PCIe	PCIe 链路与错误	PCIe 連線與錯誤
+Link generation	Geração do link	链路代数	連線世代
+Link width	Largura do link	链路宽度	連線寬度
+lanes	vias	通道	通道
+Error total (driver sum)	Total de erros do driver	错误总数（驱动汇总）	錯誤總數（驅動程式彙總）
+Errors since baseline (coverage unverified)	Erros desde a referência (cobertura não verificada)	自基准以来的错误（覆盖范围未验证）	自基準以來的錯誤（涵蓋範圍未驗證）
+Correctable	Corrigível	可纠正	可更正
+NAKs received	NAKs recebidos	收到的 NAK	收到的 NAK
+Receiver	Receptor	接收端	接收端
+Bad TLP	TLP inválido	错误的 TLP	錯誤的 TLP
+NAKs sent	NAKs enviados	发出的 NAK	送出的 NAK
+Bad DLLP	DLLP inválido	错误的 DLLP	錯誤的 DLLP
+Non-fatal	Não fatal	非致命	非致命
+Fatal	Fatal	致命	致命
+Unsupported request	Solicitação sem suporte	不支持的请求	不支援的要求
+Lane	Via	通道	通道
+State & sensors	Estado e sensores	状态与传感器	狀態與感測器
+Performance state	Estado de desempenho	性能状态	效能狀態
+Video clock	Clock de vídeo	视频频率	視訊時脈
+Temperature delta	Diferença de temperatura	温差	溫差
+Voltage boost request	Solicitação de boost de tensão	电压提升请求	電壓提升要求
+Core P0 maximum	Máximo do núcleo em P0	核心 P0 上限	核心 P0 上限
+Memory P0 maximum	Máximo da memória em P0	显存 P0 上限	顯示記憶體 P0 上限
+V/F lock entries	Entradas de trava V/F	V/F 锁定项	V/F 鎖定項目
+V/F lock voltage	Tensão de trava V/F	V/F 锁定电压	V/F 鎖定電壓
+Clock lock minimum	Trava de clock mínima	频率锁定下限	時脈鎖定下限
+Clock lock maximum	Trava de clock máxima	频率锁定上限	時脈鎖定上限
+Reported fan count	Número de ventoinhas informado	报告的风扇数量	回報的風扇數量
+Fan\s	Ventoinha\s	风扇\s	風扇\s
+\sduty	\sPWM	\s占空比	\s工作週期
+\sspeed	\sRPM	\s转速	\s轉速
+power / limit unavailable	potência / limite indisponível	无法获取功耗或限制	無法取得功耗或限制
+MHz eff	MHz efetivos	MHz 等效	MHz 等效
+limit %.0f W	limite %.0f W	限制 %.0f W	限制 %.0f W
+limit unavailable	sem limite lido	限制不可用	限制無法取得
+raw %.0f W x%.4g%s	bruto %.0f W x%.4g%s	原始 %.0f W x%.4g%s	原始 %.0f W x%.4g%s
+\sest	\sest.	\s估算	\s估算
+\s= %.0f W real	\s= %.0f W reais	\s= %.0f W 校正	\s= %.0f W 校正
+\s\s(stale)	\s\s(antigo)	\s（已过期）	\s（已過期）
+\nerrors:\s	\nerros:\s	\n错误：	\n錯誤：
+\s\s(since launch\s	\s\s(desde o início\s	\s\s(自启动以来\s	\s\s(自啟動以來\s
+energy\s	energia\s	能耗\s	能耗\s
+fan	vent.	风扇	風扇
+\noffsets: core\s	\noffsets: núcleo\s	\n偏移量：核心\s	\n偏移量：核心\s
+\sMHz   mem\s	\sMHz   mem\s	\sMHz   显存\s	\sMHz   顯示記憶體\s
+\nvolt-boost\s	\nboost de tensão\s	\n电压提升\s	\n電壓提升\s
+none	nenhum	无	無
+\s(asked %.2f mV)	\s(pedido %.2f mV)	（请求 %.2f mV）	（要求 %.2f mV）
+\s\s\sclk-locked [%u..%u] MHz	\s\s\sclock fixo [%u..%u] MHz	\s\s\s频率锁定 [%u..%u] MHz	\s\s\s時脈鎖定 [%u..%u] MHz
+\s\s\sclk-locked none	\s\s\ssem trava de clock	\s\s\s频率未锁定	\s\s\s時脈未鎖定
+\s\s\sclk-locked --	\s\s\sclock fixo --	\s\s\s频率锁定 --	\s\s\s時脈鎖定 --
+Selection changed; compose and stage to review	Seleção alterada. Combine e prepare para revisar.	选择已更改。请合并并暂存以供检查。	選取項目已變更。請合併並暫存以供檢查。
+Saved profile is unreadable; nothing staged	Não foi possível ler o perfil salvo. Nada foi preparado.	无法读取已保存的配置。未暂存任何内容。	無法讀取已儲存的設定檔。未暫存任何內容。
+No Undo snapshots found.	Nenhum ponto de restauração encontrado.	未找到撤销快照。	找不到復原快照。
+Newest Undo snapshot '	Último ponto de restauração '	最新的撤销快照“	最新的復原快照「
+' is unreadable:\s	' ilegível:\s\s	”无法读取：	」無法讀取：
+no profile document	perfil ausente	缺少配置文件	缺少設定檔
+' cannot be staged:\s	' não pôde ser preparado:\s\s	”无法暂存：	」無法暫存：
+Before V/F curve edit	Antes de editar a curva V/F	编辑 V/F 曲线之前	編輯 V/F 曲線之前
+Before Max it	Antes de Max it	执行 Max it 之前	執行 Max it 之前
+Before\s	Antes de\s	操作前：	操作前：
+Undo snapshot	Ponto de restauração	撤销快照	復原快照
+Expert profiles...	Perfis de especialistas...	专家配置...	專家設定檔...
+Saved profiles	Perfis salvos	已保存的配置	已儲存的設定檔
+Choose profile files...	Escolher arquivos de perfil...	选择配置文件...	選擇設定檔...
+Reading Undo history...	Lendo histórico de alterações...	正在读取撤销历史记录...	正在讀取復原記錄...
+Named	Nomeados	已命名	已命名
+Undo history	Histórico de alterações	撤销历史	復原記錄
+All	Todos	全部	全部
+No named profiles.	Nenhum perfil nomeado.	没有已命名的配置。	沒有已命名的設定檔。
+No Undo snapshots.	Nenhum ponto de restauração.	没有撤销快照。	沒有復原快照。
+No saved profiles.	Nenhum perfil salvo.	没有已保存的配置。	沒有已儲存的設定檔。
+\starget	\salvo	\s个目标	\s個目標
+\stargets	\salvos	\s个目标	\s個目標
+Review	Revisão	检查	檢查
+Stage a saved profile or choose profile files.	Prepare um perfil salvo ou escolha arquivos de perfil.	请暂存已保存的配置，或选择配置文件。	請暫存已儲存的設定檔，或選擇設定檔。
+Include in the composed profile	Incluir no perfil combinado	包含在合并配置中	納入合併的設定檔
+%s  (%zu of %zu targets)	%s  (%zu de %zu alvos)	%s  （已选 %zu / %zu 个目标）	%s  （已選 %zu / %zu 個目標）
+Compose and stage selection	Combinar e preparar seleção	合并并暂存所选内容	合併並暫存所選項目
+Staged for review  |  %zu %s	Pronto para revisão  |  %zu %s	已暂存，待检查  |  %zu %s	已暫存，待檢查  |  %zu %s
+target	alvo	个目标	個目標
+targets	alvos	个目标	個目標
+Preflight staged profile	Verificar perfil preparado	预检已暂存的配置	預檢已暫存的設定檔
+Apply staged profile	Aplicar perfil preparado	应用已暂存的配置	套用已暫存的設定檔
+Applying profile...	Aplicando perfil...	正在应用配置...	正在套用設定檔...
+Unlock controls to apply this profile.	Desbloqueie os controles para aplicar este perfil.	请解锁控件后再应用此配置。	請解除控制項的鎖定後再套用此設定檔。
+Run preflight before applying this profile.	Verifique o perfil antes de aplicá-lo.	请先预检再应用此配置。	請先預檢再套用此設定檔。
+Save composed profile...	Salvar perfil combinado...	保存合并配置...	儲存合併的設定檔...
+Capture a profile	Capturar perfil	捕获配置	擷取設定檔
+Capture scope	Escopo da captura	捕获范围	擷取範圍
+Save configured scope...	Salvar escopo configurado...	保存指定范围...	儲存指定範圍...
+Save named profile	Salvar perfil com nome	保存命名配置	儲存具名設定檔
+Profile catalog	Catálogo de perfis	配置目录	設定檔目錄
+Refresh	Atualizar	刷新	重新整理
+Stage latest Undo	Preparar última restauração	暂存最新撤销快照	暫存最新復原快照
+Stage	Preparar	暂存	暫存
+Clear review	Limpar revisão	清空检查列表	清除檢查清單
+Full tune	Ajuste completo	完整调校	完整調校
+Daily / Advanced	Diário / Avançado	日常 / 高级	日常 / 進階
+V/F curve	Curva V/F	V/F 曲线	V/F 曲線
+Rail / policy requests	Solicitações de linhas / políticas	供电轨 / 策略请求	供電軌 / 原則要求
+Memory timings	Timings de memória	显存时序	顯示記憶體時序
+iCX settings	Ajustes iCX	iCX 设置	iCX 設定
+Python tuning action	Ajuste em Python	Python 调校操作	Python 調校操作
+Python rail limits	Limites das linhas em Python	Python 供电轨限制	Python 供電軌限制
+Python coupled power action	Potência acoplada em Python	Python 联动功耗操作	Python 連動功耗操作
+Individual fan requests	Ajustes individuais das ventoinhas	独立风扇请求	個別風扇要求
+Timing exchange import	Importar timings	导入时序交换文件	匯入時序交換檔
+Voltage admission / VF flags	Admissão de tensão / flags VF	电压准入 / VF 标志	電壓准入 / VF 旗標
+Power feedback ratios	Razões de realimentação de potência	功耗反馈比率	功耗回饋比率
+Voltage requests / installed offsets	Tensões / offsets instalados	电压请求 / 已安装偏移	電壓要求 / 已安裝偏移
+Voltage definitions / device delays	Tensões / atrasos do dispositivo	电压定义 / 设备延迟	電壓定義 / 裝置延遲
+Power saving	Economia de energia	节能	節能
+Clock gating / PCIe speed	Clock gating / velocidade PCIe	时钟门控 / PCIe 速度	時脈閘控 / PCIe 速度
+Python full tune	Ajuste completo em Python	Python 完整调校	Python 完整調校
+Combined	Combinado	合并	合併
+Unsupported	Sem suporte	不支持	不支援
+Saved requests	Solicitações salvas	已保存的请求	已儲存的要求
+\smV request	\smV solicitados	\smV 请求值	\smV 要求值
+\sA request	\sA solicitados	\sA 请求值	\sA 要求值
+\sW request	\sW solicitados	\sW 请求值	\sW 要求值
+Policy\s	Política\s	策略\s	原則\s
+reliability	confiabilidade	可靠性	可靠性
+alt reliability	confiabilidade alternativa	备用可靠性	備用可靠性
+overvoltage	sobretensão	过压	過壓
+minimum voltage	tensão mínima	最低电压	最低電壓
+unknown field	campo desconhecido	未知字段	未知欄位
+~%.3f mV absolute estimate	≈%.3f mV absolutos (estimativa)	约 %.3f mV 绝对值估算	約 %.3f mV 絕對值估算
+Selected GPU changed. Refresh requests to start a new profile workspace.	A GPU selecionada mudou. Atualize as solicitações para iniciar um novo perfil.	所选 GPU 已更改。请刷新请求以开始新的配置。	所選 GPU 已變更。請重新整理要求以開始新的設定檔。
+Refreshing captured requests...	Atualizando solicitações capturadas...	正在刷新已捕获的请求...	正在重新整理已擷取的要求...
+Saving selected requests...	Salvando solicitações selecionadas...	正在保存所选请求...	正在儲存所選要求...
+Applying loaded profile...	Aplicando perfil carregado...	正在应用已加载的配置...	正在套用已載入的設定檔...
+Profile action completed; result log unavailable.	Ação concluída. Registro do resultado indisponível.	配置操作完成。结果日志不可用。	設定檔操作完成。無法取得結果記錄。
+Profile action failed; result log unavailable. Check Undo.	A ação falhou. Registro do resultado indisponível. Confira a opção Desfazer.	配置操作失败。结果日志不可用。请检查撤销选项。	設定檔操作失敗。無法取得結果記錄。請檢查復原選項。
+Profile action result unavailable. Check the operation log.	Resultado indisponível. Consulte o registro de operações.	配置操作结果不可用。请查看操作日志。	無法取得設定檔操作結果。請查看操作記錄。
+Control ownership is uncertain. Resolve recovery before applying.	Não se sabe quem tem o controle. Conclua a recuperação antes de aplicar.	控制权不明确。请先完成恢复再应用。	控制權不明確。請先完成復原再套用。
+A timing helper or CUDA worker exit is unconfirmed. Wait for it before applying.	A saída do assistente de timings ou do processo CUDA não foi confirmada. Aguarde antes de aplicar.	尚未确认时序助手或 CUDA 工作进程已退出。请等待退出后再应用。	尚未確認時序助手或 CUDA 工作程序已結束。請等待結束後再套用。
+Release the V/F hold before applying rail limits.	Libere a retenção V/F antes de aplicar os limites das linhas.	请先解除 V/F 保持再应用供电轨限制。	請先解除 V/F 保持再套用供電軌限制。
+Release the I2C request and clock clamp before applying.	Libere a solicitação I2C e a restrição de clock antes de aplicar.	请先解除 I2C 请求和频率限制再应用。	請先解除 I2C 要求和時脈限制再套用。
+Profile staged. Review selected requests, then Apply explicitly.	Perfil preparado. Revise as solicitações selecionadas e clique em Aplicar.	配置已暂存。请检查所选请求，然后手动点击应用。	設定檔已暫存。請檢查所選要求，再手動按一下套用。
+Profile preview unavailable:\s	Prévia do perfil indisponível:\s\s	无法预览配置：	無法預覽設定檔：
+Manual profiles for selected rail-limit and power-policy requests. Saved settings apply only after an explicit Apply in this session.	Perfis manuais para solicitações de limites das linhas e políticas de potência. Os ajustes salvos só entram em vigor ao clicar em Aplicar nesta sessão.	为选定的供电轨限制和功耗策略请求创建手动配置。保存的设置只有在本次会话中手动应用后才生效。	為選取的供電軌限制和功耗原則要求建立手動設定檔。儲存的設定須在本工作階段手動套用後才會生效。
+Refresh requests	Atualizar solicitações	刷新请求	重新整理要求
+Captured target: %s / %s	Alvo capturado: %s / %s	已捕获的目标：%s / %s	已擷取的目標：%s / %s
+Save selection	Salvar seleção	保存所选内容	儲存所選項目
+Choose the current requests to include.	Escolha as solicitações atuais que deseja incluir.	选择要包含的当前请求。	選取要納入的目前要求。
+Include	Incluir	包含	納入
+Request	Solicitação	请求	要求
+Captured value	Valor capturado	捕获值	擷取值
+Captured gate	Permissão ao capturar	捕获时的权限	擷取時的權限
+Ready	Pronto	就绪	就緒
+Check modes / ownership	Verificar modos / controle	检查模式 / 控制权	檢查模式 / 控制權
+-- (not captured)	-- (não capturado)	--（未捕获）	--（未擷取）
+Refresh requests to inspect this adapter's available requests.	Atualize as solicitações para ver as disponíveis nesta GPU.	请刷新请求以查看此 GPU 的可用请求。	請重新整理要求以查看此 GPU 的可用要求。
+Save selected current requests...	Salvar solicitações atuais selecionadas...	保存所选当前请求...	儲存所選目前要求...
+Refresh captures current modes and requests. Save selection chooses the contents of a new profile.	Atualizar captura modos e solicitações atuais. Em Salvar seleção, escolha o conteúdo do novo perfil.	刷新会捕获当前模式和请求。在“保存所选内容”中选择新配置的内容。	重新整理會擷取目前模式和要求。在「儲存所選項目」中選擇新設定檔的內容。
+Loaded profile	Perfil carregado	已加载的配置	已載入的設定檔
+Captured before	Valor anterior	之前捕获的值	先前擷取的值
+After	Depois	之后	之後
+Power writes can move coupled board/current requests. Selected policy requests become explicit session pins. Apply rechecks the whole selection and retains grouped Undo.	Gravar a potência pode alterar solicitações vinculadas de placa e corrente. As políticas selecionadas ficam fixadas nesta sessão. Ao aplicar, o Druta verifica a seleção inteira e mantém a opção de desfazer em grupo.	写入功耗可能影响联动的整卡及电流请求。选中的策略请求会在本次会话中明确固定。应用时将重新检查全部所选内容，并保留整组撤销功能。	寫入功耗可能影響連動的整卡及電流要求。所選原則要求會在本工作階段中明確固定。套用時將重新檢查所有選取項目，並保留整組復原功能。
+No profile staged.	Nenhum perfil preparado.	未暂存配置。	未暫存設定檔。
+Rail values are stored request deltas. Absolute voltage estimates use the current adapter's captured reference.	Os valores das linhas são diferenças de solicitação salvas. As estimativas de tensão absoluta usam a referência capturada na GPU atual.	供电轨数值保存为请求差值。绝对电压估算使用当前 GPU 上捕获的参考值。	供電軌數值儲存為要求差值。絕對電壓估算使用目前 GPU 上擷取的參考值。
+Apply loaded profile	Aplicar perfil carregado	应用已加载的配置	套用已載入的設定檔
+Unlock controls to apply.	Desbloqueie os controles para aplicar.	请解锁控件后再应用。	請解除控制項的鎖定後再套用。
+private NvAPI_GPU_GetAllClocks (0x1BD69F49) did not answer	A chamada privada NvAPI_GPU_GetAllClocks (0x1BD69F49) não respondeu	私有接口 NvAPI_GPU_GetAllClocks (0x1BD69F49) 未响应	私有介面 NvAPI_GPU_GetAllClocks (0x1BD69F49) 未回應
+measured: --	medido: --	测得：--	量測：--
+measured: n/a	sem medição	无法测量	無法量測
+B: not read yet	B sem leitura	尚未读取 B	尚未讀取 B
+All clock domains (A / B)	Todos os domínios de clock (A / B)	全部频率域（A / B）	全部時脈域（A / B）
+A / B are driver-reported arrays. Names: plain = confirmed; ? = inferred; -- = unidentified. 2CLK rows retain doubled MHz here; tile evidence divides by row scale. PCIe domain values retain generation/raw units. Gap colors compare B - A, adjusted by row scale, with this adapter's measured graphics bin (one / three bins). This is a difference policy, not proof that B is a physical measurement.	A e B são matrizes informadas pelo driver. Nomes sem marca são confirmados, ? indica inferência e -- indica domínio não identificado. As linhas 2CLK mantêm os MHz dobrados na tabela. Nos cartões, os valores são divididos pela escala da linha. Os valores PCIe mantêm a geração e as unidades brutas. As cores comparam B - A, ajustado pela escala da linha, com o passo de clock gráfico medido nesta placa (um ou três passos). Essa diferença não comprova que B seja uma medição física.	A / B 是驱动报告的数组。无标记的名称已确认，? 表示推测，-- 表示未知。表中 2CLK 行保留双倍 MHz，读数卡片则按行倍率折算。PCIe 域保留代数及原始单位。差值颜色将按行倍率折算的 B - A 与此显卡实测的图形频率步长进行比较（一步或三步）。此差值规则不能证明 B 是物理测量值。	A / B 是驅動程式回報的陣列。無標記的名稱已確認，? 表示推測，-- 表示未知。表中 2CLK 列保留雙倍 MHz，讀數卡片則依該列倍率換算。PCIe 域保留世代及原始單位。差值顏色將依該列倍率換算的 B - A 與此顯示卡實測的圖形時脈步階比較（一步或三步）。此差值規則無法證明 B 是實體量測值。
+Waiting for clock classification.	Aguardando a classificação dos clocks.	正在等待频率分类。	正在等候時脈分類。
+Last reported clock rows (stale); no current gap verdict.	Últimos clocks informados (desatualizados). Sem avaliação atual da diferença.	显示上次报告的频率（已过期）。当前不评估差值。	顯示上次回報的時脈（已過期）。目前不評估差值。
+Dom	Dom	编号	編號
+Domain	Domínio	频率域	時脈域
+A (reported)	A (driver)	A（报告值）	A（回報值）
+B (reported)	B (driver)	B（报告值）	B（回報值）
+Grade	Confiança	可信度	可信度
+Scale	Fator	倍率	倍率
+Flags	Flags	标志	旗標
+Two arrays cover 32 private clock domains:\nA: 2*d {frequency, flags}; B: 64+7*d {frequency, srcid, ...}.\nOn TU102, A tracks the programmed target and B behaves as\na measured counter. On GK104/GM107, A and B matched exactly in\nidle, boost and held-P0 samples; B is not independent proof\nof the physical clock. Other GPUs need their own validation.\n\nGPC2CLK and other 2CLK labels retain the doubled units\nreturned by the driver. MEM retains the raw driver units;\nthe memory tile converts these for the memory technology.\n\nKepler/Maxwell names with '?' follow ROM/state correlation.\nGTX 770 and GM107: 16 matches XBAR, 17 matches SYS.\nGTX 770 also separates domain 25 as L2C.\nDomain 31, where populated, is shown as link generation\nwith its unidentified B field displayed raw.	Duas matrizes cobrem 32 domínios privados de clock.\nA: 2*d {frequência, flags}. B: 64+7*d {frequência, srcid, ...}.\nNo TU102, A acompanha o alvo programado e B se comporta como\num contador de medição. No GK104/GM107, A e B coincidiram\nem repouso, boost e P0 fixo. B não é prova independente\ndo clock físico. Outras GPUs precisam de validação própria.\n\nGPC2CLK e outros 2CLK mantêm as unidades dobradas do driver.\nMEM mantém as unidades brutas. O cartão de memória converte\nos valores conforme a tecnologia de memória.\n\nNomes com '?' no Kepler/Maxwell se baseiam na ROM e no estado.\nGTX 770 e GM107: 16 corresponde ao XBAR, 17 ao SYS.\nA GTX 770 também separa o domínio 25 como L2C.\nO domínio 31, se preenchido, mostra a geração do link\ne o valor bruto do campo B não identificado.	两个数组覆盖 32 个私有频率域。\nA：2*d {频率, 标志}，B：64+7*d {频率, srcid, ...}。\n在 TU102 上，A 跟随设定目标，B 表现为实测计数器。\n在 GK104/GM107 的空闲、加速及保持 P0 样本中，A 和 B 完全相同，\nB 不能独立证明物理频率。其他 GPU 需要单独验证。\n\nGPC2CLK 和其他 2CLK 标签保留驱动返回的双倍单位。\nMEM 保留驱动原始单位，显存卡片按显存技术进行换算。\n\nKepler/Maxwell 名称后的 ? 表示根据 ROM 和状态关联推测。\nGTX 770 和 GM107 上，16 对应 XBAR，17 对应 SYS。\nGTX 770 还将域 25 单独识别为 L2C。\n域 31 如有数据则显示链路代数，未知的 B 字段显示原始值。	兩個陣列涵蓋 32 個私有時脈域。\nA：2*d {頻率, 旗標}，B：64+7*d {頻率, srcid, ...}。\n在 TU102 上，A 跟隨設定目標，B 表現為實測計數器。\n在 GK104/GM107 的閒置、加速及保持 P0 樣本中，A 和 B 完全相同，\nB 無法獨立證明實體時脈。其他 GPU 需要個別驗證。\n\nGPC2CLK 和其他 2CLK 標籤保留驅動程式傳回的雙倍單位。\nMEM 保留驅動程式原始單位，顯示記憶體卡片依記憶體技術換算。\n\nKepler/Maxwell 名稱後的 ? 表示依 ROM 和狀態關聯推測。\nGTX 770 和 GM107 上，16 對應 XBAR，17 對應 SYS。\nGTX 770 還將域 25 單獨辨識為 L2C。\n域 31 如有資料則顯示連線世代，未知的 B 欄位顯示原始值。
+ALL CLOCK DOMAINS  ·  private NvAPI GetAllClocks (0x1BD69F49)	TODOS OS DOMÍNIOS DE CLOCK  ·  NvAPI GetAllClocks privado (0x1BD69F49)	全部频率域  ·  私有 NvAPI GetAllClocks (0x1BD69F49)	全部時脈域  ·  私有 NvAPI GetAllClocks (0x1BD69F49)
+A / B = driver-reported clock arrays. TU102: target / measured counter; GK104/GM107: identical in tested states. 2CLK = doubled clock units. Delta colors: per reading, not gated by load or settling (dim = within one graphics bin, amber = one bin, red = three; 0.5 MHz tolerance in core MHz, 2CLK rows halved first; MEM rows use the graphics bin too).\nNames: plain = confirmed; '?' = inferred; '--' = unidentified.	A/B são matrizes de clock do driver. No TU102 indicam alvo e contador medido. No GK104/GM107 foram iguais nos estados testados. 2CLK usa unidades dobradas. As cores mostram a diferença por leitura, sem exigir carga ou estabilização. Cor fraca indica menos de um passo gráfico, âmbar indica um passo e vermelho três. A tolerância é 0,5 MHz no núcleo. As linhas 2CLK são divididas por dois antes da comparação. MEM usa o mesmo passo gráfico.\nNomes sem marca são confirmados, '?' indica inferência e '--' indica domínio não identificado.	A/B 为驱动报告的频率数组。TU102 上分别为目标和实测计数器，GK104/GM107 上在已测状态下相同。2CLK 为双倍频率单位。差值按每次读数着色，无负载或稳定条件限制。暗色表示不到一个图形频率步长，琥珀色表示一步，红色表示三步。核心频率容差为 0.5 MHz。先将 2CLK 行减半，MEM 行也使用图形频率步长。\n无标记的名称已确认，? 表示推测，-- 表示未知。	A/B 為驅動程式回報的時脈陣列。TU102 上分別為目標和實測計數器，GK104/GM107 上在已測試狀態下相同。2CLK 為雙倍時脈單位。差值依每次讀數著色，無負載或穩定條件限制。暗色表示不到一個圖形時脈步階，琥珀色表示一步，紅色表示三步。核心時脈容差為 0.5 MHz。先將 2CLK 列減半，MEM 列也使用圖形時脈步階。\n無標記的名稱已確認，? 表示推測，-- 表示未知。
+dom	dom	编号	編號
+domain	domínio	频率域	時脈域
+reported  A	driver  A	报告值 A	回報值 A
+reported  B	driver  B	报告值 B	回報值 B
+flags	flags	标志	旗標
+last B\s	último B\s	上次 B\s	上次 B\s
+B: checking	B em análise	正在检查 B	正在檢查 B
+B: none (B = A)	B sem leitura (B = A)	B 无独立值（B = A）	B 無獨立值（B = A）
+B: same as A	B igual a A	B 与 A 相同	B 與 A 相同
+measured\s	medido\s	实测\s	實測\s
+unproven\s	não verificado\s	未验证\s	未驗證\s
+\s/ delta\s	\s/ diferença\s	\s/ 差值\s	\s/ 差值\s
+stale	antigo	已过期	已過期
+No usable paired private row on this adapter in this reading.	Nesta leitura não há linha privada utilizável para comparação nesta placa.	本次读取中，此显卡没有可用的配对私有行。	本次讀取中，此顯示卡沒有可用的配對私有列。
+Private domain\s	Domínio privado\s	私有域\s	私有域\s
+. A/B divided by row scale\s	. A e B divididos pelo fator da linha\s	。A/B 除以行倍率\s	。A/B 除以該列倍率\s
+\sinto this tile's driver MHz. A\s	\spara obter os MHz do driver neste cartão. A\s	，换算为此卡片中驱动报告的 MHz。A\s	，換算為此卡片中驅動程式回報的 MHz。A\s
+B earned\s	B apresentou\s	B 出现\s	B 出現\s
+\sindependent direction reversals in\s	\sinversões independentes em\s	\s次独立反向变化，共\s	\s次獨立反向變化，共\s
+\ssnapshots; trust:\s	\samostras. Confiança:\s\s	\s次采样。可信度：	\s次取樣。可信度：
+Two reversals after two initial refreshes, away from recent A values, earn measured on this adapter.\s	Duas inversões após as duas primeiras atualizações, longe dos valores recentes de A, qualificam a leitura como medida nesta placa.\s	前两次刷新后，若 B 发生两次独立反向变化且偏离近期 A 值，则在此显卡上视为实测。	前兩次重新整理後，若 B 發生兩次獨立反向變化且偏離近期 A 值，則在此顯示卡上視為實測。
+Identical B through A changes withdraws that claim. Load gate 90% (exit 85%), five settling readings,\s	Se B acompanha A de forma idêntica, a classificação é retirada. Avaliar o núcleo exige carga de 90% (saída em 85%), cinco leituras de estabilização\s	若 A 变化时 B 始终与 A 相同，则撤销实测认定。评估核心需要 90% 负载（低于 85% 退出）、五次稳定读数	若 A 變化時 B 始終與 A 相同，則撤銷實測認定。評估核心需要 90% 負載（低於 85% 退出）、五次穩定讀數
+and an independently measured device clock bin are required for a core verdict.\s	e uma medição independente do passo de clock da placa.\s	及单独测得的设备频率步长。	及單獨量測的裝置時脈步階。
+These are evidence policies, not universal physical guarantees. XBAR/memory deltas are never graded.	Esses critérios não garantem o comportamento físico de todas as placas. As diferenças de XBAR e memória nunca são avaliadas.	这些判断标准不能保证所有显卡的物理表现。XBAR 和显存的差值仅供显示，不参与评估。	這些判斷標準無法保證所有顯示卡的實體表現。XBAR 和顯示記憶體的差值僅供顯示，不參與評估。
+\sClock bin\s	\sPasso de clock\s	\s频率步长\s	\s時脈步階\s
+\sDevice clock bin unavailable; no gap severity is claimed.	\sPasso de clock indisponível. Sem avaliação da gravidade da diferença.	\s无法获取频率步长，无法评估差值的严重程度。	\s無法取得時脈步階，無法評估差值的嚴重程度。
+\sVerdict held by median-noise hysteresis.	\sAvaliação mantida pela histerese do ruído da mediana.	\s因中位数噪声迟滞而保留评估。	\s因中位數雜訊遲滯而保留評估。
+\sShown divided by\s	\sExibido com divisão por\s	\s此处除以\s	\s此處除以\s
+, as the tile is.	, assim como no cartão.	，与卡片一致。	，與卡片一致。
+measured: checking B	medido: verificando B	实测：正在检查 B	實測：正在檢查 B
+measured: none (B = A)	sem medição (B = A)	实测：无（B = A）	實測：無（B = A）
+measured: same as A	medido: igual a A	实测：与 A 相同	實測：與 A 相同
+last\s	último\s	上次\s	上次\s
+\s· checking	\s· verificando	\s· 检查中	\s· 檢查中
+\s· same as A	\s· igual a A	\s· 与 A 相同	\s· 與 A 相同
+\s· unproven	\s· não verificado	\s· 未验证	\s· 未驗證
+\s· settling	\s· estabilizando	\s· 稳定中	\s· 穩定中
+\s· clock moving	\s· clock variando	\s· 频率变化中	\s· 時脈變化中
+\s· not refreshing	\s· sem atualizar	\s· 未刷新	\s· 未更新
+\s· load unread	\s· carga não lida	\s· 未读取负载	\s· 未讀取負載
+\s· stale	\s· antigo	\s· 已过期	\s· 已過期
+\s· read failed	\s· falha na leitura	\s· 读取失败	\s· 讀取失敗
+\s· varying	\s· variável	\s· 波动	\s· 波動
+\s· steady at load	\s· estável sob carga	\s· 负载下稳定	\s· 負載下穩定
+\s· load %.0f %%	\s· carga %.0f %%	\s· 负载 %.0f %%	\s· 負載 %.0f %%
+\s· vs A %.0f	\s· vs. A %.0f	\s· 对比 A %.0f	\s· 對照 A %.0f
+measured: not read yet	medido: sem leitura	实测：尚未读取	實測：尚未讀取
+\s· load 100 %	\s· carga 100 %	\s· 负载 100 %	\s· 負載 100 %
+\s· vs A 0000	\s· vs. A 0000	\s· 对比 A 0000	\s· 對照 A 0000
+No private clock reading yet.	Ainda não há leitura privada de clock.	尚无私有频率读数。	尚無私有時脈讀數。
+. The private clock getter is the only source these tiles use for a measured clock.	. Os cartões usam apenas a função privada de clock para mostrar uma medição.	。这些卡片仅使用私有频率接口获取实测频率。	。這些卡片僅使用私有時脈介面取得實測時脈。
+This tile has no figure on this card, so there is nothing to pair a measurement with.	Este cartão não tem valor para esta GPU. Não há com o que comparar a medição.	此 GPU 在此卡片上没有读数，无法与测量值配对。	此 GPU 在此卡片上沒有讀數，無法與量測值配對。
+No row on this card is CONFIRMED as the core clock (GPC or GPC2CLK) with both arrays non-zero in this reading. Names are earned per card; see ALL CLOCK DOMAINS.	Nesta leitura nenhuma linha com as duas matrizes diferentes de zero foi confirmada como clock do núcleo (GPC ou GPC2CLK). A confirmação depende da placa. Consulte Todos os domínios de clock.	本次读取中，没有在两个数组中均为非零且已确认为核心频率（GPC 或 GPC2CLK）的行。名称按显卡确认，参见“全部频率域”。	本次讀取中，沒有在兩個陣列中均為非零且已確認為核心時脈（GPC 或 GPC2CLK）的列。名稱依顯示卡確認，請參閱「全部時脈域」。
+\sis empty or absent in this reading.	\svazio ou ausente nesta leitura.	\s在本次读取中为空或缺失。	\s在本次讀取中為空或缺失。
+No row on this card is CONFIRMED as MEM with both arrays non-zero.	Nenhuma linha desta placa foi confirmada como MEM com as duas matrizes diferentes de zero.	此卡上没有在两个数组中均为非零且已确认为 MEM 的行。	此卡上沒有在兩個陣列中均為非零且已確認為 MEM 的列。
+none this time	sem leitura atual	本次无读数	本次無讀數
+The number above is the driver's current clock,\s	O número acima é o clock atual do driver,\s	上方数值为驱动当前频率，	上方數值為驅動程式目前時脈，
+\s(public NVAPI, or private array A where that is missing). On one TITAN RTX, NVML and GPU-Z showed this same programmed figure.	\s(NVAPI pública ou, na falta dela, matriz privada A). Em uma TITAN RTX, NVML e GPU-Z mostraram esse mesmo valor programado.	（来自公开 NVAPI，如不可用则取私有数组 A）。在一张 TITAN RTX 上，NVML 和 GPU-Z 均显示了相同的设定值。	（來自公開 NVAPI，無法取得時則取私有陣列 A）。在一張 TITAN RTX 上，NVML 和 GPU-Z 均顯示了相同的設定值。
+The number above is array A of private domain\s	O número acima vem da matriz A do domínio privado\s	上方数值为数组 A，来自私有域\s	上方數值為陣列 A，來自私有域\s
+The number above is the driver's current memory clock (	O número acima é o clock de memória atual do driver (	上方数值为驱动当前显存频率 (	上方數值為驅動程式目前顯示記憶體時脈 (
+, raw driver units	, unidades brutas do driver	，驱动原始单位	，驅動程式原始單位
+Row: private domain\s	Linha do domínio privado\s	所在私有域\s	所在私有域\s
+\s(a 2CLK row, halved to core MHz here)	\s(linha 2CLK, dividida por dois para obter MHz do núcleo)	（2CLK 行，此处减半以得到核心 MHz）	（2CLK 列，此處減半以得到核心 MHz）
+A (programmed)\s\s	A (programado)\s\s	A（设定值）\s\s	A（設定值）\s\s
+B (second array)\s\s	B (segunda matriz)\s\s	B（第二数组）\s\s	B（第二陣列）\s\s
+Memory clock differences are shown in MHz. Memory bin spacing is unknown, and on one TITAN RTX the two memory arrays differed by a fixed -6.8 MHz (raw) in every state, loaded or idle - so a memory Δ is not by itself a lower memory clock.	Diferenças de clock de memória são exibidas em MHz. O passo da memória é desconhecido. Em uma TITAN RTX, as duas matrizes de memória divergiram em -6,8 MHz (brutos) em todos os estados, sob carga ou em repouso. Uma diferença por si só não indica um clock de memória menor.	显存频率差值以 MHz 显示。显存步长未知。在一张 TITAN RTX 上，两个显存数组在所有状态下（无论负载或空闲）均相差 -6.8 MHz（原始值），因此显存差值本身不能说明显存频率较低。	顯示記憶體時脈差值以 MHz 顯示。記憶體步階未知。在一張 TITAN RTX 上，兩個記憶體陣列在所有狀態下（無論負載或閒置）均相差 -6.8 MHz（原始值），因此差值本身無法說明記憶體時脈較低。
+. Shown, never judged: XBAR follows the core clock, and its own clock bin is not known here.	. Apenas exibição. O XBAR segue o núcleo e seu próprio passo de clock é desconhecido.	。XBAR 跟随核心频率，且其自身步长未知，因此只显示不评估。	。XBAR 跟隨核心時脈，且其自身步階未知，因此只顯示不評估。
+\sbins of\s	\spassos de\s	\s步，每步\s	\s步，每步\s
+\sMHz (this card's clock step)	\sMHz (passo de clock desta placa)	\sMHz（此卡频率步长）	\sMHz（此卡時脈步階）
+. Clock Monitor needs an independent measurement of this card's clock step to grade this difference.	. Para avaliar a diferença, é preciso medir o passo de clock desta placa de forma independente.	。需单独测量此卡的频率步长才能评估差值。	。需單獨量測此卡的時脈步階才能評估差值。
+B turning back on its own - up after down, or down after up - while A holds still, to a value A never reported, after its first\s	uma inversão independente de B (subir após cair ou cair após subir) com A estável, até um valor que A nunca indicou, depois dos primeiros\s	在 A 保持不变时，B 独立反向变化（先降后升或先升后降）至 A 从未报告的值，且在最初的\s	在 A 維持不變時，B 獨立反向變化（先降後升或先升後降）至 A 從未回報的值，且在最初的\s
+\smoves since A last changed (a copy of A a few reads late, offset or smoothed, only moves one way by then)	\smovimentos desde a última mudança de A. Uma cópia de A atrasada, deslocada ou suavizada só seguiria uma direção nesse ponto	\s次变化之后（从 A 上次变化时算起，此时滞后、偏移或平滑的 A 副本只会沿一个方向变化）	\s次變化之後（從 A 上次變化時算起，此時延遲、偏移或平滑的 A 副本只會沿一個方向變化）
+B counts as measured on this card: while A held still it turned back on its own\s	B conta como medição nesta placa. Com A estável, B inverteu o sentido sozinho\s	本卡上 B 视为实测值。A 不变时，B 独立反向变化了\s	本卡上 B 視為實測值。A 不變時，B 獨立反向變化了\s
+\stimes, to values A never reported (	\svezes e atingiu valores que A nunca indicou (	\s次，到达 A 从未报告的值（共\s	\s次，到達 A 從未回報的值（共\s
+\sreadings).	\sleituras).	\s次读数）。	\s次讀數）。
+Checking whether B is a counter on this card. What counts is\s	Verificando se B é um contador nesta placa. O critério é\s	正在检查本卡上的 B 是否为计数器。判断条件为	正在檢查本卡上的 B 是否為計數器。判斷條件為
+\sof\s	\sde\s	\s/\s	\s/\s
+\sso far,\s	\saté agora em\s	\s次符合要求，共\s	\s次符合要求，共\s
+B has equalled A exactly in the last\s	B foi idêntico a A nas últimas\s	B 与 A 完全相同，已持续\s	B 與 A 完全相同，已持續\s
+\sreadings while A held still, so it cannot yet be told apart from a copy of A. If A changes and B follows it exactly, that is what this says.	\sleituras com A estável. Ainda não se distingue B de uma cópia de A. Se A mudar e B acompanhar exatamente, esse será o diagnóstico.	\s次读数，期间 A 不变，因此仍无法区分 B 是否只是 A 的副本。若 A 变化时 B 完全跟随，则可判定为副本。	\s次讀數，期間 A 不變，因此仍無法區分 B 是否只是 A 的副本。若 A 變化時 B 完全跟隨，則可判定為副本。
+B equals A exactly right now, through a change of A (	B está idêntico a A, mesmo após uma mudança de A (	目前 B 与 A 完全相同，包括 A 发生变化时（	目前 B 與 A 完全相同，包括 A 發生變化時（
+\sreadings), although it turned back on its own\s	\sleituras), embora tenha invertido o sentido sozinho\s	\s次读数）。虽然先前独立反向变化了\s	\s次讀數）。雖然先前獨立反向變化了\s
+\stimes earlier; no measured number is shown while it copies A.	\svezes antes. Não se mostra medição enquanto B copia A.	\s次，但在 B 复制 A 时不显示实测值。	\s次，但在 B 複製 A 時不顯示實測值。
+\sreadings, through a change of A, so on this card it has not shown itself to be an independent measurement and no measured clock is shown (GK104/GM107 did this in every tested state).	\sleituras, mesmo após uma mudança de A. B não demonstrou ser uma medição independente nesta placa e nenhum clock medido é exibido. O mesmo ocorreu em todos os estados testados no GK104/GM107.	\s次读数，期间 A 曾发生变化。因此 B 尚未证明是独立测量值，不显示实测频率（GK104/GM107 的所有已测试状态均如此）。	\s次讀數，期間 A 曾發生變化。因此 B 尚未證明是獨立量測值，不顯示實測時脈（GK104/GM107 的所有已測試狀態均如此）。
+B equals A right now, and has not yet shown what counts -\s	B é igual a A agora. Ainda não demonstrou\s	目前 B 等于 A。仍未满足以下条件：	目前 B 等於 A。仍未符合以下條件：
+B differs from A, but has not yet shown what counts -\s	B difere de A. Ainda não demonstrou\s	B 不同于 A。仍未满足以下条件：	B 不同於 A。仍未符合以下條件：
+\sin\s	\sem\s	\s次符合要求，共\s	\s次符合要求，共\s
+\sreadings)	\sleituras)	\s次读数）	\s次讀數）
+\s- so it is shown as unproven, not as a measurement.	. Por isso é exibido como não verificado, sem afirmar que seja uma medição.	，因此标记为未验证，不作为实测值显示。	，因此標記為未驗證，不作為實測值顯示。
+The private clock read failed this time; the last good\s	Falha na leitura privada de clock. A última leitura válida\s	本次私有频率读取失败。上次有效的	本次私有時脈讀取失敗。上次有效的
+values are shown as "last"	aparece como “último”	读数显示为“上次”	讀數顯示為「上次」
+state is kept	é mantida	状态将保留	狀態將保留
+, not judged, for up to\s	, sem avaliação, por até\s	，不进行评估，最长保留\s	，不進行評估，最長保留\s
+\ss.	\ss.	\s秒。	\s秒。
+Not judged: the latest driver read failed; these are the last good values.	Sem avaliação. A última leitura do driver falhou. São exibidos os últimos valores válidos.	不评估。最近一次驱动读取失败，显示上次有效值。	不評估。最近一次驅動程式讀取失敗，顯示上次有效值。
+Not coloured: within the last\s	Sem cor. Nas últimas\s	未着色。最近\s	未著色。最近\s
+\sreadings Δ ran\s	\sleituras, Δ variou de\s	\s次读数中，Δ 从\s	\s次讀數中，Δ 從\s
+\sto\s	\sa\s	\s到\s	\s到\s
+\sMHz, more than one bin apart.	\sMHz, mais de um passo de diferença.	\sMHz，跨度超过一步。	\sMHz，跨度超過一步。
+Judged over the last\s	Avaliação nas últimas\s	依据最近\s	依據最近\s
+\sreadings at\s	\sleituras com\s	\s次读数进行评估，负载为\s	\s次讀數進行評估，負載為\s
+\sMHz, median\s	\sMHz, mediana\s	\sMHz，中位数\s	\sMHz，中位數\s
+Red	Vermelho	红色	紅色
+Amber	Âmbar	琥珀色	琥珀色
+\sis HELD: the median crossed the\s	\smantido. A mediana já ultrapassou o limite de\s	保持不变。中位数先前已越过\s	維持不變。中位數先前已越過\s
+\sMHz edge earlier and has not fallen\s	\sMHz e ainda não voltou mais de\s	\sMHz 阈值，回落幅度尚不足\s	\sMHz 閾值，回落幅度尚不足\s
+\sMHz back past it (the tolerance plus three standard errors of the median, the widest seen while held), so the colour does not flicker on the edge.	\sMHz além dele (tolerância mais três erros padrão da mediana, maior margem vista durante a retenção). Assim a cor não pisca perto do limite.	\sMHz（容差加上中位数标准误差的三倍，取保持期间的最大值），以避免颜色在阈值附近闪烁。	\sMHz（容差加上中位數標準誤差的三倍，取保持期間的最大值），以避免顏色在閾值附近閃爍。
+Not judged yet: needs\s	Ainda sem avaliação. São necessárias\s	尚不评估。需要\s	尚不評估。需要\s
+\sreadings at >=\s	\sleituras com carga de pelo menos\s	\s次读数，负载至少为\s	\s次讀數，負載至少為\s
+\s%) with A unchanged, after B has refreshed\s	\s%) com A estável e após B atualizar\s	\s% 才退出），且 A 保持不变，B 已刷新\s	\s% 才退出），且 A 維持不變，B 已更新\s
+\stimes since A last changed (on one TU102, B trailed a clock change by 1-2 s).	\svezes desde a última mudança de A. Em um TU102, B levou de 1 a 2 s para acompanhar a mudança de clock.	\s次（自 A 最近一次变化起算，在一张 TU102 上 B 比频率变化滞后 1 到 2 秒）。	\s次（自 A 最近一次變化起算，在一張 TU102 上 B 比時脈變化延遲 1 到 2 秒）。
+Not judged: the programmed clock keeps changing (GPU Boost moving between bins), so there is no steady target to compare B with.	Sem avaliação. O clock programado muda constantemente quando o GPU Boost alterna entre passos e falta um alvo estável para comparar com B.	不评估。设定频率持续变化（GPU Boost 在不同频率档位间切换），无法提供稳定目标与 B 比较。	不評估。設定時脈持續變化（GPU Boost 在不同時脈檔位間切換），無法提供穩定目標與 B 比較。
+Not judged: B has not changed in\s	Sem avaliação. B não mudou em\s	不评估。B 已连续\s	不評估。B 已連續\s
+\sor more readings while A held still, so it may not be refreshing.	\sou mais leituras com A estável. É possível que não esteja atualizando.	\s次或更多次读数不变，期间 A 保持稳定，B 可能未刷新。	\s次或更多次讀數不變，期間 A 維持穩定，B 可能未更新。
+Not judged below\s	Sem avaliação com carga abaixo de\s	不评估。负载低于\s	不評估。負載低於\s
+\s%) - chosen thresholds. At idle the clock gates between bursts and B reads low (one TU102 read 470-573 MHz at a 1350 MHz lock).	\s%). Esses limites foram escolhidos. Em repouso, o clock é interrompido entre picos e B apresenta valores baixos. Em um TU102, a leitura foi de 470 a 573 MHz com trava de 1350 MHz.	\s% 才退出）。这些阈值为人为设定。空闲时，只在突发任务间关闭时钟就会使 B 偏低（一张 TU102 锁定 1350 MHz 时读数为 470 至 573 MHz）。	\s% 才退出）。這些閾值為人為設定。閒置時，只在突發工作間關閉時脈就會使 B 偏低（一張 TU102 鎖定 1350 MHz 時讀數為 470 至 573 MHz）。
+Not judged: GPU load is unavailable in this reading.	Sem avaliação. A carga da GPU não está disponível nesta leitura.	不评估。本次读取无法获取 GPU 负载。	不評估。本次讀取無法取得 GPU 負載。
+Not judged: this row's A (	Sem avaliação. O valor A desta linha (	不评估。此行的 A（	不評估。此列的 A（
+) differs from the number above (	) difere do número acima (	）与上方数值（	）與上方數值（
+None	Nenhum	无	無
+) by\s	) em\s	）相差\s	）相差\s
+\sMHz or more, so Δ is against A.	\sMHz ou mais. Δ usa A como referência.	\sMHz 或以上，因此 Δ 以 A 为基准。	\sMHz 或以上，因此 Δ 以 A 為基準。
+Colour, from the median of up to\s	A cor usa a mediana de até\s	颜色取决于最多\s	顏色取決於最多\s
+\sreadings at load under one A: plain = within one clock bin, amber = one bin or more, red = three or more, either sign (above the programmed clock counts too),\s	\sleituras sob carga com A estável. Cor normal indica menos de um passo, âmbar indica pelo menos um e vermelho pelo menos três, para mais ou para menos. Uma diferença de até\s	\s次 A 不变时的负载读数中位数。普通色表示不到一步，琥珀色表示至少一步，红色表示至少三步。高于或低于设定频率均计入。距离阈值不超过\s	\s次 A 不變時的負載讀數中位數。普通色表示不到一步，琥珀色表示至少一步，紅色表示至少三步。高於或低於設定時脈均計入。距離閾值不超過\s
+\sMHz short of an edge counting as reaching it; a colour once reached is held until the median falls clearly back past its edge, and says so; dim = not judged. B behaved as a physical counter on one TITAN RTX (TU102); elsewhere 'measured' means B passed the check above, not a calibrated instrument.	\sMHz do limite conta como atingi-lo. A cor se mantém até que a mediana fique claramente abaixo do limite, com indicação dessa retenção. Cor fraca significa que não houve avaliação. B se comportou como contador físico em uma TITAN RTX (TU102). Nas demais placas, “medido” indica que B passou no teste acima e não pressupõe um instrumento calibrado.	\sMHz 也算达到阈值。颜色将保持至中位数明显回落到阈值以内，并注明保持状态。暗色表示未评估。在一张 TITAN RTX（TU102）上，B 表现为物理计数器。其他显卡上的“实测”仅表示 B 通过了上述检查，并非经过校准的仪器测量。	\sMHz 也算達到閾值。顏色將維持至中位數明顯回落到閾值以內，並註明保持狀態。暗色表示未評估。在一張 TITAN RTX（TU102）上，B 表現為實體計數器。其他顯示卡上的「實測」僅表示 B 通過了上述檢查，並非經過校準的儀器量測。
+load with A unchanged: Δ\s	de carga com A estável. Δ\s	，A 不变。Δ\s	，A 不變。Δ\s
+load (a chosen threshold; once reached, the load counts until it drops below\s	de carga (limite escolhido, válido até a carga cair abaixo de\s	（人为设定的阈值，达到后负载低于\s	（人為設定的閾值，達到後負載低於\s
+load (	de carga (	（当前\s	（目前\s
+now; a load once reached counts until it drops below\s	agora. Ao atingir o limite, a carga conta até cair abaixo de\s	，达到阈值后负载低于\s	，達到閾值後負載低於\s
+bad	ruim	偏差过大	偏差過大
+warn	atenção	警告	警告
+ok	normal	正常	正常
+varying	variável	波动	波動
+checking	verificando	检查中	檢查中
+mirror	cópia de A	A 的副本	A 的副本
+same	igual a A	与 A 相同	與 A 相同
+measured	medido	实测	實測
+unproven	não verificado	未验证	未驗證
+settling	estabilizando	稳定中	穩定中
+load start	início da carga	开始负载	開始負載
+moving	variando	频率变化中	時脈變化中
+stuck	sem atualizar	未刷新	未更新
+load unread	carga não lida	未读取负载	未讀取負載
+judged	avaliado	已评估	已評估
+light	carga leve	轻载	輕載
+unpaired	sem par	未配对	未配對

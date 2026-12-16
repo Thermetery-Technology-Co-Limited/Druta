@@ -12,6 +12,9 @@ namespace druta::ui {
 struct ShuntViewState {
     ShuntConfig config;
     ShuntCorrection correction;
+    // Session-only display preference. Daily always uses the configured model.
+    bool monitor_raw = false;
+    const ShuntCorrection& monitor_correction() const;
     bool open = false;
     bool dirty = false;
     bool save_requested = false;

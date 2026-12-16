@@ -1,6 +1,7 @@
 /* Druta - Copyright (C) 2026 Thermetery Technology Co Limited
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "timings_view.h"
+#include "translations.h"
 #include "classic_layout.h"
 #include <imgui.h>
 #include <imgui_internal.h>
@@ -90,7 +91,7 @@ TimingsHelperSuggestion suggest_timing_helper(const TimingHelperConfigPaths* pat
     for(const auto& base:{env(L"LOCALAPPDATA"),env(L"PROGRAMFILES"),env(L"PROGRAMFILES(X86)"),home.empty()?std::wstring():home+L"\\Desktop",home.empty()?std::wstring():home+L"\\Downloads",home})if(!base.empty()){auto path=executable(base+L"\\nvtune\\nvtune.exe");if(!path.empty())return result(path,"nvtune found in an install location");}
     std::vector<wchar_t> found(32768); const DWORD count=SearchPathW(nullptr,L"nvtune.exe",nullptr,static_cast<DWORD>(found.size()),found.data(),nullptr);
     if (count && count<found.size()) { auto path=executable(std::wstring(found.data(),count)); if (!path.empty()) return result(path,"nvtune found on PATH"); }
-    return result({},"Choose an installed nvtune.exe to read memory timings");
+    return result({},tr("Choose an installed nvtune.exe to read memory timings"));
 }
 void sync_timings_view(TimingsViewState& state,const TimingViewData* data,std::uint64_t generation) {
     if (!state.initialized || state.generation!=generation) { const auto registered=state.helper_registration_present;const auto armed=state.classic_auto_capture;auto note=std::move(state.helper_registration_message);
@@ -101,7 +102,7 @@ void sync_timings_view(TimingsViewState& state,const TimingViewData* data,std::u
     if(data){
         if((!state.observed_helper.empty()&&state.observed_helper!=data->helper_path)||
             (!state.observed_token.empty()&&!data->helper_token.empty()&&state.observed_token!=data->helper_token)){
-            state.staged.clear();state.field.clear();state.message="Timing helper changed; staged fields cleared.";
+            state.staged.clear();state.field.clear();state.message=tr("Timing helper changed; staged fields cleared.");
             state.captures.clear();state.filed_signature.clear();
         }
         state.observed_helper=data->helper_path;state.observed_token=data->helper_token;
@@ -134,14 +135,14 @@ bool select_timing_field(TimingsViewState& state,const TimingViewData& data,cons
     if(staged!=state.staged.end())state.value=staged->value;return true;
 }
 bool stage_timing_field(TimingsViewState& state,const TimingViewData& data,const std::string& name,uint32_t value){
-    const auto* f=field(data,name);if(!f||!editable(data,*f)||value>f->maximum){state.message="Field cannot be staged from this capture.";return false;}
+    const auto* f=field(data,name);if(!f||!editable(data,*f)||value>f->maximum){state.message=tr("Field cannot be staged from this capture.");return false;}
     auto staged=state.staged;const auto found=std::find_if(staged.begin(),staged.end(),[&](const auto& r){return r.field==name;});
     if(found==staged.end())staged.push_back({name,value});else found->value=value;
-    std::sort(staged.begin(),staged.end(),[](const auto& a,const auto& b){return a.field<b.field;});state.staged=std::move(staged);state.message="Staged locally; preview the whole selection before Apply.";return true;
+    std::sort(staged.begin(),staged.end(),[](const auto& a,const auto& b){return a.field<b.field;});state.staged=std::move(staged);state.message=tr("Staged locally; preview the whole selection before Apply.");return true;
 }
 bool edit_timing_cell(TimingsViewState& state,const TimingViewData& data,const std::string& name,uint32_t value){
     const auto* f=field(data,name);const auto* w=f?word(data,*f):nullptr;
-    if(!f||!w||!editable(data,*f)||f->lo>f->hi||f->hi>=32){state.message="Field cannot be staged from this capture.";return false;}
+    if(!f||!w||!editable(data,*f)||f->lo>f->hi||f->hi>=32){state.message=tr("Field cannot be staged from this capture.");return false;}
     if(value==((w->value>>f->lo)&f->maximum)){
         const auto found=std::find_if(state.staged.begin(),state.staged.end(),[&](const auto& r){return r.field==name;});
         if(found==state.staged.end())return false;
@@ -153,7 +154,7 @@ void note_timing_profile(TimingsViewState& state,std::string message,bool ok){
     state.profile_status=message;state.profile_status_ok=ok;state.message=std::move(message);
 }
 void note_timing_profile_saved(TimingsViewState& state,bool ok,const std::string& path,const std::string& error){
-    note_timing_profile(state,ok?"Saved timing profile: "+path:error,ok);
+    note_timing_profile(state,ok?tr("Saved timing profile: ")+path:error,ok);
 }
 std::size_t timing_pending_changes(const TimingsViewState& state,const TimingViewData& data){
     return static_cast<std::size_t>(std::count_if(state.staged.begin(),state.staged.end(),[&](const TimingRequest& r){
@@ -237,13 +238,13 @@ std::string classic_timing_result(const TimingsViewState& state,const TimingView
     return classic_timing_result(data);
 }
 std::string classic_timing_profile_refusal(const TimingsViewState& state,const TimingViewData* data,bool save){
-    if(state.read_in_flight||(data&&data->capture_running))return "Wait for the timing capture to finish.";
-    if(!data||!data->snapshot.ok)return "Read memory timings before saving or loading a profile.";
+    if(state.read_in_flight||(data&&data->capture_running))return tr("Wait for the timing capture to finish.");
+    if(!data||!data->snapshot.ok)return tr("Read memory timings before saving or loading a profile.");
     if(!save)return {};
     // Released 1.9.1 timingprofiles.make_profile, on this build's band rule
     // (the one the session's save checks again on its fresh capture).
-    if(!timing_layout_known(data->snapshot.codename))return "raw register snapshots have no confirmed timing layout; capture decoded timings first";
-    if(!data->snapshot.top_band)return "capture is not in the top memory band; capture performance timings before saving";
+    if(!timing_layout_known(data->snapshot.codename))return tr("raw register snapshots have no confirmed timing layout; capture decoded timings first");
+    if(!data->snapshot.top_band)return tr("capture is not in the top memory band; capture performance timings before saving");
     return {};
 }
 TimingProfileDialog classic_timing_profile_dialog(bool save,const std::wstring& library){
@@ -255,8 +256,8 @@ TimingProfileDialog classic_timing_profile_dialog(bool save,const std::wstring& 
 TimingTone classic_timing_result_tone(const TimingViewData& data){return data.message_ok?TimingTone::good:TimingTone::bad;}
 TimingPlanLine classic_timing_plan(const TimingsViewState& state,const TimingViewData& data){
     // A failed read says only that nothing is staged.
-    if(state.staged.empty())return {!data.snapshot.ok&&!data.snapshot.message.empty()?"no edits staged":"no edits - every cell matches the register",TimingTone::text};
-    if(!data.snapshot.ok)return {"Timing readback unavailable; staged edits are preserved. Capture again before Apply.",TimingTone::warn};
+    if(state.staged.empty())return {!data.snapshot.ok&&!data.snapshot.message.empty()?tr("no edits staged"):tr("no edits - every cell matches the register"),TimingTone::text};
+    if(!data.snapshot.ok)return {tr("Timing readback unavailable; staged edits are preserved. Capture again before Apply."),TimingTone::warn};
     const auto& preview=data.batch_preview;
     const auto same=[](const TimingRequest& a,const TimingRequest& b){return a.field==b.field&&a.value==b.value;};
     // The explicit preview checked exactly these edits (the same test Apply uses).
@@ -280,7 +281,7 @@ TimingPlanLine classic_timing_plan(const TimingsViewState& state,const TimingVie
         const auto old=(w->value>>f->lo)&f->maximum;if(old!=r.value)bits.push_back(r.field+" "+std::to_string(old)+"->"+std::to_string(r.value));
     }
     std::string summary;
-    if(bits.empty())summary="nothing to write - every field already holds that value";
+    if(bits.empty())summary=tr("nothing to write - every field already holds that value");
     else{summary=std::to_string(bits.size())+" field(s): ";for(size_t i=0;i<bits.size();++i)summary+=(i?", ":"")+bits[i];
         if(!regs.empty())summary+="   ["+regs+"]";}
     if(refused)return {"REFUSED:\n  - "+preview->message+"\n\n"+summary,TimingTone::bad};
@@ -367,20 +368,20 @@ struct ReleasedTableColours {
 };
 // Native raw capture diagnostic; shared by Focused and Classic unchanged.
 void draw_raw_diagnostic(const TimingSnapshot& diagnostic){
-    ImGui::TextWrapped("Raw capture diagnostic (does not authorize timing writes): %s",diagnostic.message.c_str());
-    if(diagnostic.pstate_before&&diagnostic.pstate_after)ImGui::Text("Observed P-state: P%u to P%u",*diagnostic.pstate_before,*diagnostic.pstate_after);
-    if(ImGui::CollapsingHeader("Inspect raw capture diagnostic")){
-        ImGui::Text("Captured adapter: %s | %s",diagnostic.slot.c_str(),diagnostic.codename.c_str());
-        ImGui::Text("Memory stable: %s | current top band: %s",diagnostic.memory_clock_stable?"yes":"unconfirmed",diagnostic.top_band?"yes":"not established");
+    ImGui::TextWrapped(tr("Raw capture diagnostic (does not authorize timing writes): %s"),diagnostic.message.c_str());
+    if(diagnostic.pstate_before&&diagnostic.pstate_after)ImGui::Text(tr("Observed P-state: P%u to P%u"),*diagnostic.pstate_before,*diagnostic.pstate_after);
+    if(ImGui::CollapsingHeader(tr_label("Inspect raw capture diagnostic"))){
+        ImGui::Text(tr("Captured adapter: %s | %s"),diagnostic.slot.c_str(),diagnostic.codename.c_str());
+        ImGui::Text(tr("Memory stable: %s | current top band: %s"),diagnostic.memory_clock_stable?tr("yes"):tr("unconfirmed"),diagnostic.top_band?tr("yes"):tr("not established"));
         const auto observation=[](const char* label,const auto& before,const auto& after,const char* units){
             if(before&&after)ImGui::Text("%s: %lld -> %lld %s",label,static_cast<long long>(*before),static_cast<long long>(*after),units);
-            else ImGui::Text("%s: unavailable",label);
+            else ImGui::Text(tr("%s: unavailable"),label);
         };
-        observation("Memory clock",diagnostic.memory_before_mhz,diagnostic.memory_after_mhz,"MHz");
-        observation("Memory offset request",diagnostic.offset_before,diagnostic.offset_after,"raw driver units");
-        ImGui::TextWrapped("Read-only captured values. This panel never replaces the qualified editor capture or stages fields.");
+        observation(tr("Memory clock"),diagnostic.memory_before_mhz,diagnostic.memory_after_mhz,"MHz");
+        observation(tr("Memory offset request"),diagnostic.offset_before,diagnostic.offset_after,tr("raw driver units"));
+        ImGui::TextWrapped(tr("Read-only captured values. This panel never replaces the qualified editor capture or stages fields."));
         if(ImGui::BeginTable("capture_diagnostic_words",4,ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY,ImVec2(0,160))){
-            ImGui::TableSetupColumn("Register");ImGui::TableSetupColumn("Address");ImGui::TableSetupColumn("Captured raw value");ImGui::TableSetupColumn("Evidence");ImGui::TableHeadersRow();
+            ImGui::TableSetupColumn(tr("Register"));ImGui::TableSetupColumn(tr("Address"));ImGui::TableSetupColumn(tr("Captured raw value"));ImGui::TableSetupColumn(tr("Evidence"));ImGui::TableHeadersRow();
             for(const auto& row:diagnostic.broadcast){ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);ImGui::TextUnformatted(row.name.c_str());
                 ImGui::TableSetColumnIndex(1);ImGui::Text("0x%08X",row.offset);ImGui::TableSetColumnIndex(2);ImGui::Text("0x%08X",row.value);
                 ImGui::TableSetColumnIndex(3);ImGui::TextUnformatted(row.confidence.c_str());}
@@ -390,7 +391,7 @@ void draw_raw_diagnostic(const TimingSnapshot& diagnostic){
 }
 // Released 1.9.1 mem_hint: an enumerated state of THIS card, or a phrase.
 std::string memory_hint(const TimingSnapshot& s,int from_top){
-    if(s.memory_states.empty())return "the top memory state";
+    if(s.memory_states.empty())return tr("the top memory state");
     const auto n=static_cast<int>(s.memory_states.size());
     const auto clock=s.memory_states[static_cast<size_t>(n-from_top>=0?n-from_top:n-1)];
     const auto& div=s.diagnostic_evidence.memory_clock_divisor;
@@ -423,21 +424,21 @@ void draw_header_box(const TimingSnapshot& snapshot,float height){
 void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool busy,bool unlocked,TimingsViewOutput& out){
     // Released 1.9.1 add_text items: frame-height lines.
     ImGui::Dummy(ImVec2(0,classic_px(6)));
-    frame_wrapped(kBad,"EDIT TIMINGS  \u00b7  writes to the memory controller");
-    frame_wrapped(kBad,kWriteWarn,page_wrap());
-    frame_wrapped(kDim,"Edit the 'new value' column in the table below. A cell is green while it matches the register and red once it does "
-        "not; only red rows are written.",page_wrap());
+    frame_wrapped(kBad,tr("EDIT TIMINGS  \u00b7  writes to the memory controller"));
+    frame_wrapped(kBad,tr(kWriteWarn),page_wrap());
+    frame_wrapped(kDim,tr("Edit the 'new value' column in the table below. A cell is green while it matches the register and red once it does "
+        "not; only red rows are written."),page_wrap());
     ImGui::Dummy(ImVec2(0,classic_px(4)));
     // tw_plan: one line in the released format, the preview's verdict on it.
     const auto plan=classic_timing_plan(state,data);
     frame_wrapped(tone_colour(plan.tone),plan.text,page_wrap());
     // Native-only: drop one staged field, kept under a closed node.
-    if(!state.staged.empty()&&ImGui::TreeNode("Staged fields###tw_staged")){
+    if(!state.staged.empty()&&ImGui::TreeNode(tr_label("Staged fields###tw_staged"))){
         for(size_t i=0;i<state.staged.size();++i){const auto& r=state.staged[i];ImGui::PushID(static_cast<int>(i));
             const auto* f=field(data,r.field);const auto* w=f?word(data,*f):nullptr;
             if(f&&w&&f->lo<=f->hi&&f->hi<32)ImGui::Text("%s: %u -> %u",r.field.c_str(),(w->value>>f->lo)&f->maximum,r.value);
-            else ImGui::TextColored(kWarn,"%s: -- -> %u (refresh required)",r.field.c_str(),r.value);
-            ImGui::SameLine();if(ImGui::SmallButton("Remove")){state.staged.erase(state.staged.begin()+static_cast<std::ptrdiff_t>(i));ImGui::PopID();break;}ImGui::PopID();
+            else ImGui::TextColored(kWarn,tr("%s: -- -> %u (refresh required)"),r.field.c_str(),r.value);
+            ImGui::SameLine();if(ImGui::SmallButton(tr_label("Remove"))){state.staged.erase(state.staged.begin()+static_cast<std::ptrdiff_t>(i));ImGui::PopID();break;}ImGui::PopID();
         }
         ImGui::TreePop();
     }
@@ -449,8 +450,8 @@ void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool bus
     // Released 1.9.1 tw_button: red, and counting, exactly while it would
     // write; neutral otherwise. The label keeps one ID as its count changes.
     const auto changes=timing_pending_changes(state,data);
-    const std::string apply_label=(changes?"Apply "+std::to_string(changes)+" change(s) to the memory controller":
-        std::string("Apply to memory controller"))+"###tw_apply";
+    const std::string apply_label=(changes?tr("Apply ")+std::to_string(changes)+tr(" change(s) to the memory controller"):
+        std::string(tr("Apply to memory controller")))+"###tw_apply";
     if(changes){ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(122/255.f,30/255.f,34/255.f,1));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(160/255.f,40/255.f,45/255.f,1));
         ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(190/255.f,50/255.f,55/255.f,1));
@@ -461,33 +462,33 @@ void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool bus
     const bool idle=state.staged.empty();
     ImGui::BeginDisabled(!idle&&!can_apply_timing_batch(state,&data,busy,unlocked));
     if(ImGui::Button(apply_label.c_str(),ImVec2(classic_px(260),0))){
-        if(idle){if(!unlocked)out.classic_log.push_back({"locked - tick 'Unlock controls' first",false});}
+        if(idle){if(!unlocked)out.classic_log.push_back({tr("locked - tick 'Unlock controls' first"),false});}
         else{auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
             Command c{};c.operation=Command::Operation::timings_apply_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}}
     ImGui::EndDisabled();
     if(changes)ImGui::PopStyleColor(4);
-    tip("Writes the staged (red) rows. Enabled once 'Preview all staged' has checked exactly these values; controls must be unlocked.");
+    tip(tr("Writes the staged (red) rows. Enabled once 'Preview all staged' has checked exactly these values; controls must be unlocked."));
     ImGui::SameLine(0,gap);
     ImGui::BeginDisabled(!can_preview_timing_batch(state,&data,busy));
-    if(ImGui::Button("Preview all staged")){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;state.previewed=state.staged;
+    if(ImGui::Button(tr_label("Preview all staged"))){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;state.previewed=state.staged;
         Command c{};c.operation=Command::Operation::timings_preview_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}ImGui::EndDisabled();
     ImGui::Dummy(ImVec2(0,classic_px(2)));
     const auto way_back=[](const char* label){return ImVec2(std::max(classic_px(150),ImGui::CalcTextSize(label).x+ImGui::GetStyle().FramePadding.x*2),0);};
     // Released 1.9.1 tw_clear: the cells go back and tw_result empties.
-    if(ImGui::Button("Revert edits",way_back("Revert edits"))){state.staged.clear();
+    if(ImGui::Button(tr_label("Revert edits"),way_back(tr("Revert edits")))){state.staged.clear();
         state.result_cleared=TimingsViewState::ClearedResult{data.message,data.message_ok,data.message_source,data.capture_revision,state.timing_actions};}
     ImGui::SameLine(0,gap);
     ImGui::BeginDisabled(busy||!unlocked||!data.initial_available);
-    if(ImGui::Button("Restore captured initial",way_back("Restore captured initial"))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);}ImGui::EndDisabled();
-    tip("Captured initial means this connection's first qualified capture, not factory defaults.");
+    if(ImGui::Button(tr_label("Restore captured initial"),way_back(tr("Restore captured initial")))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);}ImGui::EndDisabled();
+    tip(tr("Captured initial means this connection's first qualified capture, not factory defaults."));
     ImGui::SameLine(0,gap);
     ImGui::BeginDisabled(busy||!unlocked||!data.undo_available);
-    if(ImGui::Button("Undo timing write")){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);}ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Undo timing write"))){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);}ImGui::EndDisabled();
     // Released 1.9.1 never disables these: the host refuses in tw_profile_status
     // (classic_timing_profile_refusal) while a read runs or before one.
-    if(ImGui::Button("Save timing profile..."))out.save_profile=true;ImGui::SameLine();
-    if(ImGui::Button("Load timing profile..."))out.load_profile=true;
-    frame_wrapped(kDim,"Save includes the captured values and your edits. Load replaces staged edits; review and Apply to write.",classic_px(1100));
+    if(ImGui::Button(tr_label("Save timing profile...")))out.save_profile=true;ImGui::SameLine();
+    if(ImGui::Button(tr_label("Load timing profile...")))out.load_profile=true;
+    frame_wrapped(kDim,tr("Save includes the captured values and your edits. Load replaces staged edits; review and Apply to write."),classic_px(1100));
     // tw_profile_status: an empty line at rest.
     frame_wrapped(state.profile_status_ok?kText:kBad,state.profile_status,classic_px(1100));
 }
@@ -495,9 +496,9 @@ void draw_new_value(TimingsViewState& state,const TimingViewData& data,const Tim
     const auto* w=word(data,f);
     if(!cycles||f.structural||f.inferred||f.overlapping||!w){
         mono(kDim,"--");
-        tip(std::string("not writable: ")+(f.inferred?"this register's offset is INFERRED, not observed":
-            f.structural?"structural - a training/phase value with no safe direction to nudge":
-            f.overlapping?"its bit range overlaps another field":"no captured value"));
+        tip(std::string(tr("not writable: "))+(f.inferred?tr("this register's offset is INFERRED, not observed"):
+            f.structural?tr("structural - a training/phase value with no safe direction to nudge"):
+            f.overlapping?tr("its bit range overlaps another field"):tr("no captured value")));
         return;
     }
     const auto staged=std::find_if(state.staged.begin(),state.staged.end(),[&](const auto& r){return r.field==f.name;});
@@ -509,8 +510,8 @@ void draw_new_value(TimingsViewState& state,const TimingViewData& data,const Tim
     const ImU32 step=1,step_fast=100;
     if(ImGui::InputScalar("##new_value",ImGuiDataType_U32,&value,&step,&step_fast,"%u")&&allowed)edit_timing_cell(state,data,f.name,std::min(value,f.maximum));
     ImGui::EndDisabled();ImGui::PopStyleColor();ImGui::PopID();
-    if(!allowed)tip(!data.snapshot.top_band?"Capture in the top memory band to edit; a write edits the band the card is in.":
-        "Register geometry is unconfirmed by the helper; this field cannot be written.");
+    if(!allowed)tip(!data.snapshot.top_band?tr("Capture in the top memory band to edit; a write edits the band the card is in."):
+        tr("Register geometry is unconfirmed by the helper; this field cannot be written."));
 }
 // Rows whose partition value reads back differently from the broadcast word.
 struct TimingDivergence { std::string scope, field, reg; uint32_t broadcast=0, value=0; };
@@ -551,7 +552,7 @@ void draw_field_table(TimingsViewState& state,const TimingViewData& data,const T
     const ReleasedTableColours colours;
     if(!ImGui::BeginTable("timing_fields",7,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_SizingFixedFit|
         ImGuiTableFlags_NoHostExtendX))return;
-    for(const auto& c:columns)ImGui::TableSetupColumn(c.label,ImGuiTableColumnFlags_WidthFixed,classic_px(c.width));
+    for(const auto& c:columns)ImGui::TableSetupColumn(tr(c.label),ImGuiTableColumnFlags_WidthFixed,classic_px(c.width));
     ImGui::TableHeadersRow();
     if(!rows){ImGui::EndTable();return;}
     const bool known=timing_layout_known(snapshot.codename);
@@ -570,16 +571,16 @@ void draw_field_table(TimingsViewState& state,const TimingViewData& data,const T
         ImGui::TableSetColumnIndex(1);ImGui::TextColored(kDim,"%s",f.reg.c_str());
         ImGui::TableSetColumnIndex(2);{char bits[24];std::snprintf(bits,sizeof(bits),"[%u:%u]",f.hi,f.lo);mono(kDim,bits);}
         ImGui::TableSetColumnIndex(3);
-        if(cycles){mono(kText,std::to_string(*cycles).c_str());if(!d.provenance.empty())tip("Units: "+d.provenance);}
-        else{mono(kText,"--");tip(known?"no captured value for this field":"unknown timing layout; raw registers only");}
+        if(cycles){mono(kText,std::to_string(*cycles).c_str());if(!d.provenance.empty())tip(tr("Units: ")+d.provenance);}
+        else{mono(kText,"--");tip(known?tr("no captured value for this field"):tr("unknown timing layout; raw registers only"));}
         ImGui::TableSetColumnIndex(4);draw_new_value(state,data,f,cycles);
         ImGui::TableSetColumnIndex(5);
         // Released 1.9.1 tim_ns_cell: a number only when the field converts and
         // the clock held still; otherwise which of those failed, in the cell.
-        if(!trusted){ImGui::TextColored(kBad,"clock moved \u2014 no ns");
-            tip("The memory clock changed while these registers were being read, so there is no single clock to count them against. Capture again once it settles.");}
+        if(!trusted){ImGui::TextColored(kBad,tr("clock moved \u2014 no ns"));
+            tip(tr("The memory clock changed while these registers were being read, so there is no single clock to count them against. Capture again once it settles."));}
         else if(d.nanoseconds)mono(snapshot.top_band?kText:kWarn,printf_text("%8.2f ns",*d.nanoseconds).c_str());
-        else{ImGui::TextColored(f.name=="RFC"||f.name=="WL"?kWarn:kDim,"encodes differently \u2014 not ns");tip(timing_ns_refusal(snapshot,f,d));}
+        else{ImGui::TextColored(f.name=="RFC"||f.name=="WL"?kWarn:kDim,tr("encodes differently \u2014 not ns"));tip(timing_ns_refusal(snapshot,f,d));}
         ImGui::TableSetColumnIndex(6);
         // Released 1.9.1 wraps the description at the column width less 14.
         ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+classic_px(560-14));
@@ -595,11 +596,11 @@ void draw_decoded_panel(TimingsViewState& state,const TimingViewData& data,const
         // any capture they read as built (the title, an empty subtitle); a
         // failed read keeps the last capture's pair and empties only the rows.
         const TimingSnapshot* titled=s.ok?&s:state.titled?&*state.titled:nullptr;
-        if(!titled){frame_wrapped(kAccent,"DECODED TIMINGS  ·  broadcast aperture");frame_wrapped(kDim,"",page_wrap());}
+        if(!titled){frame_wrapped(kAccent,tr("DECODED TIMINGS  ·  broadcast aperture"));frame_wrapped(kDim,"",page_wrap());}
         else{
             const auto band=timing_perf_band(*titled);
-            if(band&&*band)frame_wrapped(kAccent,"DECODED TIMINGS  ·  broadcast aperture  ·  "+timing_state_tag(*titled)+", top clock band");
-            else frame_wrapped(kBad,"DECODED TIMINGS  ·  IDLE STATE — NOT PERFORMANCE-RELEVANT");
+            if(band&&*band)frame_wrapped(kAccent,tr("DECODED TIMINGS  ·  broadcast aperture  ·  ")+timing_state_tag(*titled)+tr(", top clock band"));
+            else frame_wrapped(kBad,tr("DECODED TIMINGS  ·  IDLE STATE — NOT PERFORMANCE-RELEVANT"));
             if(titled==&s)frame_wrapped(kDim,decoded_subtitle(s,diagnostics,diverging),page_wrap());
             else{const auto earlier=timing_diagnostics(*titled,titled->diagnostic_evidence,true);
                 frame_wrapped(kDim,decoded_subtitle(*titled,earlier,timing_divergence(*titled,earlier).size()),page_wrap());}
@@ -612,7 +613,7 @@ void draw_decoded_panel(TimingsViewState& state,const TimingViewData& data,const
 // Released 1.9.1 pan_div: shown only while a partition disagrees.
 void draw_divergence(const std::vector<TimingDivergence>& rows,float height){
     if(!ImGui::BeginChild("timing_divergence",ImVec2(-FLT_MIN,height),ImGuiChildFlags_Borders)){ImGui::EndChild();return;}
-    frame_wrapped(kBad,"PARTITION DIVERGENCE");
+    frame_wrapped(kBad,tr("PARTITION DIVERGENCE"));
     frame_wrapped(kDim,std::to_string(rows.size())+" field(s) differ from the broadcast aperture. The broadcast window writes all partitions at once, "
         "so a partition reading back differently means one of them is not taking the same timings - worth knowing before trusting the "
         "table above as 'the' memory timing.",page_wrap());
@@ -620,7 +621,7 @@ void draw_divergence(const std::vector<TimingDivergence>& rows,float height){
     // Pushed and popped inside the panel: a child checks its style stack at EndChild.
     if(const ReleasedTableColours colours;ImGui::BeginTable("timing_divergence_rows",5,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_SizingFixedFit|ImGuiTableFlags_NoHostExtendX)){
         static constexpr struct {const char* label;float width;} columns[]{{"partition",110},{"field",118},{"register",88},{"broadcast",90},{"this partition",110}};
-        for(const auto& c:columns)ImGui::TableSetupColumn(c.label,ImGuiTableColumnFlags_WidthFixed,classic_px(c.width));
+        for(const auto& c:columns)ImGui::TableSetupColumn(tr(c.label),ImGuiTableColumnFlags_WidthFixed,classic_px(c.width));
         ImGui::TableHeadersRow();
         for(const auto& r:rows){ImGui::TableNextRow();
             // DPG add_text cells: frame-height rows, one baseline.
@@ -638,7 +639,7 @@ void draw_comparison(const TimingsViewState& state,const TimingSnapshot& current
     const auto cmp=compare_timing_captures(caps);
     if(!ImGui::BeginChild("timing_compare",ImVec2(-FLT_MIN,height),ImGuiChildFlags_Borders)){ImGui::EndChild();return;}
     // Title, hint and legend are DPG add_text items: frame-height lines.
-    frame_wrapped(kAccent,"CAPTURES COMPARED  \u00b7  cycle ratio vs clock ratio");
+    frame_wrapped(kAccent,tr("CAPTURES COMPARED  \u00b7  cycle ratio vs clock ratio"));
     if(cmp.order.size()<2){
         frame_wrapped(kDim,std::to_string(caps.size())+" capture"+(caps.size()==1?"":"s")+". Two are needed, at DIFFERENT memory clocks. Let the card "
             "idle until the memory clock drops ("+memory_hint(current,2)+") and press Capture, then load it to the top state ("+
@@ -665,13 +666,13 @@ void draw_comparison(const TimingsViewState& state,const TimingSnapshot& current
     // Pushed and popped inside the panel: a child checks its style stack at EndChild.
     if(const ReleasedTableColours colours;count<=64&&ImGui::BeginTable("timing_comparison",count,ImGuiTableFlags_BordersInnerH|ImGuiTableFlags_BordersInnerV|ImGuiTableFlags_SizingFixedFit|
         ImGuiTableFlags_NoHostExtendX|ImGuiTableFlags_ScrollY|ImGuiTableFlags_ScrollX,ImVec2(0,std::max(classic_px(120),ImGui::GetContentRegionAvail().y)))){
-        ImGui::TableSetupColumn("field",ImGuiTableColumnFlags_WidthFixed,classic_px(118));
-        ImGui::TableSetupColumn("register",ImGuiTableColumnFlags_WidthFixed,classic_px(88));
+        ImGui::TableSetupColumn(tr("field"),ImGuiTableColumnFlags_WidthFixed,classic_px(118));
+        ImGui::TableSetupColumn(tr("register"),ImGuiTableColumnFlags_WidthFixed,classic_px(88));
         for(size_t k=0;k<cmp.order.size();++k){const auto& c=caps[cmp.order[k]];
             auto label=std::to_string(c.memory_mhz)+" "+c.tag;if(cmp.clock_ratios[k]!=1.0)label+="  (clock \u00d7"+printf_text("%.2f",cmp.clock_ratios[k])+")";
             label+="##capture"+std::to_string(k);
             ImGui::TableSetupColumn(label.c_str(),ImGuiTableColumnFlags_WidthFixed,classic_px(168));}
-        ImGui::TableSetupColumn("verdict",ImGuiTableColumnFlags_WidthFixed,classic_px(90));
+        ImGui::TableSetupColumn(tr("verdict"),ImGuiTableColumnFlags_WidthFixed,classic_px(90));
         ImGui::TableSetupColumn("##note",ImGuiTableColumnFlags_WidthFixed,classic_px(430));
         ImGui::TableSetupScrollFreeze(0,1);ImGui::TableHeadersRow();
         for(const auto& r:cmp.rows){ImGui::TableNextRow();
@@ -694,18 +695,18 @@ void draw_comparison(const TimingsViewState& state,const TimingSnapshot& current
 // Native single-field Preview / Apply for the selected field.
 void draw_single_field(TimingsViewState& state,const TimingViewData& data,bool busy,bool unlocked,TimingsViewOutput& out){
     if(!state.field.empty()) {
-        ImGui::Text("Selected: %s",state.field.c_str()); ImGui::SetNextItemWidth(140);
-        ImGui::InputScalar("Field value",ImGuiDataType_U32,&state.value);
+        ImGui::Text(tr("Selected: %s"),state.field.c_str()); ImGui::SetNextItemWidth(140);
+        ImGui::InputScalar(tr_label("Field value"),ImGuiDataType_U32,&state.value);
         const auto* selected=field(data,state.field);
         ImGui::BeginDisabled(busy||!selected||!editable(data,*selected)||state.value>selected->maximum);
-        if(ImGui::Button("Stage field"))stage_timing_field(state,data,state.field,state.value);ImGui::EndDisabled();
+        if(ImGui::Button(tr_label("Stage field")))stage_timing_field(state,data,state.field,state.value);ImGui::EndDisabled();
         ImGui::SameLine();
         ImGui::BeginDisabled(!can_preview_timing(state,&data,busy,unlocked));
-        if(ImGui::Button("Preview timing")){Command c{};c.operation=Command::Operation::timings_preview;c.timing_field=state.field;c.timing_value=state.value;out.commands.push_back(c);} ImGui::EndDisabled();
+        if(ImGui::Button(tr_label("Preview timing"))){Command c{};c.operation=Command::Operation::timings_preview;c.timing_field=state.field;c.timing_value=state.value;out.commands.push_back(c);} ImGui::EndDisabled();
         ImGui::SameLine();ImGui::BeginDisabled(!can_apply_timing(state,&data,busy,unlocked));
-        if(ImGui::Button("Apply timing")){Command c{};c.operation=Command::Operation::timings_apply;c.timing_field=state.field;c.timing_value=state.value;out.commands.push_back(c);} ImGui::EndDisabled();
+        if(ImGui::Button(tr_label("Apply timing"))){Command c{};c.operation=Command::Operation::timings_apply;c.timing_field=state.field;c.timing_value=state.value;out.commands.push_back(c);} ImGui::EndDisabled();
     }
-    if(data.preview && data.preview->ok) ImGui::TextWrapped("Preview %s: %u -> %u; selected bits only",data.preview->field.c_str(),data.preview->prior,data.preview->value);
+    if(data.preview && data.preview->ok) ImGui::TextWrapped(tr("Preview %s: %u -> %u; selected bits only"),data.preview->field.c_str(),data.preview->prior,data.preview->value);
 }
 // Released 1.9.1 TIM_READONLY, worded for this build: there is no separate
 // read module here, but the read/write boundary it states is the same.
@@ -718,48 +719,48 @@ void text_line(const ImVec4& colour,const std::string& text){ImGui::AlignTextToF
 void draw_setup_screen(TimingsViewState& state,const TimingViewData* data,bool worker_busy,bool busy,bool no_exe,TimingsViewOutput& out){
     // Every text here is a DPG add_text item on a frame-height line.
     ImGui::Dummy(ImVec2(0,classic_px(20)));
-    ImGui::PushFont(classic_fonts.heading,26.0f);text_line(kBad,no_exe?"NVTUNE NOT FOUND":"NVTUNE'S DRIVER IS NOT RUNNING");ImGui::PopFont();
+    ImGui::PushFont(classic_fonts.heading,26.0f);text_line(kBad,no_exe?tr("NVTUNE NOT FOUND"):tr("NVTUNE'S DRIVER IS NOT RUNNING"));ImGui::PopFont();
     ImGui::Dummy(ImVec2(0,classic_px(6)));
     const float wrap=classic_px(980);
-    frame_wrapped(kText,no_exe?"This register editor uses nvtune to read and write the framebuffer-partition memory timings. nvtune is a separate "
-        "program with its own kernel driver.":
-        "nvtune.exe was found, but its kernel driver is not running. The register editor needs that driver. The driver is signed with a self-signed "
-        "test certificate, which Windows will not load unless the machine is in test signing mode.",wrap);
+    frame_wrapped(kText,no_exe?tr("This register editor uses nvtune to read and write the framebuffer-partition memory timings. nvtune is a separate "
+        "program with its own kernel driver."):
+        tr("nvtune.exe was found, but its kernel driver is not running. The register editor needs that driver. The driver is signed with a self-signed "
+        "test certificate, which Windows will not load unless the machine is in test signing mode."),wrap);
     ImGui::Dummy(ImVec2(0,classic_px(10)));
     // tim_reason is one of the texts relayout() rewraps at the page width.
-    const std::string driver_state=state.helper_driver_state.empty()?std::string("unknown"):state.helper_driver_state;
+    const std::string driver_state=state.helper_driver_state.empty()?std::string(tr("unknown")):state.helper_driver_state;
     std::string reason;
     if(no_exe){
-        reason=state.message.empty()?std::string("Choose an installed nvtune.exe to read memory timings"):state.message;
+        reason=state.message.empty()?std::string(tr("Choose an installed nvtune.exe to read memory timings")):state.message;
         if(!state.helper_registration_message.empty())reason+="\n"+state.helper_registration_message;
         if(data&&!data->message.empty())reason+="\n"+data->message;
         if(state.helper_driver_running&&!*state.helper_driver_running)
-            reason+="\n\nIts kernel driver service 'nvtunedrv' is also not running (state: "+driver_state+").";
+            reason+=tr("\n\nIts kernel driver service 'nvtunedrv' is also not running (state: ")+driver_state+").";
     }else{
         const auto path=data?utf8(data->helper_path):std::string();
-        reason="nvtune.exe is present"+(path.empty()?std::string():" ("+path+")")+" but its kernel driver service 'nvtunedrv' is not running (state: "+
-            driver_state+"). It maps the GPU's BAR0 FBPA aperture for the nvtune register editor. Start it from an elevated prompt:  sc start nvtunedrv";
+        reason=tr("nvtune.exe is present")+(path.empty()?std::string():" ("+path+")")+tr(" but its kernel driver service 'nvtunedrv' is not running (state: ")+
+            driver_state+tr("). It maps the GPU's BAR0 FBPA aperture for the nvtune register editor. Start it from an elevated prompt:  sc start nvtunedrv");
     }
-    reason+="\n\nThe nvtune register editor is unavailable until its helper and driver are ready.";
+    reason+=tr("\n\nThe nvtune register editor is unavailable until its helper and driver are ready.");
     frame_wrapped(kWarn,reason,page_wrap());
     ImGui::Dummy(ImVec2(0,classic_px(16)));
     // Released 1.9.1 binds tim_step1 to its 'sel' font (semibold 21).
-    ImGui::PushFont(classic_fonts.heading,21.0f);text_line(kAccent,no_exe?"Point Druta at it:":"Let Windows load its driver:");ImGui::PopFont();
+    ImGui::PushFont(classic_fonts.heading,21.0f);text_line(kAccent,no_exe?tr("Point Druta at it:"):tr("Let Windows load its driver:"));ImGui::PopFont();
     ImGui::Dummy(ImVec2(0,classic_px(4)));
     const ImVec2 size(classic_px(260),classic_px(34));const float gap=ImGui::GetStyle().ItemSpacing.x*2+classic_px(14);
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Locate nvtune.exe...",size))out.choose_helper=true;ImGui::EndDisabled();
-    ImGui::SameLine(0,gap);ImGui::BeginDisabled(worker_busy);if(ImGui::Button("Enable test signing...",size))out.test_signing_setup=true;ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Locate nvtune.exe..."),size))out.choose_helper=true;ImGui::EndDisabled();
+    ImGui::SameLine(0,gap);ImGui::BeginDisabled(worker_busy);if(ImGui::Button(tr_label("Enable test signing..."),size))out.test_signing_setup=true;ImGui::EndDisabled();
     // Native-only: drop a registration that no longer resolves.
     if(state.helper_registration_present){ImGui::SameLine(0,gap);ImGui::BeginDisabled(worker_busy);
-        if(ImGui::Button("Forget nvtune location",size))out.forget_helper=true;ImGui::EndDisabled();}
+        if(ImGui::Button(tr_label("Forget nvtune location"),size))out.forget_helper=true;ImGui::EndDisabled();}
     ImGui::Dummy(ImVec2(0,classic_px(16)));
-    frame_wrapped(kDim,"nvtune is a separate program by Sebastian Marrufo, GPL-3.0-or-later, not shipped with Druta:",wrap);
+    frame_wrapped(kDim,tr("nvtune is a separate program by Sebastian Marrufo, GPL-3.0-or-later, not shipped with Druta:"),wrap);
     static char upstream[]="https://github.com/sebastianmarrufo/nvtune";
     push_classic_mono();ImGui::SetNextItemWidth(classic_px(560));
     ImGui::InputText("##tim_upstream",upstream,sizeof(upstream),ImGuiInputTextFlags_ReadOnly);ImGui::PopFont();
     ImGui::Dummy(ImVec2(0,classic_px(10)));
-    frame_wrapped(kDim,"The nvtune register editor needs its BAR0 driver. Its driver is self-signed, so loading it costs "
-        "Secure Boot, Memory Integrity and driver-signature enforcement, machine-wide. Read what the button says before you use it.",wrap);
+    frame_wrapped(kDim,tr("The nvtune register editor needs its BAR0 driver. Its driver is self-signed, so loading it costs "
+        "Secure Boot, Memory Integrity and driver-signature enforcement, machine-wide. Read what the button says before you use it."),wrap);
 }
 // Released 1.9.1 read row: blue held read, cheap re-read, auto-capture.
 void draw_read_row(TimingsViewState& state,const TimingViewData& data,std::uint64_t generation,bool busy,bool unlocked,TimingsViewOutput& out){
@@ -769,7 +770,7 @@ void draw_read_row(TimingsViewState& state,const TimingViewData& data,std::uint6
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(34/255.f,108/255.f,192/255.f,1));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(44/255.f,132/255.f,232/255.f,1));
     ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(238/255.f,245/255.f,1,1));
-    if(ImGui::Button("Read memory timings  (will hold P0)",ImVec2(classic_px(300),0))){Command c;c.operation=Command::Operation::timings_capture_p0;
+    if(ImGui::Button(tr_label("Read memory timings  (will hold P0)"),ImVec2(classic_px(300),0))){Command c;c.operation=Command::Operation::timings_capture_p0;
         c.timing_generation=generation;c.curve_cap_mv=state.capture_cap_mv;c.timing_allow_hold=unlocked;out.commands.push_back(c);state.capture_hold_requested=unlocked;}
     ImGui::PopStyleColor(4);ImGui::EndDisabled();
     // Released 1.9.1 read-row tooltips are unwrapped texts with hard line
@@ -781,7 +782,7 @@ void draw_read_row(TimingsViewState& state,const TimingViewData& data,std::uint6
         "\n\nThe hold's V/F cap is under 'nvtune helper and\ncapture options' below.",0);
     ImGui::SameLine(0,gap);
     ImGui::BeginDisabled(busy||data.helper_path.empty());
-    if(ImGui::Button("Re-read timings",ImVec2(classic_px(150),0))){Command c{};c.operation=Command::Operation::timings_read;out.commands.push_back(c);state.read_requested=true;}
+    if(ImGui::Button(tr_label("Re-read timings"),ImVec2(classic_px(150),0))){Command c{};c.operation=Command::Operation::timings_read;out.commands.push_back(c);state.read_requested=true;}
     ImGui::EndDisabled();
     tip("Reads the registers again, right now, in whatever\nstate the card happens to be in, and files the result\nunder that memory clock.\n\n"
         "A SANITY CHECK, not the way to get a reading: on an\nidle card this returns idle timings, which say nothing\n"
@@ -790,26 +791,26 @@ void draw_read_row(TimingsViewState& state,const TimingViewData& data,std::uint6
         "comparison below then shows each field's cycle ratio\nbeside the clock ratio.\n\nNothing here writes to the GPU.",0);
     ImGui::SameLine(0,gap);
     // Released 1.9.1 timings_auto_toggled logs every toggle, untagged.
-    if(ImGui::Checkbox("Auto-capture at P0",&state.classic_auto_capture))
+    if(ImGui::Checkbox(tr_label("Auto-capture at P0"),&state.classic_auto_capture))
         out.classic_log.push_back({std::string("timings: auto-capture at P0 ")+(state.classic_auto_capture?"armed":"off"),std::nullopt});
     tip("Captures the first time the card reaches its top\nmemory state, and again on each re-entry. Start a\n"
         "game and come back: a valid capture will be waiting.\n\nIt reads. It never writes.",0);
 }
 // Native-only helper setup, kept reachable in Classic.
 void draw_helper_options(TimingsViewState& state,const TimingViewData& data,bool worker_busy,bool busy,bool unlocked,TimingsViewOutput& out){
-    if(!ImGui::CollapsingHeader("nvtune helper and capture options"))return;
-    if(!data.helper_path.empty()){const auto path=utf8(data.helper_path);wrapped(kDim,"Helper: "+path);}
+    if(!ImGui::CollapsingHeader(tr_label("nvtune helper and capture options")))return;
+    if(!data.helper_path.empty()){const auto path=utf8(data.helper_path);wrapped(kDim,tr("Helper: ")+path);}
     if(!state.helper_registration_message.empty())wrapped(kDim,state.helper_registration_message);
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Locate nvtune..."))out.choose_helper=true;ImGui::EndDisabled();ImGui::SameLine();
-    ImGui::BeginDisabled(worker_busy||!state.helper_registration_present);if(ImGui::Button("Forget nvtune location"))out.forget_helper=true;ImGui::EndDisabled();
-    ImGui::SameLine();ImGui::BeginDisabled(worker_busy);if(ImGui::Button("Test signing setup..."))out.test_signing_setup=true;ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Locate nvtune...")))out.choose_helper=true;ImGui::EndDisabled();ImGui::SameLine();
+    ImGui::BeginDisabled(worker_busy||!state.helper_registration_present);if(ImGui::Button(tr_label("Forget nvtune location")))out.forget_helper=true;ImGui::EndDisabled();
+    ImGui::SameLine();ImGui::BeginDisabled(worker_busy);if(ImGui::Button(tr_label("Test signing setup...")))out.test_signing_setup=true;ImGui::EndDisabled();
     ImGui::BeginDisabled(!unlocked||!can_capture_timing(&data,busy));
-    ImGui::SetNextItemWidth(classic_px(110));ImGui::InputDouble("P0 capture V/F cap (mV)",&state.capture_cap_mv,0,0,"%.2f");
+    ImGui::SetNextItemWidth(classic_px(110));ImGui::InputDouble(tr_label("P0 capture V/F cap (mV)"),&state.capture_cap_mv,0,0,"%.2f");
     ImGui::EndDisabled();
-    wrapped(kDim,unlocked?"The blue read uses current P0 first, then a temporary hold or optional CUDA workload. Releases only this capture's hold.":
-        "The blue read uses current P0 or an optional CUDA workload. Tuning holds remain disabled.");
+    wrapped(kDim,unlocked?tr("The blue read uses current P0 first, then a temporary hold or optional CUDA workload. Releases only this capture's hold."):
+        tr("The blue read uses current P0 or an optional CUDA workload. Tuning holds remain disabled."));
     // Native note, moved here from the Auto-capture tooltip (released 1.9.1 has no such sentence).
-    wrapped(kDim,"Auto-capture at P0 uses ordinary telemetry only; Pause and minimized refresh settings still apply.");
+    wrapped(kDim,tr("Auto-capture at P0 uses ordinary telemetry only; Pause and minimized refresh settings still apply."));
 }
 void draw_classic_page(TimingsViewState& state,const TimingViewData* data,std::uint64_t generation,bool worker_busy,bool busy,bool unlocked,
                        const TimingLiveClock* live,TimingsViewOutput& out){
@@ -823,13 +824,13 @@ void draw_classic_page(TimingsViewState& state,const TimingViewData* data,std::u
     // The busy text keeps the colour the live line last set (ACCENT before one).
     const ImVec4 held=!state.live_at_p0?kAccent:*state.live_at_p0?kGood:kDim;
     const bool capturing=data&&data->capture_running;
-    if(capturing)text_line(held,state.capture_hold_requested?"  reading at P0…":"  inducing GPU load…");
-    else if(state.read_in_flight)text_line(held,"  reading…");
-    else if(!setup&&data->helper_path.empty())text_line(kAccent,"  locating nvtune…");
+    if(capturing)text_line(held,state.capture_hold_requested?tr("  reading at P0…"):tr("  inducing GPU load…"));
+    else if(state.read_in_flight)text_line(held,tr("  reading…"));
+    else if(!setup&&data->helper_path.empty())text_line(kAccent,tr("  locating nvtune…"));
     else{const TimingLiveClock none;const auto& clock=live?*live:none;const bool at_p0=timing_live_at_p0(clock);
         if(clock.memory_mhz)state.live_at_p0=at_p0;
         text_line(at_p0?kGood:kDim,timing_live_status(clock,state.captures,state.classic_auto_capture));}
-    if(capturing){ImGui::SameLine();if(ImGui::SmallButton("Cancel timing capture"))out.cancel_capture=true;}
+    if(capturing){ImGui::SameLine();if(ImGui::SmallButton(tr_label("Cancel timing capture")))out.cancel_capture=true;}
     // Released 1.9.1 tim_state: the loud line for a capture outside the top
     // band (amber when the band is unknown, red when idle), hidden for an
     // in-band capture and an empty line before any capture. A failed read
@@ -841,7 +842,7 @@ void draw_classic_page(TimingsViewState& state,const TimingViewData* data,std::u
     if(data&&!data->capture_note.empty())frame_wrapped(kWarn,data->capture_note,page_wrap());
     if(setup){draw_setup_screen(state,data,worker_busy,busy,no_exe,out);return;}
     ImGui::Dummy(ImVec2(0,classic_px(4)));
-    frame_wrapped(kDim,kReadOnly,page_wrap());
+    frame_wrapped(kDim,tr(kReadOnly),page_wrap());
     // tw_backup: state.message, unless it is the profile result shown above.
     const std::string backup=state.message==state.profile_status?std::string():state.message;
     // Released 1.9.1 tim_hdr_h / tw_block_h: estimated from the text, not the
@@ -851,8 +852,8 @@ void draw_classic_page(TimingsViewState& state,const TimingViewData* data,std::u
     const auto text_h=[&](const std::string& t){return t.empty()?0.0f:ImGui::CalcTextSize(t.c_str(),nullptr,false,wrapw).y;};
     float hdr_h=lh*3+classic_px(28);
     {std::string warn;for(const auto& w:timing_header(data->snapshot).warnings)warn+=(warn.empty()?"":"\n")+("⚠ "+w);hdr_h=std::floor(hdr_h+text_h(warn));}
-    float tw_h=lh+text_h(kWriteWarn)+text_h("Edit the 'new value' column in the table below. A cell is green while it matches the register and red "
-        "once it does not; only red rows are written.")+text_h(classic_timing_plan(state,*data).text);
+    float tw_h=lh+text_h(tr(kWriteWarn))+text_h(tr("Edit the 'new value' column in the table below. A cell is green while it matches the register and red "
+        "once it does not; only red rows are written."))+text_h(classic_timing_plan(state,*data).text);
     tw_h+=text_h(classic_timing_result(state,*data))+text_h(backup);
     tw_h+=2*(lh+classic_px(12))+classic_px(20)+lh;
     draw_header_box(data->snapshot,hdr_h);
@@ -863,11 +864,11 @@ void draw_classic_page(TimingsViewState& state,const TimingViewData* data,std::u
     // result is already the header's clock line (released 1.9.1 logs it).
     // tw_result is GOOD for an action that succeeded, BAD for one that did not.
     frame_wrapped(tone_colour(classic_timing_result_tone(*data)),classic_timing_result(state,*data),page_wrap());frame_wrapped(kDim,backup,page_wrap());
-    if(data->capture_method==TimingCaptureMethod::cuda)ImGui::TextDisabled("Capture method: CUDA workload; actual P-state and band determine qualification.");
+    if(data->capture_method==TimingCaptureMethod::cuda)ImGui::TextDisabled(tr("Capture method: CUDA workload; actual P-state and band determine qualification."));
     if(data->capture_hold_pending||data->capture_workload_pending){
-        if(data->capture_workload_pending)wrapped(kWarn,"CUDA workload exit is unconfirmed. Retry cleanup before another capture.");
+        if(data->capture_workload_pending)wrapped(kWarn,tr("CUDA workload exit is unconfirmed. Retry cleanup before another capture."));
         ImGui::BeginDisabled(worker_busy);
-        if(ImGui::Button("Release timing capture resources")){Command c;c.operation=Command::Operation::timings_release_capture_hold;out.commands.push_back(c);}
+        if(ImGui::Button(tr_label("Release timing capture resources"))){Command c;c.operation=Command::Operation::timings_release_capture_hold;out.commands.push_back(c);}
         ImGui::EndDisabled();
     }
     ImGui::Dummy(ImVec2(0,classic_px(4)));rule();ImGui::Dummy(ImVec2(0,classic_px(4)));
@@ -886,9 +887,9 @@ void draw_classic_page(TimingsViewState& state,const TimingViewData* data,std::u
     ImGui::Dummy(ImVec2(0,classic_px(4)));
     if(data->capture_diagnostic)draw_raw_diagnostic(*data->capture_diagnostic);
     // The table has no row selection in the released layout, so a combo selects.
-    if(ImGui::CollapsingHeader("Single-field preview and apply")){
+    if(ImGui::CollapsingHeader(tr_label("Single-field preview and apply"))){
         ImGui::SetNextItemWidth(classic_px(160));
-        if(ImGui::BeginCombo("Field",state.field.empty()?"--":state.field.c_str())){
+        if(ImGui::BeginCombo(tr_label("Field"),state.field.empty()?"--":state.field.c_str())){
             for(const auto& f:data->snapshot.fields)if(ImGui::Selectable(f.name.c_str(),state.field==f.name))select_timing_field(state,*data,f.name);
             ImGui::EndCombo();
         }
@@ -902,48 +903,48 @@ TimingsViewOutput draw_timings(TimingsViewState& state,const TimingViewData* dat
     const bool busy=worker_busy||!connected;
     sync_timings_view(state,data,generation); TimingsViewOutput out;
     if(classic){draw_classic_page(state,data,generation,worker_busy,busy,unlocked,live,out);return out;}
-    ImGui::TextUnformatted("Memory timings");
-    ImGui::TextWrapped("nvtune is a separate helper. Timing writes affect the current memory band; capture and a stable top band are required.");
-    ImGui::BeginDisabled(busy); if(ImGui::Button("Locate nvtune..."))out.choose_helper=true;
+    ImGui::TextUnformatted(tr("Memory timings"));
+    ImGui::TextWrapped(tr("nvtune is a separate helper. Timing writes affect the current memory band; capture and a stable top band are required."));
+    ImGui::BeginDisabled(busy); if(ImGui::Button(tr_label("Locate nvtune...")))out.choose_helper=true;
     ImGui::SameLine(); ImGui::BeginDisabled(!data||data->helper_path.empty());
-    if(ImGui::Button("Read timings")){Command c{};c.operation=Command::Operation::timings_read;out.commands.push_back(c);} ImGui::EndDisabled(); ImGui::EndDisabled();
-    ImGui::BeginDisabled(worker_busy||!state.helper_registration_present);if(ImGui::Button("Forget nvtune location"))out.forget_helper=true;ImGui::EndDisabled();
-    ImGui::SameLine();ImGui::BeginDisabled(worker_busy);if(ImGui::Button("Test signing setup..."))out.test_signing_setup=true;ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Read timings"))){Command c{};c.operation=Command::Operation::timings_read;out.commands.push_back(c);} ImGui::EndDisabled(); ImGui::EndDisabled();
+    ImGui::BeginDisabled(worker_busy||!state.helper_registration_present);if(ImGui::Button(tr_label("Forget nvtune location")))out.forget_helper=true;ImGui::EndDisabled();
+    ImGui::SameLine();ImGui::BeginDisabled(worker_busy);if(ImGui::Button(tr_label("Test signing setup...")))out.test_signing_setup=true;ImGui::EndDisabled();
     if(!state.helper_registration_message.empty())ImGui::TextWrapped("%s",state.helper_registration_message.c_str());
-    if(!data){ImGui::TextDisabled("No helper configured");return out;}
+    if(!data){ImGui::TextDisabled(tr("No helper configured"));return out;}
     ImGui::BeginDisabled(!can_capture_timing(data,busy));
     ImGui::BeginDisabled(!unlocked);
-    ImGui::SetNextItemWidth(110);ImGui::InputDouble("P0 capture V/F cap (mV)",&state.capture_cap_mv,0,0,"%.2f");
+    ImGui::SetNextItemWidth(110);ImGui::InputDouble(tr_label("P0 capture V/F cap (mV)"),&state.capture_cap_mv,0,0,"%.2f");
     ImGui::EndDisabled();
-    if(ImGui::Button("Capture at performance band")){Command c;c.operation=Command::Operation::timings_capture_p0;c.timing_generation=generation;c.curve_cap_mv=state.capture_cap_mv;c.timing_allow_hold=unlocked;out.commands.push_back(c);}
+    if(ImGui::Button(tr_label("Capture at performance band"))){Command c;c.operation=Command::Operation::timings_capture_p0;c.timing_generation=generation;c.curve_cap_mv=state.capture_cap_mv;c.timing_allow_hold=unlocked;out.commands.push_back(c);}
     ImGui::EndDisabled();
-    ImGui::TextWrapped(unlocked?"Uses current P0 first, then a temporary hold or optional CUDA workload. Releases only this capture's hold.":"Uses current P0 or an optional CUDA workload. Tuning holds remain disabled.");
-    if(data->capture_running&&ImGui::Button("Cancel timing capture"))out.cancel_capture=true;
-    if(data->capture_method==TimingCaptureMethod::cuda)ImGui::TextDisabled("Capture method: CUDA workload; actual P-state and band determine qualification.");
+    ImGui::TextWrapped(unlocked?tr("Uses current P0 first, then a temporary hold or optional CUDA workload. Releases only this capture's hold."):tr("Uses current P0 or an optional CUDA workload. Tuning holds remain disabled."));
+    if(data->capture_running&&ImGui::Button(tr_label("Cancel timing capture")))out.cancel_capture=true;
+    if(data->capture_method==TimingCaptureMethod::cuda)ImGui::TextDisabled(tr("Capture method: CUDA workload; actual P-state and band determine qualification."));
     if(data->capture_diagnostic)draw_raw_diagnostic(*data->capture_diagnostic);
     if(data->capture_hold_pending||data->capture_workload_pending){
-        if(data->capture_workload_pending)ImGui::TextWrapped("CUDA workload exit is unconfirmed. Retry cleanup before another capture.");
+        if(data->capture_workload_pending)ImGui::TextWrapped(tr("CUDA workload exit is unconfirmed. Retry cleanup before another capture."));
         ImGui::BeginDisabled(worker_busy);
-        if(ImGui::Button("Release timing capture resources")){Command c;c.operation=Command::Operation::timings_release_capture_hold;out.commands.push_back(c);}
+        if(ImGui::Button(tr_label("Release timing capture resources"))){Command c;c.operation=Command::Operation::timings_release_capture_hold;out.commands.push_back(c);}
         ImGui::EndDisabled();
     }
-    ImGui::Checkbox("Auto-capture on stable P0 entry",&state.auto_capture);
-    if(ImGui::IsItemHovered())ImGui::SetTooltip("Uses ordinary telemetry only; Pause and minimized refresh settings still apply. Does not acquire a hold.");
-    if(!data->helper_path.empty()) {const auto path=utf8(data->helper_path); ImGui::TextWrapped("Helper: %s",path.c_str());}
+    ImGui::Checkbox(tr_label("Auto-capture on stable P0 entry"),&state.auto_capture);
+    if(ImGui::IsItemHovered())ImGui::SetTooltip(tr("Uses ordinary telemetry only; Pause and minimized refresh settings still apply. Does not acquire a hold."));
+    if(!data->helper_path.empty()) {const auto path=utf8(data->helper_path); ImGui::TextWrapped(tr("Helper: %s"),path.c_str());}
     if(!data->message.empty()) ImGui::TextWrapped("%s",data->message.c_str());
     ImGui::BeginDisabled(busy||!unlocked||!data->undo_available);
-    if(ImGui::Button("Undo timing write")){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);} ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Undo timing write"))){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);} ImGui::EndDisabled();
     if(!state.message.empty())ImGui::TextWrapped("%s",state.message.c_str());
     ImGui::BeginDisabled(busy||!unlocked||!data->initial_available);
-    if(ImGui::Button("Restore captured initial")){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);}ImGui::EndDisabled();
-    ImGui::TextWrapped("Captured initial means this connection's first qualified capture, not factory defaults. Values originate from captured broadcast fields; units and partition agreement require independent evidence.");
-    if(!data->snapshot.ok)ImGui::TextDisabled("No current timing capture. Read timings to retry; staged edits are retained.");
-    ImGui::Text("Adapter %s | %s | memory %s | top band %s",data->snapshot.slot.c_str(),data->snapshot.codename.c_str(),
-        data->snapshot.memory_clock_stable?"stable":"unconfirmed",data->snapshot.top_band?"yes":"not established");
+    if(ImGui::Button(tr_label("Restore captured initial"))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);}ImGui::EndDisabled();
+    ImGui::TextWrapped(tr("Captured initial means this connection's first qualified capture, not factory defaults. Values originate from captured broadcast fields; units and partition agreement require independent evidence."));
+    if(!data->snapshot.ok)ImGui::TextDisabled(tr("No current timing capture. Read timings to retry; staged edits are retained."));
+    ImGui::Text(tr("Adapter %s | %s | memory %s | top band %s"),data->snapshot.slot.c_str(),data->snapshot.codename.c_str(),
+        data->snapshot.memory_clock_stable?tr("stable"):tr("unconfirmed"),data->snapshot.top_band?tr("yes"):tr("not established"));
     const auto diagnostics=timing_diagnostics(data->snapshot,data->snapshot.diagnostic_evidence);
     ImGui::TextWrapped("%s | %s",diagnostics.clock_status.c_str(),diagnostics.partition_status.c_str());
     if(data->snapshot.ok&&ImGui::BeginTable("timing_fields",4,ImGuiTableFlags_Borders|ImGuiTableFlags_RowBg|ImGuiTableFlags_ScrollY,ImVec2(0,220))) {
-        ImGui::TableSetupColumn("Field");ImGui::TableSetupColumn("Captured value");ImGui::TableSetupColumn("Register");ImGui::TableSetupColumn("Details");ImGui::TableHeadersRow();
+        ImGui::TableSetupColumn(tr("Field"));ImGui::TableSetupColumn(tr("Captured value"));ImGui::TableSetupColumn(tr("Register"));ImGui::TableSetupColumn(tr("Details"));ImGui::TableHeadersRow();
         for(const auto& f:data->snapshot.fields){
             ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);
             if(ImGui::Selectable(f.name.c_str(),state.field==f.name,ImGuiSelectableFlags_SpanAllColumns)) select_timing_field(state,*data,f.name);
@@ -953,28 +954,28 @@ TimingsViewOutput draw_timings(TimingsViewState& state,const TimingViewData* dat
             if(d.value) { if(d.nanoseconds) ImGui::Text("%u %s / %.3f ns",*d.value,d.unit.c_str(),*d.nanoseconds); else ImGui::Text("%u %s",*d.value,d.unit.c_str()); } else ImGui::TextDisabled("--");
             ImGui::TableSetColumnIndex(2);ImGui::TextUnformatted(f.reg.c_str());
             ImGui::TableSetColumnIndex(3);ImGui::TextUnformatted(f.description.c_str());
-            if(!d.provenance.empty())ImGui::TextWrapped("Units: %s",d.provenance.c_str());
-            for(const auto& p:d.partitions) { if(p.value) ImGui::Text("%s: %u%s",p.scope.c_str(),*p.value,p.differs?" (differs)":""); else ImGui::Text("%s: unavailable",p.scope.c_str()); }
+            if(!d.provenance.empty())ImGui::TextWrapped(tr("Units: %s"),d.provenance.c_str());
+            for(const auto& p:d.partitions) { if(p.value) ImGui::Text("%s: %u%s",p.scope.c_str(),*p.value,p.differs?tr(" (differs)"):""); else ImGui::Text(tr("%s: unavailable"),p.scope.c_str()); }
         } ImGui::EndTable();
     }
     draw_single_field(state,*data,busy,unlocked,out);
-    ImGui::SeparatorText("Staged timing fields");
-    if(state.staged.empty())ImGui::TextDisabled("No staged timing fields.");
+    ImGui::SeparatorText(tr("Staged timing fields"));
+    if(state.staged.empty())ImGui::TextDisabled(tr("No staged timing fields."));
     for(size_t i=0;i<state.staged.size();++i){const auto& r=state.staged[i];ImGui::PushID(static_cast<int>(i));
         const auto* f=field(*data,r.field);const auto* w=f?word(*data,*f):nullptr;
         if(f&&w&&f->lo<=f->hi&&f->hi<32)ImGui::Text("%s: %u -> %u",r.field.c_str(),(w->value>>f->lo)&f->maximum,r.value);
-        else ImGui::Text("%s: -- -> %u (refresh required)",r.field.c_str(),r.value);
-        ImGui::SameLine();if(ImGui::SmallButton("Remove")){state.staged.erase(state.staged.begin()+static_cast<std::ptrdiff_t>(i));ImGui::PopID();break;}ImGui::PopID();
+        else ImGui::Text(tr("%s: -- -> %u (refresh required)"),r.field.c_str(),r.value);
+        ImGui::SameLine();if(ImGui::SmallButton(tr_label("Remove"))){state.staged.erase(state.staged.begin()+static_cast<std::ptrdiff_t>(i));ImGui::PopID();break;}ImGui::PopID();
     }
-    if(ImGui::Button("Revert staged edits"))state.staged.clear();ImGui::SameLine();
+    if(ImGui::Button(tr_label("Revert staged edits")))state.staged.clear();ImGui::SameLine();
     ImGui::BeginDisabled(!can_preview_timing_batch(state,data,busy));
-    if(ImGui::Button("Preview all staged")){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
+    if(ImGui::Button(tr_label("Preview all staged"))){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
         Command c{};c.operation=Command::Operation::timings_preview_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}ImGui::EndDisabled();ImGui::SameLine();
     ImGui::BeginDisabled(!can_apply_timing_batch(state,data,busy,unlocked));
-    if(ImGui::Button("Apply all staged")){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
+    if(ImGui::Button(tr_label("Apply all staged"))){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
         Command c{};c.operation=Command::Operation::timings_apply_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}ImGui::EndDisabled();
-    ImGui::BeginDisabled(busy||!data->snapshot.ok||!data->snapshot.top_band);if(ImGui::Button("Save timing profile..."))out.save_profile=true;ImGui::EndDisabled();ImGui::SameLine();
-    ImGui::BeginDisabled(busy);if(ImGui::Button("Load timing profile..."))out.load_profile=true;ImGui::EndDisabled();
+    ImGui::BeginDisabled(busy||!data->snapshot.ok||!data->snapshot.top_band);if(ImGui::Button(tr_label("Save timing profile...")))out.save_profile=true;ImGui::EndDisabled();ImGui::SameLine();
+    ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load timing profile...")))out.load_profile=true;ImGui::EndDisabled();
     if(data->batch_preview&&!data->batch_preview->message.empty())ImGui::TextWrapped("%s",data->batch_preview->message.c_str());
     return out;
 }

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "pascal_clock_view.h"
+#include "translations.h"
 #include "clock_recovery_boot_bcd.h"
 #include <imgui.h>
 #include <algorithm>
@@ -16,13 +17,13 @@ const char* domain_name(PascalClockDomain domain, bool state_targets) {
         case PascalClockDomain::gpc: return "GPC";
         case PascalClockDomain::tfaw: return "tFAW";
         case PascalClockDomain::xbar: return "XBAR";
-        case PascalClockDomain::sys: return state_targets ? "SYS" : "SYS / Video";
+        case PascalClockDomain::sys: return state_targets ? "SYS" : tr("SYS / Video");
     }
     return "";
 }
 
 std::string state_name(int pstate) {
-    return pstate == -1 ? "All states" : "P" + std::to_string(pstate);
+    return pstate == -1 ? tr("All states") : "P" + std::to_string(pstate);
 }
 
 template<class Rows>
@@ -173,7 +174,7 @@ void draw_controls(PascalClockViewState& state, const PascalClockTable& table, b
     // InputDouble takes the frame padding, two square buttons and two gaps out of the column.
     const float frame_height = ImGui::GetFrameHeight();
     const float input_chrome = 2 * (style.FramePadding.x + frame_height + style.ItemInnerSpacing.x);
-    const float label_width = ImGui::CalcTextSize(table.state_targets ? "XBAR" : "SYS / Video").x;
+    const float label_width = ImGui::CalcTextSize(table.state_targets ? "XBAR" : tr("SYS / Video")).x;
     const float target_width = ImGui::CalcTextSize("9999.9 MHz").x;
     auto draw_group = [&](int pstate) {
         const bool ratio = pstate == -1;
@@ -184,12 +185,12 @@ void draw_controls(PascalClockViewState& state, const PascalClockTable& table, b
         const bool target_column = ratio && !compact_ratio;
         if (ImGui::BeginTable(ratio ? "shared_ratios" : "state_ceilings", target_column ? 4 : 3,
                               ImGuiTableFlags_SizingStretchProp)) {
-            ImGui::TableSetupColumn("Clock", ImGuiTableColumnFlags_WidthFixed, label_width);
-            ImGui::TableSetupColumn(ratio ? "GPC ratio" : table.state_targets ? "Nominal target" : "Maximum",
+            ImGui::TableSetupColumn(tr("Clock"), ImGuiTableColumnFlags_WidthFixed, label_width);
+            ImGui::TableSetupColumn(ratio ? tr("GPC ratio") : table.state_targets ? tr("Nominal target") : tr("Maximum"),
                                     ImGuiTableColumnFlags_WidthStretch, 1.0f);
             ImGui::TableSetupColumn(ratio ? "%" : "MHz", ImGuiTableColumnFlags_WidthFixed,
                                     compact_ratio ? std::max(input_width, ImGui::CalcTextSize("~9999.9 MHz").x) : input_width);
-            if (target_column) ImGui::TableSetupColumn("Est. target", ImGuiTableColumnFlags_WidthFixed, target_width);
+            if (target_column) ImGui::TableSetupColumn(tr("Est. target"), ImGuiTableColumnFlags_WidthFixed, target_width);
             ImGui::TableHeadersRow();
             for (const auto& field : table.fields)
                 if (field.pstate == pstate && writable(field))
@@ -201,7 +202,7 @@ void draw_controls(PascalClockViewState& state, const PascalClockTable& table, b
         if (std::find(states.begin(), states.end(), state.selected_pstate) == states.end())
             state.selected_pstate = states.front();
         ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
-        if (ImGui::BeginCombo("Performance state", state_name(state.selected_pstate).c_str())) {
+        if (ImGui::BeginCombo(tr_label("Performance state"), state_name(state.selected_pstate).c_str())) {
             for (int pstate : states) {
                 const bool selected = pstate == state.selected_pstate;
                 if (ImGui::Selectable(state_name(pstate).c_str(), selected)) state.selected_pstate = pstate;
@@ -212,13 +213,13 @@ void draw_controls(PascalClockViewState& state, const PascalClockTable& table, b
         draw_group(state.selected_pstate);
     }
     if (ratios) {
-        ImGui::TextUnformatted("GPC clock ratios (all states)");
+        ImGui::TextUnformatted(tr("GPC clock ratios (all states)"));
         draw_group(-1);
         if (reference)
-            ImGui::TextWrapped("%sP0 V/F peak is %.1f MHz at %.2f mV (NVVDD limit %.2f mV).",
-                reference->staged ? "Staged " : "", reference->peak_mhz, reference->point_mv, reference->ceiling_mv);
+            ImGui::TextWrapped(tr("%sP0 V/F peak is %.1f MHz at %.2f mV (NVVDD limit %.2f mV)."),
+                reference->staged ? tr("Staged ") : "", reference->peak_mhz, reference->point_mv, reference->ceiling_mv);
         else
-            ImGui::TextWrapped("P0 estimate needs a current V/F curve and NVVDD limit.");
+            ImGui::TextWrapped(tr("P0 estimate needs a current V/F curve and NVVDD limit."));
     }
 }
 }
@@ -235,42 +236,42 @@ PascalClockApply draw_pascal_clock_sliders(PascalClockViewState& state, const Pa
         const bool can_apply = current && edit_enabled && apply_enabled;
         if (!can_apply) state.reviewing = false;
         if (!current && table && table->ok)
-            ImGui::TextWrapped("Clock values or bounds changed. Discard the drafts and stage the changes again.");
+            ImGui::TextWrapped(tr("Clock values or bounds changed. Discard the drafts and stage the changes again."));
         if (state.has_ratio_edit() && clock_recovery_boot_supported()) {
-            ImGui::Checkbox("Use recovery boot for this Apply", &state.arm_safe_mode);
-            if (ImGui::Button("View recovery script")) state.view_recovery_script_requested = true;
-            ImGui::TextWrapped("With recovery boot selected, Apply waits for you to run the command shown for this edit. "
+            ImGui::Checkbox(tr_label("Use recovery boot for this Apply"), &state.arm_safe_mode);
+            if (ImGui::Button(tr_label("View recovery script"))) state.view_recovery_script_requested = true;
+            ImGui::TextWrapped(tr("With recovery boot selected, Apply waits for you to run the command shown for this edit. "
                                "It uses Druta-Recovery-Boot.cmd to set a one-time Safe Mode boot. "
                                "A successful Apply restores normal startup. If the PC resets, sign in to the same "
-                               "administrator account in Safe Mode and approve cleanup if prompted.");
+                               "administrator account in Safe Mode and approve cleanup if prompted."));
         } else if (state.has_ratio_edit()) {
             state.arm_safe_mode = false;
-            ImGui::TextWrapped("On XP x64, use F8 to enter Safe Mode and run Druta's manual cleanup if the display fails.");
+            ImGui::TextWrapped(tr("On XP x64, use F8 to enter Safe Mode and run Druta's manual cleanup if the display fails."));
         }
         ImGui::BeginDisabled(!can_apply || state.reviewing);
-        if (ImGui::Button("Review clock changes")) state.reviewing = true;
+        if (ImGui::Button(tr_label("Review clock changes"))) state.reviewing = true;
         ImGui::EndDisabled();
         ImGui::SameLine();
-        if (ImGui::Button("Discard drafts")) state.discard();
+        if (ImGui::Button(tr_label("Discard drafts"))) state.discard();
         if (state.reviewing) {
             for (const auto& edit : state.drafts) {
                 const bool ratio = edit.pstate == -1;
                 const char* format = ratio ? "%s  %s %s   %.0f%% to %.0f%%" : "%s  %s %s   %.1f to %.1f MHz";
                 ImGui::Text(format, state_name(edit.pstate).c_str(), domain_name(edit.domain, table->state_targets),
-                            ratio ? "ratio" : table->state_targets ? "target" : "maximum",
+                            ratio ? tr("ratio") : table->state_targets ? tr("target") : tr("maximum"),
                             pascal_clock_display_value(edit.pstate, edit.expected),
                             pascal_clock_display_value(edit.pstate, edit.value));
                 if (ratio && reference) {
                     const auto estimate = pascal_clock_preview(*table, state.drafts, edit.domain, 0, reference->peak_mhz);
                     if (estimate.nominal_mhz)
-                        ImGui::Text("    Estimated P0 target: %.1f MHz", *estimate.nominal_mhz);
+                        ImGui::Text(tr("    Estimated P0 target: %.1f MHz"), *estimate.nominal_mhz);
                 }
             }
-            ImGui::TextWrapped("Apply restarts the selected GPU. An unstable clock can leave the display black. "
-                               "Druta records the original settings before applying the edit.");
-            ImGui::TextWrapped("If Windows cannot start normally, open an administrator command prompt in Safe Mode "
-                               "and run druta-ui.exe --recover-clock-overrides from the Druta folder.");
-            if (ImGui::Button("Apply and refresh selected GPU")) confirmed = state.confirm(table, can_apply);
+            ImGui::TextWrapped(tr("Apply restarts the selected GPU. An unstable clock can leave the display black. "
+                               "Druta records the original settings before applying the edit."));
+            ImGui::TextWrapped(tr("If Windows cannot start normally, open an administrator command prompt in Safe Mode "
+                               "and run druta-ui.exe --recover-clock-overrides from the Druta folder."));
+            if (ImGui::Button(tr_label("Apply and refresh selected GPU"))) confirmed = state.confirm(table, can_apply);
         }
     }
     ImGui::PopID();

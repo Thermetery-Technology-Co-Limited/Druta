@@ -5,7 +5,9 @@
 #include "profile_library.h"
 #include <array>
 #include <cstdint>
+#include <memory>
 namespace druta::ui {
+struct ExpertRequest;
 struct ProfileCatalogItem {
     std::string id,name;ProfileJson document;ProfileDescription description;
     bool included=false;std::vector<std::string> selected_targets;
@@ -13,6 +15,7 @@ struct ProfileCatalogItem {
 enum class ProfileLibraryFilter {all,named,autosaves};
 struct ProfileCatalogViewState {
     bool open=false,initialized=false;uint64_t generation=0;
+    bool open_experts=false;
     std::vector<ProfileCatalogItem> items;
     ProfileScope capture_scope=ProfileScope::daily;
     std::vector<ProfileLibraryEntry> library;
@@ -31,6 +34,7 @@ struct ProfileCatalogIntent {
     ProfileJson document;
     std::string name;
     std::optional<std::uint64_t> toolbar_generation;
+    std::shared_ptr<const ExpertRequest> expert;
 };
 struct ProfileCatalogViewOutput {std::vector<ProfileCatalogIntent> intents;};
 // Host supplies explicit file reads and worker results. Load and composition

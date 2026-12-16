@@ -28,14 +28,6 @@
 
 namespace druta::backend {
 
-// clock_bios_runtime._ENVELOPE: the packet words every understood RM escape carries.
-struct EnvelopeWord {
-    std::size_t index;
-    std::uint32_t value;
-};
-inline constexpr EnvelopeWord kRmEnvelope[4] = {
-    {0, 0x4E564441}, {1, 0x10002}, {3, 0x4E562A2A}, {4, 0x0500002B}};
-
 // clock_bios_runtime._guarded / _guards: `size` zeroed bytes between two 64-byte 0xA5 guards. The
 // guards catch a driver that writes past the parameter block it was given. The word view is the
 // ctypes c_uint32 array Python lays over the same bytes: size / 4 words, the escape's packet.

@@ -10,6 +10,8 @@
 #include "curve_profile.h"
 #include "scoped_profile.h"
 #include "profile_catalog.h"
+#include "expert_request.h"
+#include "expert_plan.h"
 #include "controller_profile_order.h"
 #include "python_scoped_profile.h"
 #include "python_full_profile.h"
@@ -1863,6 +1865,8 @@ class Client final : public IBackend {
             if (bound) { auto current = binding_now(*cmd.rail); if (!current || !binding_matches(cmd, *current)) throw BindingChanged{}; }
             if (!partner_matches()) throw BindingChanged{};
             if (cmd.expected_request_raw && before.requested_uv != *cmd.expected_request_raw) throw BindingChanged{};
+            if (partner && partner->expected_request_raw && before.partner_requested_uv != *partner->expected_request_raw)
+                throw BindingChanged{};
             Undo saved{}; saved.control = ControlId::count; saved.rail_entry = true; saved.rail = before; remember(saved); recorded = !suppress_undo_;
         };
         try {
@@ -2208,6 +2212,16 @@ class Client final : public IBackend {
             }
             if (hold_owned() && std::any_of(plan.steps.begin(), plan.steps.end(), [](const auto& step) { return step.execute_required && step.key.kind == ScopedKey::Kind::rail; }))
                 throw std::runtime_error("Release the owned V/F hold before applying rail limits");
+            // The expert pair uses the same single SET and linked Undo as the
+            // main rail editor. The outer catalog verifies both fields again.
+            if (cmd.expert && plan.steps.size() == 2 && plan.steps[0].key == ScopedKey::rail_field(0, 0) &&
+                plan.steps[1].key == ScopedKey::rail_field(0, 1)) {
+                auto linked = plan.steps[0].command;
+                const auto& alt = plan.steps[1];
+                linked.expected_request_raw = plan.steps[0].before;
+                linked.rail_partner = RailPartnerRequest{*alt.command.rail, alt.command.value, alt.binding, alt.before};
+                return execute(linked);
+            }
             HistoryScope history(*this,"load-scoped",[this,&document]{return history_components({{"selected scope",document}});},true);
             before_history("load-scoped",[]{return ProfileJson();});
             Undo power_undo{}; power_undo.control = ControlId::power; power_undo.power = power;
@@ -2662,9 +2676,95 @@ class Client final : public IBackend {
             result.ok=true;result.message="Individual fan requests applied and verified";
         }catch(const std::exception& e){result.message=e.what();}result.may_have_changed=dispatched;return result;
     }
+    ProfileJson expert_limits(const ExpertProfile& profile, std::string& summary) {
+        if (!rail_mode_) throw std::runtime_error("Enable Rail limits and repeat preflight.");
+        std::array<RailRow, DC_RAILS_COUNT> rows{};
+        const auto captured = scoped_capture(nullptr, &rows);
+        std::vector<ScopedKey> keys;
+        if (profile.vrel_uv) keys.push_back(ScopedKey::rail_field(0, 0));
+        if (profile.alt_rel_uv) keys.push_back(ScopedKey::rail_field(0, 1));
+        auto document = capture_scoped_profile(captured, keys);
+
+        // Limits are absolute targets. Each field has its own estimated base
+        // on the selected adapter, even when the targets are identical.
+        std::ostringstream details;
+        details.precision(9);
+        details << "NVVDD estimated limits";
+        for (auto& entry : document.at("entries")) {
+            const auto field = entry.at("field").get<uint32_t>();
+            const auto& current = rows[0].fields.at(field);
+            const double target_mv = (field == 0 ? profile.vrel_uv : profile.alt_rel_uv) / 1000.0;
+            int32_t raw = 0;
+            if (current.stale || !current.estimated_base_mv ||
+                !exact_rail_uv(target_mv - *current.estimated_base_mv, raw))
+                throw std::runtime_error("A fresh NVVDD reference and an exact microvolt request are required.");
+            entry["value"] = raw;
+            details << (field == 0 ? " Vrel " : " Alt-rel ") << target_mv << " mV ("
+                    << std::showpos << raw << std::noshowpos << " uV from reference)";
+        }
+        summary = details.str() + ".";
+        return document;
+    }
+    // Resolve absolute targets under the same lock as whole-profile preflight.
+    // Repeat on Apply, comparing the exact plan with the one the user reviewed.
+    ProfileJson expert_document(const ExpertRequest& request, std::string& summary) {
+        auto data = std::make_unique<LiveData>();
+        if (!identity(data->identity) || !request.matches(data->identity))
+            throw std::runtime_error("Expert profile target changed or Device ID mismatch. Load the profile again.");
+        bool xoc = false;
+        if (!effective_xoc(xoc) || xoc != request.profile.xoc)
+            throw std::runtime_error("Set XOC to the mode shown in the profile, then run preflight again.");
+        std::string limit_summary;
+        std::optional<ProfileJson> limits_document;
+        if (request.profile.changes_rails()) {
+            limits_document = expert_limits(request.profile, limit_summary);
+            if (request.profile.rail_only) {
+                summary = limit_summary;
+                return std::move(*limits_document);
+            }
+        } else {
+            // Stock is a prerequisite. Never write an offset, assume missing
+            // telemetry is zero, or treat a captured limit as a factory value.
+            read_advanced(true);
+            for (const auto& row : last_.advanced_controls)
+                if (row.id.kind != AdvancedKind::clock_domain && row.state.current && *row.state.current != 0)
+                    throw std::runtime_error("A nonzero voltage offset was detected. Restore stock rails before using this profile.");
+        }
+        dc_capabilities caps{};
+        caps.size = sizeof(caps);
+        if (retry(api_.capabilities, gpu_, &caps) != DC_OK || !(caps.present & DC_C_MEM_DIV) ||
+            !caps.mem_div || !caps.mem_clock_count || caps.mem_clock_count > std::size(caps.mem_clocks))
+            throw std::runtime_error("Memory clock table or divisor unavailable. Retry preflight.");
+        data->memory_divisor = caps.mem_div;
+        data->timing_top_memory_mhz = *std::max_element(caps.mem_clocks, caps.mem_clocks + caps.mem_clock_count);
+        if (request.profile.fan == ExpertProfile::Fan::maximum) {
+            dc_fan_capabilities fan{};
+            fan.size = sizeof(fan);
+            if (retry(api_.fan_caps, gpu_, &fan) != DC_OK || !fan.manual || fan.min > fan.max || !fan.max || fan.max > 100)
+                throw std::runtime_error("Maximum manual fan request unavailable. Retry preflight.");
+            data->controls[index(ControlId::fan)].high = fan.max;
+        }
+        dc_vf_delta_snapshot deltas{};
+        dc_request_envelopes limits{};
+        limits.size = sizeof(limits);
+        int32_t measured = 0;
+        std::string why;
+        if (!curve_table(deltas, data->curve, why, &data->curve_layout) ||
+            retry(api_.clock_step, gpu_, &data->curve_step_khz, &measured) != DC_OK ||
+            retry(api_.max_rise, gpu_, &data->curve_model_max_rise_khz) != DC_OK ||
+            retry(api_.envelopes, &limits) != DC_OK)
+            throw std::runtime_error("Fresh V/F curve or planning bounds unavailable. Retry preflight. " + why);
+        data->connected = true;
+        data->curve_freq_div = deltas.freq_div;
+        data->curve_max_abs_delta_khz = limits.max_abs_delta_khz;
+        auto tuning = plan_expert_tuning(request.profile, *data, api_.planner, summary);
+        if (!limits_document) return tuning;
+        summary += " " + limit_summary;
+        return compose_profiles({{"NVVDD limits", std::move(*limits_document)}, {"Tuning", std::move(tuning)}});
+    }
     ActionResult catalog_action(const Command& cmd) {
         ActionResult result;const bool preflight=cmd.operation==Command::Operation::preflight_catalog_profile;
-        if(!cmd.catalog_profile){result.message="No staged catalog document";return result;}
+        if(!cmd.catalog_profile && !(cmd.expert && preflight)){result.message="No staged catalog document";return result;}
         if(catalog_grouping_){result.message="A catalog transaction is already active";return result;}
         struct ClearControllerPlan { std::optional<I2cProfilePlan>& plan; ~ClearControllerPlan(){plan.reset();} } clear_controller{catalog_i2c_plan_};
         if(!api_.lock||!api_.unlock||api_.lock(gpu_)!=DC_OK){result.message="Could not lock GPU for whole profile preflight";return result;}
@@ -2690,7 +2790,15 @@ class Client final : public IBackend {
             }
             if(grouped&&undo_[aggregate_index].group.empty()&&!undo_[aggregate_index].annotation){undo_.erase(undo_.begin()+aggregate_index);grouped=false;}catalog_grouping_=false;catalog_memory_guard_=false;catalog_i2c_plan_.reset();if(voltage_policy_)last_.voltage_policies=std::make_shared<VoltagePolicyData>(voltage_policy_->state());if(power_integral_)last_.power_integral=std::make_shared<PowerIntegralData>(power_integral_->data());if(voltage_tables_)last_.voltage_tables=std::make_shared<VoltageTablesData>(voltage_tables_->state());if(voltage_limits_)last_.voltage_limits=std::make_shared<VoltageLimitsData>(voltage_limits_->state());if(power_saving_)last_.power_saving=std::make_shared<PowerSavingData>(power_saving_->state());if(clock_gating_)last_.clock_gating=std::make_shared<ClockGatingData>(clock_gating_->state());};
         try{
-            const auto loaded=flatten_profile_collection(*cmd.catalog_profile);std::vector<ProfileComponent> components;std::vector<CatalogPrepared> plans;
+            auto document = cmd.catalog_profile;
+            std::string expert_summary;
+            if (cmd.expert) {
+                auto fresh = expert_document(*cmd.expert, expert_summary);
+                if (!preflight && *document != fresh)
+                    throw std::runtime_error("The GPU plan changed. Review a new preflight before applying.");
+                document = std::make_shared<const ProfileJson>(std::move(fresh));
+            }
+            const auto loaded=flatten_profile_collection(*document);std::vector<ProfileComponent> components;std::vector<CatalogPrepared> plans;
             for(const auto& component:loaded){if(is_python_full_profile(component.document)){auto expanded=expand_full_tune(component);components.insert(components.end(),expanded.begin(),expanded.end());}else components.push_back(component);}
             bool has_controller=false,has_icx=false;
             for(const auto& component:components){const auto info=inspect_profile(component.document);if(!info.valid)throw std::runtime_error(info.error);
@@ -2846,7 +2954,14 @@ class Client final : public IBackend {
             whole_preflight=true;
             std::vector<uint32_t> derived_left;for(const auto& plan:plans)if(plan.power)derived_left.insert(derived_left.end(),plan.power->derived_currents_left.begin(),plan.power->derived_currents_left.end());
             const std::string derived_note=derived_left.empty()?std::string():"; "+policy_names(derived_left)+" left as derived by the driver from the board request";
-            if(preflight){result.ok=true;result.message="Whole profile fresh preflight passed for "+std::to_string(plans.size()+(annotation?1:0))+" components; Apply remains explicit"+derived_note;finish();return result;}
+            if(preflight){
+                result.ok=true;
+                if (cmd.expert) {
+                    result.captured_profile = document;
+                    result.message = "Preflight passed. " + expert_summary;
+                } else result.message="Whole profile fresh preflight passed for "+std::to_string(plans.size()+(annotation?1:0))+" components; Apply remains explicit"+derived_note;
+                finish();return result;
+            }
             // Board writes may move peers. Apply explicit selected policy rows
             // afterward, independent of input file order. All power Undo uses
             // the single pre-transaction capture, never intermediate snapshots.
@@ -2858,6 +2973,7 @@ class Client final : public IBackend {
                 // final readback must still qualify them under that clamp.
                 if(p.scope==ProfileScope::icx)return 50;
                 if(p.voltage_policy&&p.voltage_policy->selection==voltage_admission)return p.voltage_policy->values?-10:40;
+                if(cmd.expert && p.scope==ProfileScope::scoped)return -8;
                 if(has_voltage_controller){const auto dependency=inspect_profile(p.document);
                     for(const auto& t:dependency.targets)if(t.compare(0,5,"rail:")==0||t=="voltage:nvvdd-offset"||t.rfind("voltage:msvdd-offset:",0)==0)return -8;}
                 if(timing_memory&&p.scope==ProfileScope::timing)return -5;

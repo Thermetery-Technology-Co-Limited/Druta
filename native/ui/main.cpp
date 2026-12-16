@@ -19,6 +19,7 @@
 #include "device_recovery.h"
 #include "power_weight_host.h"
 #include <future>
+#include <fstream>
 #include "timing_capture.h"
 #include "classic_layout.h"
 #include "window_placement.h"
@@ -27,6 +28,7 @@
 #include "curve_profile.h"
 #include "policy_annotation_profile.h"
 #include "profile_capture_request.h"
+#include "expert_download.h"
 #include "profile_startup.h"
 #include "timing_setup_host.h"
 #include <algorithm>
@@ -73,6 +75,19 @@ std::wstring current_executable() {
     std::vector<wchar_t> path(32768);
     const DWORD length=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));
     return length && length<path.size()?std::wstring(path.data(),length):std::wstring{};
+}
+std::wstring dialog_text(const char* english) {
+    const auto* text = druta::ui::tr(english);
+    const int count = MultiByteToWideChar(CP_UTF8, 0, text, -1, nullptr, 0);
+    std::wstring wide(static_cast<size_t>(count), L'\0');
+    if (count) {
+        MultiByteToWideChar(CP_UTF8, 0, text, -1, wide.data(), count);
+        wide.pop_back();
+    }
+    return wide;
+}
+std::filesystem::path appearance_path() {
+    return std::filesystem::path(druta::ui::quick_profile_settings_path()).parent_path() / L"appearance.json";
 }
 std::vector<std::wstring> current_arguments() {
     int count=0;auto** values=CommandLineToArgvW(GetCommandLineW(),&count);
@@ -309,6 +324,7 @@ struct App {
     std::optional<druta::ui::AppTarget> recovery_target;
     UINT width = 1280, height = 800;
     bool resize_pending = false, device_lost = false, initialized = false, quit = false;
+    bool was_classic = false;
     float pending_scale = 0, scale = 1, scale_override = 0;
     double device_retry_at = 0;
     druta::ui::RendererRecovery renderer_recovery;
@@ -322,6 +338,7 @@ struct App {
         druta::ui::Command::Operation operation;
         druta::ui::ProfileJson document;
         bool from_toolbar=false;
+        std::shared_ptr<const druta::ui::ExpertRequest> expert;
     };
     std::optional<CatalogPending> catalog_pending;
     std::optional<CatalogPending> capture_pending;
@@ -335,6 +352,7 @@ struct App {
     bool refresh_after_library_read = false;
     std::optional<druta::ui::Command> capture_after_prepare;
     std::future<std::vector<druta::ui::ProfileLibraryEntry>> library_read;
+    std::future<std::vector<druta::ui::ExpertProfile>> expert_read;
     std::optional<uint64_t> history_stage_generation;
     bool library_read_for_history=false;
     druta::ui::TimingSetupHost timing_setup;
@@ -539,7 +557,8 @@ struct App {
                 wchar_t path[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
                 dialog.lpstrFile=path;dialog.nMaxFile=static_cast<DWORD>(std::size(path));
                 dialog.lpstrFilter=L"Druta voltage profile (*.json)\0*.json\0\0";dialog.lpstrDefExt=L"json";
-                dialog.lpstrTitle=save ? L"Save selected voltage requests" : L"Load voltage requests into draft";
+                const auto dialog_title = dialog_text(save ? "Save selected voltage requests" : "Load voltage requests into draft");
+                dialog.lpstrTitle = dialog_title.c_str();
                 dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
                 const BOOL chosen=save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog);
                 policy.note_activity(now_seconds());
@@ -569,7 +588,9 @@ struct App {
         try{
             if(save||load){
                 wchar_t path[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;dialog.lpstrFile=path;dialog.nMaxFile=static_cast<DWORD>(std::size(path));
-                dialog.lpstrFilter=L"Druta request profile (*.json)\0*.json\0\0";dialog.lpstrDefExt=L"json";dialog.lpstrTitle=save?L"Save selected requests":L"Load requests into draft";
+                dialog.lpstrFilter=L"Druta request profile (*.json)\0*.json\0\0";dialog.lpstrDefExt=L"json";
+                const auto dialog_title = dialog_text(save?"Save selected requests":"Load requests into draft");
+                dialog.lpstrTitle = dialog_title.c_str();
                 dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
                 const bool chosen=(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))!=FALSE;policy.note_activity(now_seconds());
                 if(!chosen){if(CommDlgExtendedError())throw std::runtime_error("Profile file dialog failed");return;}
@@ -588,7 +609,8 @@ struct App {
     bool selected_profile_path(bool save,uint64_t generation,std::wstring& result){
         wchar_t path[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
         dialog.lpstrFile=path;dialog.nMaxFile=static_cast<DWORD>(std::size(path));dialog.lpstrFilter=L"Druta profile (*.json)\0*.json\0\0";dialog.lpstrDefExt=L"json";
-        dialog.lpstrTitle=save?L"Save configured requests":L"Load requests into draft";
+        const auto dialog_title = dialog_text(save?"Save configured requests":"Load requests into draft");
+        dialog.lpstrTitle = dialog_title.c_str();
         dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
         const bool chosen=(save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog))!=FALSE;policy.note_activity(now_seconds());
         if(!chosen){if(CommDlgExtendedError())throw std::runtime_error("Profile dialog failed");return false;}
@@ -855,6 +877,34 @@ struct App {
         }
         refresh_profile_library();
     }
+    void consume_expert_library() {
+        using namespace druta::ui;
+        auto& e = view.experts;
+        if (!e.accepted) return;
+        if (e.save_acceptance) {
+            e.save_acceptance = false;
+            try { save_expert_acceptance(expert_terms_path()); }
+            catch (const std::exception&) {
+                e.storage_warning = "Could not save your choice. Druta will ask again next time.";
+            }
+        }
+        try {
+            if (e.refresh_requested && !expert_read.valid()) {
+                e.refresh_requested = false;
+                e.source_status.clear();
+                expert_read = std::async(std::launch::async, download_expert_profiles);
+                e.loading = true;
+            }
+            if (expert_read.valid() && expert_read.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                e.loading = false;
+                e.replace_catalog(expert_read.get(), view);
+            }
+        } catch (const std::exception& error) {
+            e.loading = false;
+            e.source_status = std::string(error.what()) + (e.downloaded.empty() ?
+                tr(" Using the bundled profiles.") : tr(" Keeping the last successful update."));
+        }
+    }
     void consume_profile_catalog() {
         using namespace druta::ui;
         auto& workspace=view.profile_catalog_view;
@@ -877,7 +927,18 @@ struct App {
                         ok=ok&&annotation_action_ok;
                     }
                 }
-                if(pending.from_toolbar) {
+                if (pending.expert) {
+                    auto& e = view.experts;
+                    if (e.staged == pending.expert) {
+                        const auto& capture = snapshot->profile_capture;
+                        if (pending.operation == Command::Operation::apply_catalog_profile) e.clear_load();
+                        else if (ok && capture && capture->action == pending.actions + 1 &&
+                                 capture->operation == pending.operation && capture->document)
+                            e.checked = capture->document;
+                        else e.checked.reset();
+                        e.status = std::move(message);
+                    }
+                } else if(pending.from_toolbar) {
                     bar.apply=ok?ApplyState::applied:ApplyState::failed;
                     bar.status=std::move(message);
                 } else record_profile_catalog_preflight(workspace,pending.generation,pending.document,
@@ -951,12 +1012,27 @@ struct App {
                 }
                 Command command;
                 command.operation=applying?Command::Operation::apply_catalog_profile:Command::Operation::preflight_catalog_profile;
-                command.catalog_profile=std::make_shared<const ProfileJson>(intent.document);
+                if (intent.expert) {
+                    auto& e = view.experts;
+                    if (view.select_slot || view.reconnect_requested || !e.can_submit(*before, *intent.expert))
+                        throw std::runtime_error("The target GPU or profile changed. Load the profile again.");
+                    if (applying && (!view.controls_unlocked || !e.checked || *e.checked != intent.document))
+                        throw std::runtime_error("Unlock tuning controls and preflight the profile again.");
+                    command.expert = intent.expert;
+                    command.return_captured_profile = !applying;
+                    if (applying) command.catalog_profile = e.checked;
+                } else command.catalog_profile=std::make_shared<const ProfileJson>(intent.document);
                 command.annotation_snapshot=std::make_shared<const PolicyAnnotations>(view.policy_annotations);
                 if(before->generation!=workspace.generation || !submit_command(command,before->generation))
                     throw std::runtime_error("GPU session changed or is busy. Try again.");
-                catalog_pending=CatalogPending{before->generation,before->completed_actions,command.operation,intent.document,from_toolbar};
+                catalog_pending=CatalogPending{before->generation,before->completed_actions,command.operation,intent.document,from_toolbar,intent.expert};
                 if(applying) mark_catalog_profile_apply(view,intent.document);
+                if (intent.expert) {
+                    view.experts.checked.reset();
+                    view.experts.status = applying ? "Applying expert profile..." : "Checking this GPU...";
+                    if (applying) workspace.preflight_ok = false;
+                    continue;
+                }
                 if(!from_toolbar) workspace.status=applying?"Applying profile...":"Checking profile...";
                 else if(workspace.preflight_ok) workspace.status="Run preflight again after applying a saved profile.";
                 workspace.preflight_ok=false;
@@ -966,7 +1042,8 @@ struct App {
             std::vector<wchar_t> buffer(32768,0); OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);
             dialog.hwndOwner=window;dialog.lpstrFile=buffer.data();dialog.nMaxFile=static_cast<DWORD>(buffer.size());
             dialog.lpstrFilter=L"Druta profiles (*.json)\0*.json\0\0";dialog.lpstrDefExt=L"json";
-            dialog.lpstrTitle=save ? L"Save composed profile" : L"Add profile files to catalog";
+            const auto dialog_title = dialog_text(save ? "Save composed profile" : "Add profile files to catalog");
+            dialog.lpstrTitle = dialog_title.c_str();
             dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST|OFN_ALLOWMULTISELECT);
             const BOOL chosen=save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog);
             policy.note_activity(now_seconds());
@@ -984,7 +1061,8 @@ struct App {
             } catch(const std::exception& error) {if(!errors.empty())errors+="; ";errors+=path_utf8(path)+": "+error.what();}
             workspace.status=errors.empty()?"Files loaded. Choose included controls and compose to stage.":errors;
         } catch(const std::exception& error) {
-            if(intent.toolbar_generation) {bar.apply=ApplyState::failed;bar.status=error.what();}
+            if(intent.expert) {view.experts.checked.reset();view.experts.status=error.what();}
+            else if(intent.toolbar_generation) {bar.apply=ApplyState::failed;bar.status=error.what();}
             else {workspace.preflight_ok=false;workspace.status=error.what();}
         }
     }
@@ -994,7 +1072,8 @@ struct App {
         wchar_t path[32768]{}; OPENFILENAMEW dialog{}; dialog.lStructSize=sizeof(dialog);
         dialog.hwndOwner=window;dialog.lpstrFile=path;dialog.nMaxFile=static_cast<DWORD>(std::size(path));
         dialog.lpstrFilter=L"Druta iCX preset (*.json)\0*.json\0All files\0*.*\0\0";dialog.lpstrDefExt=L"json";
-        dialog.lpstrTitle=save?L"Save captured iCX settings":L"Stage iCX preset";
+        const auto dialog_title = dialog_text(save?"Save captured iCX settings":"Stage iCX preset");
+        dialog.lpstrTitle = dialog_title.c_str();
         dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
         const BOOL selected=save?GetSaveFileNameW(&dialog):GetOpenFileNameW(&dialog);
         if(selected) {
@@ -1052,8 +1131,8 @@ struct App {
             else {
                 const auto fresh=session->snapshot();
                 if(fresh->busy||fresh->opening)actions.status="Wait for the current GPU operation before relaunching.";
-                else if(MessageBoxW(window,L"Restart Druta with administrator rights? Staged edits in this window will be discarded. Session-owned requests will be released when this window closes.",
-                                    L"Druta administrator access",MB_YESNO|MB_ICONQUESTION)==IDYES){
+                else if(MessageBoxW(window,dialog_text("Restart Druta with administrator rights? Staged edits in this window will be discarded. Session-owned requests will be released when this window closes.").c_str(),
+                                    dialog_text("Druta administrator access").c_str(),MB_YESNO|MB_ICONQUESTION)==IDYES){
                     std::vector<std::wstring> arguments;
                     const auto& identity=fresh->data.identity;
                     const auto* uuid_end=static_cast<const char*>(std::memchr(identity.uuid,0,sizeof(identity.uuid)));
@@ -1146,7 +1225,8 @@ struct App {
                 wchar_t filename[32768]=L"Druta-device-report.txt";OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);
                 dialog.hwndOwner=window;dialog.lpstrFile=filename;dialog.nMaxFile=static_cast<DWORD>(std::size(filename));
                 dialog.lpstrFilter=L"Device report (*.txt)\0*.txt\0All files\0*.*\0\0";dialog.lpstrDefExt=L"txt";
-                dialog.lpstrTitle=L"Save selected-device report";
+                const auto dialog_title = dialog_text("Save selected-device report");
+                dialog.lpstrTitle = dialog_title.c_str();
                 dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT;
                 if(GetSaveFileNameW(&dialog)) {
                     const auto after=session?session->snapshot():view.live;
@@ -1170,7 +1250,8 @@ struct App {
                 OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
                 dialog.lpstrFile=filename;dialog.nMaxFile=static_cast<DWORD>(std::size(filename));
                 dialog.lpstrFilter=L"Bug report ZIP (*.zip)\0*.zip\0\0";dialog.lpstrDefExt=L"zip";
-                dialog.lpstrTitle=L"Save Druta bug report for GitHub";
+                const auto dialog_title = dialog_text("Save Druta bug report for GitHub");
+                dialog.lpstrTitle = dialog_title.c_str();
                 dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_OVERWRITEPROMPT;
                 if(GetSaveFileNameW(&dialog)) {
                     const auto after=session?session->snapshot():view.live;
@@ -1450,8 +1531,47 @@ struct App {
                 (intent.feedback?view.power_integral_view.status:view.power_weights_view.status)="Saving the recovery record before activation...";}
         }catch(const std::exception& e){(intent.feedback?view.power_integral_view.status:view.power_weights_view.status)=e.what();}
     }
+    void consume_appearance() {
+        using namespace druta::ui;
+        auto& prefs = view.appearance;
+        if (prefs.choose_skin) {
+            prefs.choose_skin = false;
+            std::vector<wchar_t> path(32768);
+            OPENFILENAMEW dialog{};
+            dialog.lStructSize = sizeof(dialog);
+            dialog.hwndOwner = window;
+            dialog.lpstrFile = path.data();
+            dialog.nMaxFile = static_cast<DWORD>(path.size());
+            const auto folder = std::filesystem::path(current_executable()).parent_path();
+            dialog.lpstrInitialDir = folder.c_str();
+            dialog.lpstrFilter = L"Druta (*.druta-theme)\0*.druta-theme\0*.*\0*.*\0\0";
+            const auto title = dialog_text("Load custom skin...");
+            dialog.lpstrTitle = title.c_str();
+            dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_NOCHANGEDIR;
+            if (GetOpenFileNameW(&dialog)) {
+                if (prefs.load(path.data())) prefs.changed = true;
+            } else if (CommDlgExtendedError()) prefs.error = "Could not open the file picker.";
+            policy.note_activity(now_seconds());
+        }
+        if (prefs.guide != Appearance::Guide::none) {
+            const auto file = prefs.guide == Appearance::Guide::themes ? L"THEMES.md" : L"TRANSLATIONS.md";
+            prefs.guide = Appearance::Guide::none;
+            const auto path = std::filesystem::path(current_executable()).parent_path() / file;
+            if (reinterpret_cast<INT_PTR>(ShellExecuteW(window, L"open", path.c_str(), nullptr, nullptr, SW_SHOWNORMAL)) <= 32)
+                prefs.error = "Open the Markdown guide in the folder with druta-ui.exe.";
+        }
+        if (prefs.changed) {
+            prefs.changed = false;
+            if (!view.preview) {
+                try { prefs.save(appearance_path()); }
+                catch (const std::exception&) { prefs.error = "Could not save appearance settings."; }
+            }
+        }
+    }
     void consume_actions() {
+        consume_appearance();
         consume_app_actions();
+        if (!closing) consume_expert_library();
         if (!session || closing) { view.commands.clear(); return; }
         consume_quick_profile_assignment();
         consume_toolbar_save_preferences();
@@ -1467,7 +1587,8 @@ struct App {
             try{
                 const auto before=session->snapshot();wchar_t path[32768]{};OPENFILENAMEW dialog{};dialog.lStructSize=sizeof(dialog);dialog.hwndOwner=window;
                 dialog.lpstrFile=path;dialog.nMaxFile=static_cast<DWORD>(std::size(path));dialog.lpstrFilter=L"Python policy labels (*.json)\0*.json\0\0";
-                dialog.lpstrTitle=L"Import Python display labels";dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_FILEMUSTEXIST;
+                const auto dialog_title = dialog_text("Import Python display labels");
+                dialog.lpstrTitle = dialog_title.c_str();dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_FILEMUSTEXIST;
                 if(GetOpenFileNameW(&dialog)){
                     const auto document=druta::ui::read_profile(path);const auto current=session->snapshot();
                     if(before->generation!=current->generation||!current->data.scoped_profiles)throw std::runtime_error("Refresh policies for the selected GPU before importing labels");
@@ -1531,7 +1652,8 @@ struct App {
             wchar_t path[32768]{}; OPENFILENAMEW dialog{}; dialog.lStructSize=sizeof(dialog);
             dialog.hwndOwner=window; dialog.lpstrFile=path; dialog.nMaxFile=static_cast<DWORD>(std::size(path));
             dialog.lpstrFilter=L"Druta timing profile (*.json)\0*.json\0\0"; dialog.lpstrDefExt=L"json";
-            dialog.lpstrTitle=save ? L"Save captured timings with staged fields" : L"Load timing fields into draft";
+            const auto dialog_title = dialog_text(save ? "Save captured timings with staged fields" : "Load timing fields into draft");
+            dialog.lpstrTitle = dialog_title.c_str();
             dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|(save?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
             // Released 1.9.1 open_timing_profile: Classic refuses before the
             // picker, then opens it in the profile library's timings folder
@@ -1590,7 +1712,8 @@ struct App {
             dialog.nMaxFile = static_cast<DWORD>(std::size(path));
             dialog.lpstrFilter = L"Druta daily settings (*.json)\0*.json\0All files\0*.*\0\0";
             dialog.lpstrDefExt = L"json";
-            dialog.lpstrTitle = save ? L"Save current daily settings" : L"Apply saved daily settings";
+            const auto dialog_title = dialog_text(save ? "Save current daily settings" : "Apply saved daily settings");
+            dialog.lpstrTitle = dialog_title.c_str();
             dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST |
                 (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
             const BOOL selected = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
@@ -1615,7 +1738,8 @@ struct App {
             wchar_t path[32768]{}; OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof(dialog);
             dialog.hwndOwner = window; dialog.lpstrFile = path; dialog.nMaxFile = static_cast<DWORD>(std::size(path));
             dialog.lpstrFilter = L"Druta selected rail/power requests (*.json)\0*.json\0\0"; dialog.lpstrDefExt = L"json";
-            dialog.lpstrTitle = save ? L"Save selected configured requests" : L"Preview selected rail/power requests";
+            const auto dialog_title = dialog_text(save ? "Save selected configured requests" : "Preview selected rail/power requests");
+            dialog.lpstrTitle = dialog_title.c_str();
             dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
             const BOOL selected = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
             if (selected) {
@@ -1648,7 +1772,8 @@ struct App {
             wchar_t path[32768]{}; OPENFILENAMEW dialog{}; dialog.lStructSize = sizeof(dialog);
             dialog.hwndOwner = window; dialog.lpstrFile = path; dialog.nMaxFile = static_cast<DWORD>(std::size(path));
             dialog.lpstrFilter = L"Druta V/F curve (*.json)\0*.json\0\0"; dialog.lpstrDefExt = L"json";
-            dialog.lpstrTitle = save ? L"Save configured V/F curve" : L"Load V/F curve into draft";
+            const auto dialog_title = dialog_text(save ? "Save configured V/F curve" : "Load V/F curve into draft");
+            dialog.lpstrTitle = dialog_title.c_str();
             dialog.Flags = OFN_EXPLORER | OFN_NOCHANGEDIR | OFN_PATHMUSTEXIST | (save ? OFN_OVERWRITEPROMPT : OFN_FILEMUSTEXIST);
             const BOOL selected = save ? GetSaveFileNameW(&dialog) : GetOpenFileNameW(&dialog);
             if (selected) {
@@ -1706,15 +1831,25 @@ struct App {
             }
         }
     }
+    RECT work_area() const {
+        MONITORINFO monitor{sizeof(monitor)};
+        if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
+            return monitor.rcWork;
+        return {0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
+    }
+    int frame_width() const {
+        RECT outer{}, client{};
+        if (!GetWindowRect(window, &outer) || !GetClientRect(window, &client)) return 0;
+        return outer.right - outer.left - client.right;
+    }
+    float layout_scale() const { return pending_scale > 0 ? pending_scale : scale; }
     void client_size(int w, int h, bool fit_width = false, bool fit_height = false) {
         RECT outer{}, client{};
         if (!GetWindowRect(window, &outer) || !GetClientRect(window, &client)) return;
         auto rect = druta::ui::client_window_rect(outer, {client.right, client.bottom}, {w, h});
-        if (fit_width || fit_height) {
-            MONITORINFO monitor{sizeof(monitor)};
-            if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
-                rect = druta::ui::fit_window_to_work_area(rect, monitor.rcWork, fit_width, fit_height);
-        }
+        if (fit_width || fit_height)
+            rect = druta::ui::fit_window_to_work_area(rect, work_area(), fit_width, fit_height);
+        if (EqualRect(&rect, &outer)) return;
         SetWindowPos(window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top,
                      SWP_NOZORDER | SWP_NOACTIVATE);
     }
@@ -1807,6 +1942,14 @@ struct App {
         if (copy) copy->Release(); back->Release(); return ok;
     }
     bool render(const std::wstring& capture_path = {}) {
+        // Windows checks the tracking limit during a drag. Switching layouts
+        // or restoring a previously narrow window also needs to grow the client.
+        const bool classic = view.presentation == druta::ui::Presentation::classic;
+        if (classic && (!was_classic || resize_pending || pending_scale > 0) && !IsIconic(window) && !IsZoomed(window)) {
+            const int minimum = druta::ui::classic_minimum_client_width(layout_scale());
+            if (int(width) < minimum) client_size(minimum, height, true);
+        }
+        was_classic = classic;
         if (device_lost || resize_pending) {
             const double now = now_seconds();
             if (renderer_recovery.replacement_due(now)) replace_device(now);
@@ -1878,7 +2021,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         case dpi_changed_message: {
             if (!app->scale_override) app->pending_scale = float(HIWORD(wparam)) / 96.0f;
             RECT rect = *reinterpret_cast<const RECT*>(lparam);
-            if (app->view.presentation == druta::ui::Presentation::focused && !IsZoomed(window) && !IsIconic(window)) {
+            if (!IsZoomed(window) && !IsIconic(window)) {
                 MONITORINFO monitor{sizeof(monitor)};
                 if (GetMonitorInfoW(MonitorFromRect(&rect, MONITOR_DEFAULTTONEAREST), &monitor))
                     rect = druta::ui::fit_window_to_work_area(rect, monitor.rcWork);
@@ -1890,7 +2033,13 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
         }
         case WM_GETMINMAXINFO: {
             auto* bounds = reinterpret_cast<MINMAXINFO*>(lparam);
-            bounds->ptMinTrackSize = POINT{640, 480}; return 0;
+            bounds->ptMinTrackSize = POINT{640, 480};
+            if (app->window && app->view.presentation == druta::ui::Presentation::classic) {
+                const RECT work = app->work_area();
+                bounds->ptMinTrackSize.x = druta::ui::classic_minimum_window_width(
+                    app->layout_scale(), app->frame_width(), work.right - work.left);
+            }
+            return 0;
         }
         case WM_HOTKEY:
             if (wparam == restore_hotkey) { app->restore(); return 0; }
@@ -1909,7 +2058,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
     if (app && app->initialized && ImGui_ImplWin32_WndProcHandler(window, message, wparam, lparam)) return 1;
     return DefWindowProcW(window, message, wparam, lparam);
 }
-void load_font() {
+bool load_font(std::vector<unsigned char>& chinese) {
     // Classic text goes through FreeType, as in released 1.9.1 (Dear PyGui):
     // its hinting gives the whole-pixel glyph advances and stem shapes seen
     // there. Focused keeps stb_truetype, set per font so its text is unchanged.
@@ -1946,6 +2095,30 @@ void load_font() {
     druta::ui::classic_fonts.heading = load(L"seguisb.ttf", 26, nullptr);
     druta::ui::classic_fonts.mono = load(L"consola.ttf", 14, nullptr);
     druta::ui::classic_fonts.mono_plain = load(L"consola.ttf", 14, stb);
+
+    // ImGui 1.92 rasterizes on demand. Share a single Windows Chinese font
+    // file across the UI, heading and data faces until the atlas is destroyed.
+    if (!have_directory) return false;
+    auto* atlas = ImGui::GetIO().Fonts;
+    for (auto name : {L"msyh.ttc", L"msjh.ttc", L"simsun.ttc", L"mingliu.ttc", L"simhei.ttf"}) {
+        const auto path = std::filesystem::path(directory) / L"Fonts" / name;
+        std::ifstream file(path, std::ios::binary | std::ios::ate);
+        if (!file) continue;
+        const auto size = static_cast<std::streamoff>(file.tellg());
+        if (size <= 0 || size > 64 * 1024 * 1024) continue;
+        chinese.resize(static_cast<size_t>(size));
+        if (!file.seekg(0).read(reinterpret_cast<char*>(chinese.data()), size)) continue;
+        for (auto* face : atlas->Fonts) {
+            ImFontConfig config;
+            config.MergeMode = true;
+            config.DstFont = face;
+            config.FontDataOwnedByAtlas = false;
+            if (!atlas->AddFontFromMemoryTTF(chinese.data(), static_cast<int>(size), 0, &config))
+                return false;
+        }
+        return true;
+    }
+    return false;
 }
 
 // An opt-in bounded renderer harness. Live mode only reads; fixture mode opens
@@ -2131,6 +2304,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     app.view.app_actions.administrator=administrator;
     app.view.app_actions.status=elevation_status;
     app.view.controls_unlocked=administrator;
+    try { app.view.experts.accepted = druta::ui::expert_terms_accepted(druta::ui::expert_terms_path()); }
+    catch (const std::exception&) { app.view.experts.accepted = false; }
     std::optional<druta::ui::StartupProfile> sign_in_binding;
     if (!options.preview) {
         try {
@@ -2160,13 +2335,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (app.window) {
         app.scale = options.scale > 0 ? options.scale : ImGui_ImplWin32_GetDpiScaleForHwnd(app.window);
         if (classic && !options.width && !options.height) {
-            // Classic follows the released outer-window geometry.
-            const auto place = druta::ui::classic_default_window_placement(app.scale, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            SetWindowPos(app.window, nullptr, place.x, place.y, place.width, place.height, SWP_NOZORDER | SWP_NOACTIVATE);
+            const RECT work = app.work_area();
+            const auto place = druta::ui::classic_default_window_placement(app.scale,
+                work.right - work.left, work.bottom - work.top, app.frame_width());
+            SetWindowPos(app.window, nullptr, work.left + place.x, work.top + place.y,
+                         place.width, place.height, SWP_NOZORDER | SWP_NOACTIVATE);
         } else {
             const SIZE client = druta::ui::initial_client_pixels({options.width, options.height}, classic ? 1.0f : app.scale);
-            app.client_size(client.cx, client.cy,
-                            !classic && !options.width, !classic && !options.height);
+            const int minimum = classic ? druta::ui::classic_minimum_client_width(app.scale) : 0;
+            app.client_size(std::max<int>(client.cx, minimum), client.cy,
+                            classic ? client.cx <= minimum : !options.width, !classic && !options.height);
         }
         RECT client{};
         if (GetClientRect(app.window, &client) && client.right > 0 && client.bottom > 0) {
@@ -2183,7 +2361,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     IMGUI_CHECKVERSION(); ImGui::CreateContext(); ImPlot::CreateContext();
     ImGuiIO& io = ImGui::GetIO(); io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; io.LogFilename = nullptr; // no automatic state/tuning persistence
-    load_font();
+    std::vector<unsigned char> chinese_font;
+    app.view.appearance.chinese_font = load_font(chinese_font);
+    if (!options.preview && options.smoke_dir.empty()) {
+        try { app.view.appearance.restore(appearance_path()); }
+        catch (const std::exception&) { app.view.appearance.error = "Could not read appearance settings."; }
+    }
     druta::ui::apply_theme(app.scale); ImGui::GetStyle().FontScaleDpi = app.scale;
     ImGui_ImplWin32_Init(app.window); ImGui_ImplDX9_Init(app.device); app.initialized = true;
     app.view.page = options.page;

@@ -1,6 +1,7 @@
 /* Druta - Copyright (C) 2026 Thermetery Technology Co Limited
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "power_arbitration_view.h"
+#include "translations.h"
 #include "classic_layout.h"
 #include "classic_section.h"
 #include <imgui.h>
@@ -21,12 +22,12 @@ std::string delta(int32_t value,const dc_arbitration_row& row) {
     }return std::to_string(value)+" (raw units)";
 }
 void vector(const char* label,const dc_arbitration_vector& v,const dc_arbitration_row& row) {
-    if(!v.available){ImGui::TextWrapped("%s: unavailable (%s)",label,v.reason);return;}
+    if(!v.available){ImGui::TextWrapped(tr("%s: unavailable (%s)"),label,v.reason);return;}
     ImGui::Text("%s: %s -> %s",label,v.method,amount(v.output,row).c_str());
-    ImGui::Text("Initial: %s",amount(v.initial_value,row).c_str());
-    if(v.has_computed_output)ImGui::Text("Computed: %s%s",amount(v.computed_output,row).c_str(),v.consistent==0?" (differs from output)":"");
-    if(!v.count)ImGui::TextDisabled("No active inputs");
-    for(uint32_t i=0;i<v.count;++i)ImGui::Text("Client %u: %s",v.inputs[i].client,amount(v.inputs[i].value,row).c_str());
+    ImGui::Text(tr("Initial: %s"),amount(v.initial_value,row).c_str());
+    if(v.has_computed_output)ImGui::Text(tr("Computed: %s%s"),amount(v.computed_output,row).c_str(),v.consistent==0?tr(" (differs from output)"):"");
+    if(!v.count)ImGui::TextDisabled(tr("No active inputs"));
+    for(uint32_t i=0;i<v.count;++i)ImGui::Text(tr("Client %u: %s"),v.inputs[i].client,amount(v.inputs[i].value,row).c_str());
 }
 }
 std::string power_arbitration_text(const PowerArbitrationModel& model,const std::string& slot) {
@@ -39,10 +40,10 @@ std::string power_arbitration_text(const PowerArbitrationModel& model,const std:
     }
     // Native detail Python's arbitration_lines does not print, kept after its lines.
     std::string extra;const auto more=[&](const std::string& text){extra+=text;extra+='\n';};
-    if(model.status_observed&&!model.status_present)more("STATUS packet was not returned.");
+    if(model.status_observed&&!model.status_present)more(tr("STATUS packet was not returned."));
     if(model.report){
         // registry_panel.py arbitration_lines.
-        line("Adapter: "+(slot.empty()?std::string("unknown"):slot));
+        line("Adapter: "+(slot.empty()?std::string(tr("unknown")):slot));
         line("Read sequentially; firmware votes and effective limits may still be updating after a change.");
         const auto& report=*model.report;
         for(uint32_t i=0;i<report.policy_count;++i){const auto& row=report.policies[i];
@@ -56,7 +57,7 @@ std::string power_arbitration_text(const PowerArbitrationModel& model,const std:
                 if(!v.available){line("  "+label+": unavailable ("+v.reason+")");continue;}
                 std::string votes;for(uint32_t j=0;j<v.count;++j)votes+=(j?", ":"")+std::string("client ")+std::to_string(v.inputs[j].client)+": "+amount(v.inputs[j].value,row);
                 line("  "+label+": "+v.method+" -> "+amount(v.output,row)+"; "+(votes.empty()?std::string("no active inputs"):votes));
-                more("  "+label+": initial "+amount(v.initial_value,row)+(v.has_computed_output?"; computed "+amount(v.computed_output,row)+(v.consistent==0?" (differs from output)":""):std::string()));}
+                more("  "+label+": initial "+amount(v.initial_value,row)+(v.has_computed_output?"; computed "+amount(v.computed_output,row)+(v.consistent==0?tr(" (differs from output)"):""):std::string()));}
             for(uint32_t j=0;j<row.observation_count;++j)line("  "+std::string(row.observations[j]));
         }
         if(!report.policy_count)line("No registered power/current policies.");
@@ -72,30 +73,30 @@ bool draw_power_arbitration(const PowerArbitrationModel& model,bool classic,cons
         classic_text("Compare each request with host votes, firmware votes, and the effective limit. "
             "Firmware values can lag a recent change; refresh to check again. Client numbers have not been assigned physical names.");
         ImGui::PopTextWrapPos();
-        const bool refresh=ImGui::Button("Read arbitration");
+        const bool refresh=ImGui::Button(tr_label("Read arbitration"));
         const std::string text=power_arbitration_text(model,slot);
         ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(260)),ImGuiInputTextFlags_ReadOnly);
         ImGui::PopID();return refresh;
     }
     ImGui::PushID("power-arbitration");
-    ImGui::TextWrapped("Read-only policy arbitration. Packets are read sequentially; firmware votes may change between reads.");
-    const bool refresh=ImGui::Button("Refresh power arbitration");
-    if(!model.message.empty())ImGui::TextWrapped("%s%s",model.message.c_str(),model.freshness==ArbitrationFreshness::stale?" (last successful read; stale)":"");
+    ImGui::TextWrapped(tr("Read-only policy arbitration. Packets are read sequentially; firmware votes may change between reads."));
+    const bool refresh=ImGui::Button(tr_label("Refresh power arbitration"));
+    if(!model.message.empty())ImGui::TextWrapped("%s%s",model.message.c_str(),model.freshness==ArbitrationFreshness::stale?tr(" (last successful read; stale)"):"");
     if(model.freshness==ArbitrationFreshness::unavailable) {
         if(!model.report && model.attempts==0 && model.error_kind==DC_ERR_NONE)
-            ImGui::TextDisabled("Not read yet. Select Refresh to inspect power arbitration.");
-        else ImGui::TextDisabled("Unavailable (error kind %d)",model.error_kind);
+            ImGui::TextDisabled(tr("Not read yet. Select Refresh to inspect power arbitration."));
+        else ImGui::TextDisabled(tr("Unavailable (error kind %d)"),model.error_kind);
     }
-    if(model.status_observed && !model.status_present)ImGui::TextDisabled("STATUS packet was not returned.");
+    if(model.status_observed && !model.status_present)ImGui::TextDisabled(tr("STATUS packet was not returned."));
     if(model.report){
         const auto& report=*model.report;
-        if(!report.policy_count)ImGui::TextDisabled("No registered power/current policies in this read.");
+        if(!report.policy_count)ImGui::TextDisabled(tr("No registered power/current policies in this read."));
         for(uint32_t i=0;i<report.policy_count;++i){const auto& row=report.policies[i];ImGui::PushID(static_cast<int>(row.policy));
-            char name[80];std::snprintf(name,sizeof(name),"Policy %u | type %u | channel %u",row.policy,row.type,row.channel);
+            char name[80];std::snprintf(name,sizeof(name),tr("Policy %u | type %u | channel %u"),row.policy,row.type,row.channel);
             if(ImGui::CollapsingHeader(name)){
-                if(!row.available)ImGui::TextWrapped("Unavailable: %s",row.reason);
+                if(!row.available)ImGui::TextWrapped(tr("Unavailable: %s"),row.reason);
                 else {
-                    ImGui::TextWrapped("Requested %s | effective %s | value %s | adjustment %s",
+                    ImGui::TextWrapped(tr("Requested %s | effective %s | value %s | adjustment %s"),
                         amount(row.requested,row).c_str(),amount(row.effective,row).c_str(),amount(row.value,row).c_str(),delta(row.delta,row).c_str());
                     vector("Host",row.host,row);vector("Firmware",row.pmu,row);
                 }

@@ -14,8 +14,11 @@
 #include "implot.h"
 #include "implot_internal.h" // Pinned plot bounds for layout qualification.
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <filesystem>
+#include <iterator>
 #include <string>
 
 namespace {
@@ -55,22 +58,24 @@ ImGuiID header_button(const char* name) {
     return window ? window->GetID(name) : 0;
 }
 
-ImGuiID control_button(ControlId control, const char* name) {
+ImGuiWindow* focused_panel_window(const char* name) {
     auto* root = ImGui::FindWindowByName("Druta workspace");
-    if (root) {
-        const auto child_id = root->GetID("workspace");
-        for (auto* window : ImGui::GetCurrentContext()->Windows) {
-            if (window->ParentWindow == root && window->ChildId == child_id) {
-                const int row = static_cast<int>(control);
-                const auto table_id = window->GetID("daily_controls");
-                const auto row_seed = ImHashStr("control-row", 0, table_id);
-                const auto row_id = ImHashData(&row, sizeof(row), row_seed);
-                return ImHashStr(name, 0, row_id);
-            }
-        }
+    for (auto* window : ImGui::GetCurrentContext()->Windows) {
+        auto* body = window->ParentWindow;
+        if (root && body && body->ParentWindow == root && body->ChildId == root->GetID("workspace")
+            && window->Active && window->ChildId == body->GetID(name)) return window;
     }
-    check(false, "control workspace exists for stable-ID activation");
-    return 0;
+    return nullptr;
+}
+
+ImGuiID control_button(ControlId control, const char* name) {
+    auto* panel = focused_panel_window("focused-controls");
+    check(panel != nullptr, "control panel exists for stable-ID activation");
+    if (!panel) return 0;
+    const int row = static_cast<int>(control);
+    const auto table_id = panel->GetID("daily_controls");
+    const auto row_seed = ImHashStr("control-row", 0, table_id);
+    return ImHashStr(name, 0, ImHashData(&row, sizeof(row), row_seed));
 }
 
 // Classic shows 1.9.1's wording for the same editor actions.
@@ -131,6 +136,298 @@ std::shared_ptr<SessionSnapshot> snapshot() {
     live->data.curve_max_abs_delta_khz = 1000000;
     live->log.push_back({1, "Refused request; captured Undo retained", false});
     return live;
+}
+
+void expert_acceptance_storage() {
+    namespace fs = std::filesystem;
+    const auto dir = fs::temp_directory_path() / ("druta-terms-test-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    if (!fs::create_directory(dir)) {
+        check(false, "exclusive test folder for acceptance");
+        return;
+    }
+    const auto path = (dir / "terms.json").wstring();
+    check(!expert_terms_accepted(path), "first visit requires agreement");
+    save_expert_acceptance(path);
+    check(expert_terms_accepted(path), "approval survives a restart");
+    write_profile(path, {{"version", 0}, {"accepted", true}});
+    check(!expert_terms_accepted(path), "obsolete terms require agreement again");
+    write_profile(path, {{"version", 1}, {"accepted", false}});
+    check(!expert_terms_accepted(path), "decline is never treated as approval");
+    fs::remove(path);
+    fs::remove(dir);
+}
+
+void expert_profiles_ui(Presentation presentation) {
+    ViewState view;
+    view.presentation = presentation;
+    view.preview = false;
+    view.app_actions.administrator = true;
+    auto live = snapshot();
+    view.live = live;
+    auto& id = live->data.identity;
+    std::snprintf(id.slot, sizeof(id.slot), "%s", live->selected_slot.c_str());
+    std::snprintf(id.uuid, sizeof(id.uuid), "GPU-fixture");
+    id.nvml_ok = id.nvml_selected = id.nvml_has_devid = 1;
+    id.nvml_devid = 0x3456;
+    live->data.xoc_known = true;
+    auto& e = view.experts;
+    const auto render = [&] { return frame(view, 1600, 1100); };
+    const auto click = [&](const char* window, const char* button) {
+        auto* w = ImGui::FindWindowByName(window);
+        check(w && w->Active, window);
+        if (w) ImGui::ActivateItemByID(w->GetID(button));
+        return render();
+    };
+    const char* root = "Druta workspace";
+    const char* terms = "Before you use expert profiles";
+    const char* experts = "Expert profiles###druta_experts";
+    const char* warning = "Device ID mismatch";
+    const auto tab = [&](const char* label) {
+        auto* window = ImGui::FindWindowByName(experts);
+        check(window && window->Active, "expert tab bar is visible");
+        if (window) ImGui::ActivateItemByID(ImHashStr(label, 0, window->GetID("expert-tabs")));
+        render();
+        return render();
+    };
+    render();
+    check(contains(render(), "Expert profiles"), "expert profiles are visible on the main interface");
+    view.profile_catalog_intents.clear();
+    click(root, "Expert profiles");
+    auto text = render();
+    check(contains(text, "gross negligence") && contains(text, "GPLv3") && !e.open && !e.refresh_requested,
+          "consent precedes display and online fetch");
+    click(terms, "Cancel");
+    check(!e.open && !e.accepted && !e.save_acceptance && !e.refresh_requested, "decline keeps expert catalog closed");
+    click(root, "Expert profiles");
+    render();
+    click(terms, "I agree and accept the risks");
+    check(e.accepted && e.open && e.save_acceptance && e.refresh_requested, "acceptance enables the first refresh");
+    e.refresh_requested = e.save_acceptance = false;
+    text = render();
+    check(contains(text, "[AIR] Jiacheng's Titan Xp") && contains(text, "GDDR5X D9VRN") &&
+          contains(text, "Not daily stable") && contains(text, "1999 W") && contains(text, "1093.75 mV"),
+          "the first profile shows its non-daily warning, target and requested settings");
+    {
+        auto& platform = ImGui::GetPlatformIO();
+        const auto launch = platform.Platform_OpenInShellFn;
+        const auto copy = platform.Platform_SetClipboardTextFn;
+        static std::string opened, copied;
+        opened.clear();
+        copied.clear();
+        platform.Platform_OpenInShellFn = [](ImGuiContext*, const char* url) { opened = url; return true; };
+        platform.Platform_SetClipboardTextFn = [](ImGuiContext*, const char* value) { copied = value; };
+        text = tab("Contribute");
+        check(contains(text, "Share a GPU tune") && contains(text, "pull request") && contains(text, "Device ID") &&
+              !contains(text, "Load for review") && opened.empty() && copied.empty() && !e.refresh_requested,
+              "the offline contribution steps need no browser, clipboard, catalog download or GPU request");
+        const std::string folder = "https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/expert-profiles/";
+        click(experts, "Open guide on GitHub");
+        check(opened == folder + "README.md", "the guide opens the main branch contribution instructions");
+        click(experts, "Copy guide link");
+        check(copied == opened, "copying the guide link sends only its public URL to the clipboard");
+        click(experts, "Open catalog.json");
+        check(opened == folder + "catalog.json", "the catalog opens the editable GitHub page");
+        platform.Platform_OpenInShellFn = nullptr;
+        text = click(experts, "Open guide on GitHub");
+        check(contains(text, "Could not open") && contains(text, (folder + "README.md").c_str()),
+              "the guide URL remains accessible when the desktop cannot launch a browser");
+        platform.Platform_OpenInShellFn = launch;
+        platform.Platform_SetClipboardTextFn = copy;
+        text = tab("Profiles");
+        check(contains(text, "1093.75 mV") && !e.staged && !e.mismatch && view.commands.empty() &&
+              view.profile_catalog_intents.empty(), "leaving the guide returns to the same unstaged profile");
+    }
+    click(experts, "Load for review");
+    text = render();
+    check(e.mismatch && !e.staged && contains(text, "1B02") && contains(text, "3456"), "different device is blocked");
+    click(warning, "Cancel");
+    check(!e.staged && !e.mismatch, "cancel does not authorize a future mismatch");
+    click(experts, "Load for review");
+    render();
+    ++live->generation;
+    render();
+    check(!e.staged && !e.mismatch, "a session change dismisses stale prompts");
+    click(experts, "Load for review");
+    render();
+    click(warning, "Override and stage once");
+    check(e.staged && e.staged->override_mismatch && e.can_submit(*live, *e.staged),
+          "manual override is tied to the selected GPU");
+    render();
+    click(experts, "Preflight");
+    check(view.commands.empty() && view.profile_catalog_intents.empty(), "override never enables XOC or queues a write");
+    click(experts, "XOC session mode");
+    check(view.commands.size() == 1 && view.commands.front().operation == Command::Operation::set_xoc &&
+          view.commands.front().enabled, "XOC requires a separate user action");
+    view.commands.clear();
+    live->data.xoc_enabled = true;
+    click(experts, "Preflight");
+    click(experts, "Apply expert profile");
+    check(view.profile_catalog_intents.size() == 1 && view.profile_catalog_intents.front().expert == e.staged &&
+          view.profile_catalog_intents.front().operation == ProfileCatalogIntent::Operation::preflight,
+          "only a read-only preflight is requested before receiving the checked plan");
+    view.profile_catalog_intents.clear();
+    e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "checked plan"}});
+    view.controls_unlocked = false;
+    click(experts, "Apply expert profile");
+    view.controls_unlocked = true;
+    live->data.tuning.owned = true;
+    click(experts, "Apply expert profile");
+    check(view.profile_catalog_intents.empty(), "lock and owned V/F hold both gate expert Apply");
+    live->data.tuning = {};
+    click(experts, "Apply expert profile");
+    check(view.profile_catalog_intents.size() == 1 && view.profile_catalog_intents.front().operation == ProfileCatalogIntent::Operation::apply &&
+          view.profile_catalog_intents.front().document == *e.checked, "explicit Apply submits the checked plan");
+    view.profile_catalog_intents.clear();
+    id.nvml_has_devid = 0;
+    render();
+    click(experts, "Load for review");
+    check(!e.staged && !e.checked && !e.mismatch, "no override for an unknown device");
+    id.nvapi_selected = id.nvapi_ok = 1;
+    id.nvapi_devid = 0x1b02;
+    id.nvml_has_devid = 1;
+    click(experts, "Load for review");
+    check(!e.staged && !e.mismatch, "no override for conflicting device identities");
+    id.nvml_has_devid = 0;
+    click(experts, "Load for review");
+    check(e.staged && !e.staged->override_mismatch, "one reliable provider can identify a matching device");
+    auto other = e.staged->profile;
+    const auto& profiles = expert_profiles();
+    const auto raised = std::find_if(profiles.begin(), profiles.end(), [](const auto& p) {
+        return p.device_id == 0x1b02 && p.core_mhz == 2062 && p.changes_rails();
+    });
+    check(raised != profiles.end(), "catalog includes the rail tune");
+    if (raised == profiles.end()) return;
+    e.replace_catalog({*raised}, view);
+    text = render();
+    check(contains(text, "Vrel") && contains(text, "Alt-rel") && occurrences(text, "1.100 V") >= 2 &&
+          contains(text, "2062 MHz") && !contains(text, "Start with stock"), "separate limit targets precede loading");
+    text = click(experts, "###Bundled");
+    check(e.show_bundled && contains(text, "Thermetery internal binning"), "bundled profiles remain available after an update");
+    text = click(experts, "###GitHub");
+    check(!e.show_bundled && contains(text, "2062 MHz"), "the downloaded catalog can be restored without another request");
+    live->data.rail_mode_known = true;
+    click(experts, "Load for review");
+    click(experts, "###Bundled");
+    check(!e.show_bundled && e.staged, "catalog source stays fixed during review");
+    click(experts, "Preflight");
+    check(view.commands.empty() && view.profile_catalog_intents.empty(), "a selected tune never enables rail writes");
+    click(experts, "Rail limits");
+    check(view.commands.size() == 1 && view.commands.front().operation == Command::Operation::set_rail_mode &&
+          view.commands.front().enabled, "rail limits require explicit opt-in");
+    view.commands.clear();
+    live->data.rail_mode_enabled = true;
+    click(experts, "Preflight");
+    check(view.profile_catalog_intents.size() == 1 && view.profile_catalog_intents.front().expert == e.staged,
+          "enabled rail limits allow read-only preflight");
+    view.profile_catalog_intents.clear();
+    e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "checked plan"}});
+    const auto reviewed = e.staged;
+    tab("Contribute");
+    check(e.checked && e.staged == reviewed, "opening the guide preserves the review");
+    live->data.rail_mode_enabled = false;
+    render();
+    check(!e.checked && e.staged == reviewed, "mode changes invalidate preflight even while reading the guide");
+    tab("Profiles");
+    click(experts, "Apply expert profile");
+    check(!e.checked && view.profile_catalog_intents.empty(), "disabling rail limits invalidates a reviewed plan");
+    other.cooling = "DAILY";
+    other.vram.clear();
+    auto different = other;
+    different.device_id = 0x3456;
+    different.written_for = "Alternate GPU";
+    e.replace_catalog({different, other}, view);
+    text = render();
+    check(!e.staged && e.selected == 1 && contains(text, "Daily use intended") && !contains(text, "VRAM used"),
+          "refresh selects a matching GPU, clears approval and hides missing metadata");
+
+    const auto choose = [&](const ExpertProfile& profile) {
+        auto* browser = ImGui::FindWindowByName(experts);
+        ImGuiWindow* list = nullptr;
+        if (browser) for (auto* window : ImGui::GetCurrentContext()->Windows) {
+            if (window->Active && window->ParentWindow == browser && window->ChildId == browser->GetID("expert-list")) {
+                list = window;
+                break;
+            }
+        }
+        check(list != nullptr, "expert profile list is visible");
+        if (list) ImGui::ActivateItemByID(list->GetID(profile.name().c_str()));
+        render();
+    };
+    e.replace_catalog({different, other, *raised}, view);
+    text = render();
+    check(contains(text, "2 profiles") && contains(text, "Alternate GPU") &&
+          text.find(other.written_for) < text.find(different.written_for),
+          "two tunes for the selected GPU appear together before the other GPU");
+    choose(*raised);
+    check(e.selected == 2 && !e.staged && contains(render(), "Alt-rel"),
+          "choosing a second tune previews its rail requests without staging");
+    click(experts, "Load for review");
+    const auto staged = e.staged;
+    check(staged && staged->profile.name() == raised->name() && staged->profile.vrel_uv == 1100000,
+          "review stages the second tune with its own voltage limit");
+    choose(other);
+    check(e.selected == 2 && e.staged == staged, "another tune cannot replace the one under review");
+    click(experts, "Discard");
+    choose(other);
+    click(experts, "Load for review");
+    check(e.staged && e.staged->profile.daily() && !e.staged->profile.changes_rails(),
+          "discard releases the selection and the next tune has its own rail policy");
+    e.checked = std::make_shared<const ProfileJson>(ProfileJson{{"test", "old preflight"}});
+    e.replace_catalog({different, *raised, other}, view);
+    render();
+    check(e.selected == 2 && !e.staged && !e.checked,
+          "refresh preserves the chosen tune across reordering and clears its prior approval");
+
+    const auto search = [&](const char* query) {
+        std::snprintf(std::data(e.search), std::size(e.search), "%s", query);
+        return render();
+    };
+    text = search("d9vrn");
+    check(e.selected == 1 && contains(text, "Alt-rel") && !contains(text, "Alternate GPU"),
+          "case-insensitive VRAM search selects the only visible tune");
+    text = search("aLteRNate gpu");
+    check(e.selected == 0 && contains(text, "Alternate GPU"), "search can show a tune for another GPU");
+    click(experts, "Load for review");
+    render();
+    check(e.mismatch && !e.staged, "searching for another GPU keeps the Device ID warning");
+    click(warning, "Cancel");
+    text = search("1b02");
+    check(contains(text, "2 profiles") && !contains(text, "Alternate GPU"),
+          "lowercase Device ID finds both profiles for the same GPU");
+    text = search("2075");
+    check(e.selected == 2 && contains(text, "2075 MHz") && !contains(text, "Alt-rel"),
+          "a core target can be found even when it is missing from the title");
+    id.nvapi_devid = 0x3456;
+    text = render();
+    check(!e.search[0] && e.selected == 0 && contains(text, "Device ID matches") && !e.staged,
+          "changing GPUs while browsing focuses the new card without staging");
+    id.nvapi_devid = 0x1b02;
+    render();
+    text = search("no such tune");
+    click(experts, "Load for review");
+    check(contains(text, "No matching profiles") && !e.staged && !e.mismatch &&
+          view.commands.empty() && view.profile_catalog_intents.empty(),
+          "an empty search result cannot stage a hidden tune or submit any GPU command");
+    search("");
+    auto rail = *raised;
+    rail.title = "Single limit";
+    rail.alt_rel_uv = 0;
+    rail.rail_only = true;
+    rail.core_mhz = rail.memory_mhz = rail.power_w = rail.deflatten_uv = 0;
+    e.replace_catalog({different, rail}, view);
+    text = render();
+    check(contains(text, "Rail limits only") && contains(text, "Alt-rel   Unchanged") &&
+          contains(text, "Vrel   1.100 V") && !contains(text, "0 W power limit"),
+          "a limits-only tune explicitly identifies the untouched ceiling");
+    e.open = false;
+    id.nvapi_devid = 0x3456;
+    render();
+    click(root, "Expert profiles");
+    check(e.open && e.selected == 0 && e.refresh_requested && !e.save_acceptance,
+          "reopening after consent selects the new GPU before the next download without another prompt");
+    e.open = false;
+    render();
 }
 
 void adapter_selection_with_curve_hold(Presentation presentation) {
@@ -307,19 +604,109 @@ void compact_layout() {
     for (auto& control : live->data.controls) control.current = 1.25;
     frame(state, 1024, 768, false);
     frame(state, 1024, 768, false);
-    auto* root = ImGui::FindWindowByName("Druta workspace");
-    bool visible = false;
-    if (root) {
-        const auto child_id = root->GetID("workspace");
-        for (auto* window : ImGui::GetCurrentContext()->Windows) {
-            if (window->ParentWindow == root && window->ChildId == child_id) {
-                const auto* table = ImGui::TableFindByID(window->GetID("daily_controls"));
-                visible = table && table->OuterRect.Min.y >= window->ClipRect.Min.y
-                    && table->OuterRect.Max.y <= window->ClipRect.Max.y;
-            }
-        }
+    auto* panel = focused_panel_window("focused-controls");
+    const auto* table = panel ? ImGui::TableFindByID(panel->GetID("daily_controls")) : nullptr;
+    check(table && table->OuterRect.Min.y >= panel->ClipRect.Min.y
+        && table->OuterRect.Max.y <= panel->ClipRect.Max.y,
+        "Focused Daily fits all five control rows at 1024x768 with global profiles and operation log");
+}
+
+void focused_dashboard() {
+    ViewState state;
+    state.presentation = Presentation::focused;
+    state.preview = false;
+    auto live = snapshot();
+    state.live = live;
+    state.app_actions.administrator = true;
+    live->data.telemetry_valid = true;
+    live->data.telemetry.present = DC_T_CORE | DC_T_MEM | DC_T_UTIL_GPU;
+    live->data.telemetry.core = 1530;
+    live->data.telemetry.mem = 11200;
+    live->data.memory_divisor = 8;
+    live->telemetry_stale_mask = DC_T_CORE;
+    live->data.controls[static_cast<size_t>(ControlId::memory)].current = 10;
+    const auto settle = [&](float width, float height) {
+        for (int n = 0; n < 4; ++n) frame(state, width, height, false);
+    };
+    settle(2068, 1240);
+    auto* controls = focused_panel_window("focused-controls");
+    auto* sensors = focused_panel_window("focused-telemetry");
+    auto* curve = focused_panel_window("focused-curve");
+    auto* session = focused_panel_window("focused-session");
+    check(controls && sensors && curve && session, "Focused Daily exposes controls, telemetry, V/F preview and session information");
+    if (!controls || !sensors || !curve || !session) return;
+    auto* body = controls->ParentWindow;
+    const auto* table = ImGui::TableFindByID(controls->GetID("daily_controls"));
+    check(controls->Pos.y == sensors->Pos.y && controls->Pos.x + controls->Size.x < sensors->Pos.x
+        && curve->Pos.x == sensors->Pos.x && curve->Pos.y >= sensors->Pos.y + sensors->Size.y
+        && session->Pos.y >= curve->Pos.y + curve->Size.y && session->Pos.x == curve->Pos.x,
+        "wide Daily puts telemetry, curve and session next to the controls without overlapping");
+    check(table && table->Columns[2].WidthGiven < body->Size.x * 0.4f &&
+        table->Columns[4].WorkMaxX <= controls->InnerRect.Max.x && sensors->Pos.x + sensors->Size.x <= body->InnerRect.Max.x,
+        "the draft slider shares the width with readouts and the rightmost actions fit");
+    const auto plot_id = curve->GetID("##focused_curve_preview");
+    const auto* plot = ImPlot::GetCurrentContext()->Plots.GetByKey(plot_id);
+    check(plot && (plot->Flags & ImPlotFlags_NoInputs) && plot->FrameRect.GetHeight() >= 150,
+        "the visible V/F preview is read-only");
+    auto text = frame(state, 2068, 1240);
+    check(contains(text, "Core (stale)") && contains(text, "1530 MHz") && contains(text, "1400 MHz"),
+        "telemetry preserves stale markers and derives the memory clock using this adapter's divisor");
+    auto& draft = state.drafts[static_cast<size_t>(ControlId::memory)];
+    draft.value = 25; draft.dirty = true;
+    check(state.curve_draft.stage_mhz(1, 30), "stage a curve change for the dashboard");
+    settle(2068, 1240);
+    plot = ImPlot::GetCurrentContext()->Plots.GetByKey(plot_id);
+    check(plot && plot->Items.GetLegendCount() == 2, "the matching curve draft has a separate preview series");
+    const float open_height = body->Size.y;
+    ImGui::ActivateItemByID(header_button("Operation log###focused-log"));
+    settle(2068, 1240);
+    // LogToBuffer expands the header's Session details. Compare uncaptured frames.
+    check(!state.focused_log_open && body->Size.y > open_height, "collapsing the operation log gives the dashboard more height");
+    text = frame(state, 2068, 1240);
+    check(!state.focused_log_open && contains(text, "Refused request; captured Undo retained"),
+        "the collapsed operation log keeps the latest failure visible");
+    for (const auto& language : languages) {
+        state.appearance.language = language.id;
+        apply_theme(1.5f);
+        ImGui::GetStyle().FontScaleDpi = 1.5f;
+        settle(1920, 1200);
+        check(controls->Pos.x == sensors->Pos.x && controls->Pos.y >= sensors->Pos.y + sensors->Size.y
+            && controls->ScrollMax.x < 1 && curve->Pos.y >= controls->Pos.y + controls->Size.y,
+            "narrow logical widths stack the panels with no hidden horizontal controls");
+        settle(2560, 1600);
+        check(controls->Pos.y == sensors->Pos.y && sensors->Pos.x > controls->Pos.x &&
+            controls->ScrollMax.x < 1 && sensors->ScrollMax.x < 1,
+            "scaled wide windows keep both columns in every language");
     }
-    check(visible, "Focused Daily fits all five control rows at 1024x768 with global profiles and operation log");
+    state.appearance.language = Language::english;
+    apply_theme(1);
+    live->curve_stale = true;
+    text = frame(state, 2068, 1240);
+    check(contains(text, "Curve read unavailable") && state.curve_draft.dirty() && draft.dirty && near(draft.value, 25),
+        "a stale curve hides the preview and retains pending edits through layout changes");
+    ImGui::ActivateItemByID(curve->GetID("Open V/F curve"));
+    frame(state, 2068, 1240, false);
+    check(state.curve_window_open && state.commands.empty() && state.power_weights_intents.empty(),
+        "opening the full editor from the dashboard issues no GPU commands");
+    state.curve_window_open = false;
+    live->curve_stale = false;
+    live->data.clock_architecture = 4;
+    live->data.pascal_clock_availability = Availability::available;
+    live->data.pascal_clock_fresh = true;
+    auto clocks = std::make_shared<PascalClockTable>();
+    clocks->ok = true;
+    clocks->fields = {{PascalClockDomain::gpc, 0, 3800, 3200, 4200}};
+    live->data.pascal_clocks = clocks;
+    settle(2068, 1240);
+    auto* limits = focused_panel_window("focused-limits");
+    auto* clock_panel = focused_panel_window("focused-clocks");
+    check(limits && clock_panel && session->Pos.x == controls->Pos.x &&
+        session->Pos.y >= limits->Pos.y + limits->Size.y && clock_panel->Pos.x == curve->Pos.x &&
+        clock_panel->Pos.y >= curve->Pos.y + curve->Size.y,
+        "with firmware clock controls below the curve, session details fill the space under Limits");
+    settle(1024, 768);
+    check(clock_panel && session->Pos.y >= clock_panel->Pos.y + clock_panel->Size.y,
+        "compact Daily keeps session information below the clock controls");
 }
 
 void daily_header_hover_conflict() {
@@ -331,10 +718,7 @@ void daily_header_hover_conflict() {
         control.writable = control.stock_writable = true;
     }
     frame(state, 1366, 900, false); frame(state, 1366, 900, false);
-    auto* root = ImGui::FindWindowByName("Druta workspace");
-    ImGuiWindow* body = nullptr;
-    if (root) for (auto* window : ImGui::GetCurrentContext()->Windows)
-        if (window->ParentWindow == root && window->ChildId == root->GetID("workspace")) body = window;
+    auto* body = focused_panel_window("focused-controls");
     check(body != nullptr, "Daily body exists for real Apply-header hover regression");
     if (!body) return;
     const auto table_id = body->GetID("daily_controls");
@@ -613,8 +997,8 @@ void original_classic_layout_and_daily_companions() {
     const float rounding = ImGui::GetStyle().FrameRounding;
     // Actual tab bars defer new-tab layout, and the horizontal knob region
     // measures its automatic height. Inspect the settled production frame.
-    for (int n = 0; n < 4; ++n) frame(state, 1501, 1125, false);
-    auto text = frame(state, 1501, 1125);
+    for (int n = 0; n < 4; ++n) frame(state, 1546, 1125, false);
+    auto text = frame(state, 1546, 1125);
     check(contains(text, "Thermetery Druta " DRUTA_APP_VERSION) && contains(text, "card") && contains(text, "driver") && contains(text, "vbios"),
         "Classic shows the current version and card metadata");
     check(contains(text, "Clock offsets") && contains(text, "Limits") && contains(text, "Rails")
@@ -642,12 +1026,11 @@ void original_classic_layout_and_daily_companions() {
             columns_match = columns && columns->ColumnsCount == 2 && offsets && offsets->ColumnsCount == 6
                 && rails && rails->ColumnsCount == 6 && offsets->OuterRect.Min.x < rails->OuterRect.Min.x
                 && !knobs->ScrollbarX && !(knobs->Flags & ImGuiWindowFlags_HorizontalScrollbar)
-                && knobs->ScrollMax.x > 0 && knobs->ScrollMax.y == 0;
+                && rails->OuterRect.Max.x <= knobs->InnerRect.Max.x + 1
+                && knobs->ScrollMax.x < 1 && knobs->ScrollMax.y == 0;
         }
     }
-    // Python build_control at 1501 px: both columns do not fit, so ImGui narrows the
-    // right one and its cells clip; no horizontal scrollbar is drawn.
-    check(columns_match && !active_sidebar, "Classic preserves six-column left/right groups, clipping the narrowed right column without a horizontal scrollbar");
+    check(columns_match && !active_sidebar, "Classic fits both six-column groups at minimum width without clipping Rails");
     check(near(ImGui::GetStyle().FrameRounding, rounding), "Classic restores scoped style after drawing instead of mutating Focused theme");
     check(state.advanced_view.drafts.count(2027) && !state.advanced_view.drafts.count(2003),
         "Daily selects uniquely API-qualified core current, not a matching label or fixed policy ID");
@@ -769,11 +1152,32 @@ void shunt_display_and_raw_power_apply() {
     state.page = Page::monitor; text = frame(state, 1920, 1400);
     check(contains(text, "BOARD POWER") && contains(text, "240.0 W corrected") && contains(text, "120.0 W raw"),
         "monitor power tile identifies corrected watts and retains the raw reading");
+    ImGuiID shunt_toggle = 0;
     for (auto* window : ImGui::GetCurrentContext()->Windows)
-        if (window->ParentWindow && window->ChildId == window->ParentWindow->GetID("workspace"))
+        if (window->ParentWindow && window->ChildId == window->ParentWindow->GetID("workspace")) {
             window->StateStorage.SetInt(window->GetID("History"), 1);
+            shunt_toggle = ImHashStr("Shunt mod", 0, window->GetID("monitor-sensor-tiles"));
+        }
     text = frame(state, 1920, 1400);
     check(contains(text, "CORRECTED"), "expanded Monitor history identifies corrected power");
+    ImGui::ActivateItemByID(shunt_toggle);
+    frame(state, 1920, 1400);
+    text = frame(state, 1920, 1400);
+    check(contains(text, "120.0 W") && contains(text, "Showing driver-reported power") &&
+          !contains(text, "CORRECTED") && !contains(text, "240.0 W corrected") &&
+          contains(text, "Requested limit: reported 150.0 W"),
+          "the Monitor toggle switches the tile, history and limit summary to reported watts together");
+    state.page = Page::daily; text = frame(state, 1920, 1400);
+    check(contains(text, "240 W corrected (120 W raw)") && draft.dirty && near(draft.value, 175),
+          "Monitor display choice preserves Daily correction and the pending power request");
+    state.page = Page::monitor;
+    frame(state, 1920, 1400);
+    ImGui::ActivateItemByID(shunt_toggle);
+    frame(state, 1920, 1400);
+    text = frame(state, 1920, 1400);
+    check(contains(text, "CORRECTED") && contains(text, "240.0 W corrected") &&
+          contains(text, "Requested limit: reported 150.0 W | corrected 300.0 W"),
+          "the previous correction can be restored from the power tile after switching pages");
     state.page = Page::daily; frame(state, 1920, 1400);
     check(state.commands.empty() && !state.shunt.save_requested && !state.save_profile_requested
         && !state.load_profile_requested && !state.refresh_requested && !state.reconnect_requested,
@@ -2788,9 +3192,13 @@ int main() {
     int width = 0, height = 0;
     io.Fonts->GetTexDataAsRGBA32(&pixels, &width, &height);
     apply_theme(1);
+    expert_acceptance_storage();
+    expert_profiles_ui(Presentation::classic);
+    expert_profiles_ui(Presentation::focused);
     adapter_selection_with_curve_hold(Presentation::focused);
     adapter_selection_with_curve_hold(Presentation::classic);
     compact_layout();
+    focused_dashboard();
     daily_header_hover_conflict();
     original_classic_layout_and_daily_companions();
     classic_power_request_footer();

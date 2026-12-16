@@ -27,6 +27,15 @@ struct GpuArchInfo {  // NV_GPU_ARCH_INFO V1/V2 share this 16-byte storage
 };
 static_assert(sizeof(GpuArchInfo) == 16);
 
+struct LogicalGpuData {  // NV_LOGICAL_GPU_DATA_V1, nvapi.h
+    std::uint32_t version;
+    void* os_adapter_id;  // caller-supplied LUID storage
+    std::uint32_t count;
+    void* handles[64];
+    std::uint32_t reserved[8];
+};
+static_assert(sizeof(LogicalGpuData) == (sizeof(void*) == 8 ? 568 : 300));
+
 struct Sensor {
     std::uint32_t controller;
     std::int32_t dmin, dmax, cur;

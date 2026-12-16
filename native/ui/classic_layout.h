@@ -11,23 +11,31 @@ namespace druta::ui {
 // Both ordinary and private-control rows use this one geometry.
 inline constexpr std::array<float, 6> classic_knob_widths{210, 200, 66, 92, 78, 74};
 inline constexpr float classic_column_width = 754;
-// Released 1.9.1 Druta.run: the viewport (the outer window) is
-// s(max(1180, both knob columns + 36)) wide and s(1300) tall, the height
-// clamped to min(s(1300), max(s(600), screen - s(70)), screen), at Dear
-// PyGui's default position (100, 100). s() rounds size * scale as 1.9.1 does.
-// The width, and the position where the screen is too small for it, are also
-// kept on the screen.
+// Match classic_px() and the stock padding pushed by draw(). ImGui rounds the
+// body font to whole pixels. Reserve the workspace scrollbar even on tall windows.
+inline int classic_minimum_client_width(float scale) {
+    static const ImGuiStyle stock;
+    const float body_scale = std::round(16.0f * scale) / 16.0f;
+    return static_cast<int>(std::ceil(2 * (classic_column_width + stock.CellPadding.x + stock.WindowPadding.x)
+        * body_scale + stock.ScrollbarSize * scale));
+}
+inline int classic_minimum_window_width(float scale, int frame_width, int work_width) {
+    const int width = classic_minimum_client_width(scale) + std::max(0, frame_width);
+    return work_width > 0 ? std::min(width, work_width) : width;
+}
+
+// Retain the released height and initial position within the monitor work area.
 struct ClassicWindowPlacement { int x = 100, y = 100, width = 0, height = 0; };
-inline ClassicWindowPlacement classic_default_window_placement(float scale, int screen_width, int screen_height) {
+inline ClassicWindowPlacement classic_default_window_placement(float scale, int screen_width, int screen_height, int frame_width) {
     const auto s = [scale](float value) { return static_cast<int>(std::lround(value * scale)); };
     ClassicWindowPlacement out;
-    out.width = s(std::max(1180.0f, 2 * classic_column_width + 36)); out.height = s(1300);
+    out.width = classic_minimum_window_width(scale, frame_width, screen_width);
+    out.height = s(1300);
     if (screen_height > 0) {
         out.height = std::min({out.height, std::max(s(600), screen_height - s(70)), screen_height});
         out.y = std::min(out.y, screen_height - out.height);
     }
     if (screen_width > 0) {
-        out.width = std::min(out.width, screen_width);
         out.x = std::min(out.x, screen_width - out.width);
     }
     return out;

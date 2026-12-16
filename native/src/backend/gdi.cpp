@@ -10,6 +10,7 @@
 
 #include "backend/exports.h"
 #include "core/mutex.h"
+#include "core/slot.h"
 #include "win/d3dkmt.h"
 #include "win/display_interfaces.h"
 
@@ -208,6 +209,30 @@ std::vector<win::D3DKMT_ADAPTERINFO> matching_adapters(const OpenedAdapters& ope
     return matches;
 }
 
+// In SLI the adapter address can name a peer. Only accept a unique full
+// LUID whose address belongs to that same group. Recheck the ordered
+// membership on every indirect replay, including SET and restoration.
+const win::D3DKMT_ADAPTERINFO* linked_adapter(const OpenedAdapters& opened, KmtFn query,
+                                              const Nvapi& api, const LinkedAdapter& captured) {
+    const auto live = api.linked_adapter();
+    if (!live || live->luid_low != captured.luid_low || live->luid_high != captured.luid_high ||
+        live->members != captured.members) return nullptr;
+    const win::D3DKMT_ADAPTERINFO* match = nullptr;
+    for (const auto& item : opened.items) {
+        if (item.LuidLow != live->luid_low || item.LuidHigh != live->luid_high) continue;
+        if (match || !item.hAdapter) return nullptr;
+        match = &item;
+    }
+    if (!match) return nullptr;
+    win::D3DKMT_ADAPTERADDRESS address{};
+    win::D3DKMT_QUERYADAPTERINFO request{match->hAdapter, win::KMTQAITYPE_ADAPTERADDRESS, &address, sizeof address};
+    if (query(&request) != 0) return nullptr;
+    const auto slot = format_slot(0, address.BusNumber, address.DeviceNumber, address.FunctionNumber);
+    for (const auto* member : live->members)
+        if (member != api.selected && member->slot == slot) return match;
+    return nullptr;
+}
+
 }  // namespace
 
 const EscapeCapability& escape_capability() {
@@ -238,7 +263,8 @@ std::optional<EscapeSlot> escape_slot(std::string_view slot) {
     return out;
 }
 
-EscapeResult escape_raw(Gpu& gpu, void* packet, std::uint32_t size, const EscapeFields& fields) {
+EscapeResult escape_raw(Gpu& gpu, void* packet, std::uint32_t size, const EscapeFields& fields,
+                        const std::optional<LinkedAdapter>& linked) {
     // Order, as Python: slot, capability (no gdi call when incomplete),
     // enumerate, query each, match exactly one, escape; close every handle.
     std::string slot = gpu.nvapi.selected ? gpu.nvapi.selected->slot : std::string();
@@ -264,6 +290,15 @@ EscapeResult escape_raw(Gpu& gpu, void* packet, std::uint32_t size, const Escape
         }
         opened.items.resize(std::min(adapters.NumAdapters, win::kMaxAdapters));
         matches = matching_adapters(opened, query, *location, false);
+        if (linked && matches.empty()) {
+            const auto* match = linked_adapter(opened, query, gpu.nvapi, *linked);
+            if (!match)
+                return unavailable(RmErrorKind::transient, false, "cannot verify the linked Windows adapter for " + slot);
+            matches.push_back(*match);
+        } else if (linked && matches.size() == 1 &&
+                   (matches[0].LuidLow != linked->luid_low || matches[0].LuidHigh != linked->luid_high)) {
+            return unavailable(RmErrorKind::transient, false, "PCI and linked adapter identities disagree for " + slot);
+        }
     } else {
         if (c.capability.method == AdapterMethod::gdi_display_name) {
             open_display_adapters(c, opened);

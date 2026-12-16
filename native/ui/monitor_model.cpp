@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "monitor_model.h"
+#include "translations.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -53,7 +54,7 @@ template<size_t N> std::vector<MonitorReason> reasons(const SessionSnapshot& s, 
         result.push_back(std::move(r));
     }
     if(freshness!=MonitorFreshness::unavailable && (mask&~known))
-        result.push_back({"Unrecognized bits " + hex(mask&~known),true,freshness});
+        result.push_back({tr("Unrecognized bits ") + hex(mask&~known),true,freshness});
     return result;
 }
 MonitorReading typed_counter(const SessionSnapshot& s, const char* label, const dc_typed_value& value) {
@@ -83,7 +84,7 @@ MemoryClockText memory_clock_text(const LiveData& data, std::optional<double> re
         return {text, type};
     }
     std::snprintf(value, sizeof(value), "%.0f", *reported);
-    return {value, type + " (raw)"};
+    return {value, type + tr(" (raw)")};
 }
 MonitorModel build_monitor_model(const SessionSnapshot& s, bool classic) {
     const auto& t=s.data.telemetry; MonitorModel m;
@@ -111,11 +112,11 @@ MonitorModel build_monitor_model(const SessionSnapshot& s, bool classic) {
         auto& xbar=m.tiles[1];
         const bool both=xbar.freshness!=MonitorFreshness::unavailable && t.xbar &&
             monitor_freshness(s,DC_T_CORE)!=MonitorFreshness::unavailable && t.core;
-        xbar.detail=both?(t.xbar>=t.core?"+":"-")+std::to_string(t.xbar>=t.core?t.xbar-t.core:t.core-t.xbar)+" vs core":"--";
+        xbar.detail=both?(t.xbar>=t.core?"+":"-")+std::to_string(t.xbar>=t.core?t.xbar-t.core:t.core-t.xbar)+tr(" vs core"):"--";
         auto& hot=m.tiles[4];
         if(hot.freshness!=MonitorFreshness::unavailable){
             const bool delta=monitor_freshness(s,DC_T_TEMP_DELTA)!=MonitorFreshness::unavailable && std::isfinite(t.temp_delta);
-            hot.detail="\xCE\x94 "+(delta?number(t.temp_delta,0):std::string("--"))+" \xC2\xB0" "C over edge";
+            hot.detail="\xCE\x94 "+(delta?number(t.temp_delta,0):std::string("--"))+tr(" \xC2\xB0" "C over edge");
         }
     }
     // Same names/bits as nvbackend.EVENT_REASONS and PERF_DECREASE_BITS.
@@ -195,12 +196,12 @@ MonitorModel build_monitor_model(const SessionSnapshot& s, bool classic) {
     }
     state.readings.insert(state.readings.begin(),moved.begin(),moved.end());
     for(uint32_t i=0;i<std::min(t.fan_count,uint32_t{32});++i) {
-        const auto& f=t.fans[i]; const auto prefix="Fan "+std::to_string(i);
+        const auto& f=t.fans[i]; const auto prefix=tr("Fan ")+std::to_string(i);
         const auto duty_fresh=s.paused || (s.fan_duty_stale_mask&(UINT32_C(1)<<i))?MonitorFreshness::stale:MonitorFreshness::current;
         const auto rpm_fresh=s.paused || (s.fan_rpm_stale_mask&(UINT32_C(1)<<i))?MonitorFreshness::stale:MonitorFreshness::current;
-        MonitorReading duty;duty.label=prefix+" duty";duty.unit="%";
+        MonitorReading duty;duty.label=prefix+tr(" duty");duty.unit="%";
         if(s.data.telemetry_valid && f.has_duty){duty.freshness=duty_fresh;duty.text=std::to_string(f.duty);duty.percentage=f.duty;}
-        MonitorReading rpm;rpm.label=prefix+" speed";rpm.unit="RPM";
+        MonitorReading rpm;rpm.label=prefix+tr(" speed");rpm.unit="RPM";
         if(s.data.telemetry_valid && f.has_rpm){rpm.freshness=rpm_fresh;rpm.text=std::to_string(f.rpm);}
         state.readings.push_back(std::move(duty));state.readings.push_back(std::move(rpm));
     }
@@ -215,10 +216,10 @@ MonitorTone classic_bar_tone(const MonitorReading& bar, MonitorTone base) {
     return *bar.percentage >= 95 ? MonitorTone::bad : *bar.percentage >= 80 ? MonitorTone::warn : base;
 }
 std::string classic_bar_overlay(const SessionSnapshot& s, const MonitorReading& bar, bool tdp) {
-    const char* stale = bar.freshness == MonitorFreshness::stale ? " (stale)" : "";
+    const char* stale = bar.freshness == MonitorFreshness::stale ? tr(" (stale)") : "";
     char text[96]{};
     if (!bar.percentage || !std::isfinite(*bar.percentage) || bar.freshness == MonitorFreshness::unavailable)
-        return tdp ? "power / limit unavailable" : "--";
+        return tdp ? tr("power / limit unavailable") : "--";
     if (tdp) {
         // tdp_used() only yields a percentage from a finite draw and a non-zero limit.
         const auto& t = s.data.telemetry;
@@ -249,16 +250,16 @@ ClassicPowerTile classic_power_tile(const SessionSnapshot& s, const MonitorReadi
     const bool has_limit = monitor_freshness(s, DC_T_PL_NOW) != MonitorFreshness::unavailable && t.pl_now_mw > 0;
     const double limit = t.pl_now_mw / 1000.0;
     char text[160]{};
-    if (has_limit) std::snprintf(text, sizeof(text), "limit %.0f W", limit);
-    const std::string limit_text = has_limit ? text : "limit unavailable";
+    if (has_limit) std::snprintf(text, sizeof(text), tr("limit %.0f W"), limit);
+    const std::string limit_text = has_limit ? text : tr("limit unavailable");
     const bool draw = tile.freshness != MonitorFreshness::unavailable && std::isfinite(t.power_w);
     if (draw && correction.valid && correction.active) {
         const auto watts = correction.apply(t.power_w);
         if (watts && std::isfinite(*watts)) {
             std::snprintf(text, sizeof(text), "%.0f", *watts); out.value = text;
-            std::snprintf(text, sizeof(text), "raw %.0f W x%.4g%s", t.power_w, correction.factor, correction.exact ? "" : " est");
+            std::snprintf(text, sizeof(text), tr("raw %.0f W x%.4g%s"), t.power_w, correction.factor, correction.exact ? "" : tr(" est"));
             out.subtitle = text; out.subtitle += "\n" + limit_text;
-            if (has_limit) { std::snprintf(text, sizeof(text), " = %.0f W real", limit * correction.factor); out.subtitle += text; }
+            if (has_limit) { std::snprintf(text, sizeof(text), tr(" = %.0f W real"), limit * correction.factor); out.subtitle += text; }
             out.exact = correction.exact;
             return out;
         }
@@ -273,14 +274,14 @@ ClassicPcieSummary classic_pcie_summary(const SessionSnapshot& s) {
     const auto gen = monitor_freshness(s, DC_T_PCIE_GEN), width = monitor_freshness(s, DC_T_PCIE_WIDTH);
     std::string text = "Gen " + (gen != MonitorFreshness::unavailable ? std::to_string(t.pcie_gen) : std::string("?")) +
         "  x" + (width != MonitorFreshness::unavailable ? std::to_string(t.pcie_width) : std::string("?"));
-    if (gen == MonitorFreshness::stale || width == MonitorFreshness::stale) text += "  (stale)";
+    if (gen == MonitorFreshness::stale || width == MonitorFreshness::stale) text += tr("  (stale)");
     // rows[2] / rows[3]: the driver-sum total and since-launch figure, unavailable
     // unless every AER aggregate was read.
     const auto& total = rows[2]; const auto& since = rows[3];
     const bool known = total.freshness != MonitorFreshness::unavailable;
-    text += "\nerrors: " + (known ? total.text : std::string("--")) + "  (since launch " +
+    text += tr("\nerrors: ") + (known ? total.text : std::string("--")) + tr("  (since launch ") +
         (since.freshness != MonitorFreshness::unavailable ? since.text : std::string("--")) + ")";
-    if (total.freshness == MonitorFreshness::stale) text += "  (stale)";
+    if (total.freshness == MonitorFreshness::stale) text += tr("  (stale)");
     if (known && t.pcie_err_total != 0) {
         // Python lists the non-zero counters by their NVML field names.
         const char* keys[] = {"correctable", "naks_rx", "receiver", "bad_tlp", "naks_tx", "bad_dllp",
@@ -307,9 +308,9 @@ std::string classic_state_summary(const SessionSnapshot& s) {
     // PCIe summary's do. Python has no retained readings, so its text is unchanged otherwise.
     bool stale = false;
     const auto shown = [&](uint64_t bit) { stale = stale || monitor_freshness(s, bit) == MonitorFreshness::stale; };
-    const auto end_line = [&](std::string& line) { if (stale) line += "  (stale)"; stale = false; };
+    const auto end_line = [&](std::string& line) { if (stale) line += tr("  (stale)"); stale = false; };
     char text[96]{};
-    std::string out = "energy ";
+    std::string out = tr("energy ");
     if (known(DC_T_ENERGY_J) && std::isfinite(t.energy_j)) { std::snprintf(text, sizeof(text), "%.0f", t.energy_j); out += text; shown(DC_T_ENERGY_J); }
     else out += "--";
     out += " J"; end_line(out); out += "\n";
@@ -318,25 +319,25 @@ std::string classic_state_summary(const SessionSnapshot& s) {
         const auto& f = t.fans[i];
         const uint32_t bit = UINT32_C(1) << i;
         if (!fans.empty()) fans += "  ";
-        fans += "fan" + std::to_string(i) + ": " + (f.has_duty ? std::to_string(f.duty) : std::string("--")) + "% " +
+        fans += tr("fan") + std::to_string(i) + ": " + (f.has_duty ? std::to_string(f.duty) : std::string("--")) + "% " +
             (f.has_rpm ? std::to_string(f.rpm) : std::string("--")) + "rpm";
         stale = stale || (f.has_duty && (s.paused || (s.fan_duty_stale_mask & bit))) ||
             (f.has_rpm && (s.paused || (s.fan_rpm_stale_mask & bit)));
     }
     out += fans.empty() ? "--" : fans;
     end_line(out);
-    out += "\noffsets: core ";
+    out += tr("\noffsets: core ");
     if (known(DC_T_CORE_OFF)) { std::snprintf(text, sizeof(text), "%+d", t.core_off); out += text; shown(DC_T_CORE_OFF); } else out += "--";
     const auto scale = classic_memory_offset_scale(s.data);
-    out += " MHz   mem ";
+    out += tr(" MHz   mem ");
     if (known(DC_T_MEM_OFF)) { std::snprintf(text, sizeof(text), "%+g", t.mem_off / scale.first); out += text; shown(DC_T_MEM_OFF); } else out += "--";
-    out += " " + scale.second; end_line(out); out += "\nvolt-boost ";
+    out += std::string(" ") + tr(scale.second.c_str()); end_line(out); out += tr("\nvolt-boost ");
     shown(DC_T_VBOOST); shown(DC_T_VF_LOCKED);  // an unread bit is never stale
     out += known(DC_T_VBOOST) ? std::to_string(t.vboost_pct) : std::string("--");
     out += "%   VF-locked ";
     const bool locks_read = known(DC_T_VF_LOCKED);
     if (!locks_read) out += "--";
-    else if (!t.vf_locked_count) out += "none";
+    else if (!t.vf_locked_count) out += tr("none");
     else {
         out += "[";
         for (uint32_t i = 0; i < std::min(t.vf_locked_count, uint32_t{32}); ++i)
@@ -344,14 +345,14 @@ std::string classic_state_summary(const SessionSnapshot& s) {
         out += "]";
     }
     if (known(DC_T_VF_LOCK_MV) && std::isfinite(t.vf_lock_mv) && t.vf_lock_mv != 0) {
-        std::snprintf(text, sizeof(text), " (asked %.2f mV)", t.vf_lock_mv); out += text; shown(DC_T_VF_LOCK_MV);
+        std::snprintf(text, sizeof(text), tr(" (asked %.2f mV)"), t.vf_lock_mv); out += text; shown(DC_T_VF_LOCK_MV);
     }
     // No clock lock in a lock table that was read is "none"; with the table unread
     // too, the state is unknown.
     if (known(DC_T_CLK_LOCK)) {
-        std::snprintf(text, sizeof(text), "   clk-locked [%u..%u] MHz", t.clk_lock_min_mhz, t.clk_lock_max_mhz); out += text;
+        std::snprintf(text, sizeof(text), tr("   clk-locked [%u..%u] MHz"), t.clk_lock_min_mhz, t.clk_lock_max_mhz); out += text;
         shown(DC_T_CLK_LOCK);
-    } else out += locks_read ? "   clk-locked none" : "   clk-locked --";
+    } else out += locks_read ? tr("   clk-locked none") : tr("   clk-locked --");
     end_line(out);
     return out;
 }

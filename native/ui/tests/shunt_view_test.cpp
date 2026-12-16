@@ -79,6 +79,13 @@ int main() {
     CHECK(text.find("corrected 200.0 W") != std::string::npos);
     CHECK(text.find("telemetry is stale") != std::string::npos);
     CHECK(!take_shunt_save_request(state));
+    state.monitor_raw = true;
+    text = frame(state, true);
+    CHECK(text.find("Board draw: reported 100.0 W") != std::string::npos);
+    CHECK(text.find("Requested limit: reported 200.0 W") != std::string::npos);
+    CHECK(text.find("telemetry is stale") != std::string::npos && text.find("corrected 200.0 W") == std::string::npos);
+    CHECK(state.dirty && !take_shunt_save_request(state) && state.correction.factor == 2);
+    state.monitor_raw = false;
     CHECK(edit_shunt_rail(state, 0, 5, 5));
     text = frame(state);
     CHECK(text.find("Mixed-rail ESTIMATE") != std::string::npos);

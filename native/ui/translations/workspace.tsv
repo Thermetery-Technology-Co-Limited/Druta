@@ -1,0 +1,420 @@
+Skin	Tema	皮肤	外觀
+Verbose (Classic)	Completo (Clássico)	详细（经典）	詳細（經典）
+Focused	Compacto	精简	精簡
+Load custom skin...	Carregar tema...	加载自定义皮肤...	載入自訂外觀...
+Default colors	Cores padrão	默认颜色	預設顏色
+Skin guide	Guia de temas	皮肤指南	外觀指南
+Translation guide	Guia de tradução	翻译指南	翻譯指南
+View	Exibir	视图	檢視
+Dismiss	Fechar	关闭	關閉
+Install a Chinese font in Windows to display Chinese.	Instale uma fonte chinesa no Windows para exibir o idioma.	请在 Windows 中安装中文字体。	請在 Windows 中安裝中文字型。
+Could not open the file picker.	Não foi possível abrir o seletor de arquivos.	无法打开文件选择器。	無法開啟檔案選擇器。
+Open the Markdown guide in the folder with druta-ui.exe.	Abra o guia Markdown na pasta de druta-ui.exe.	请打开 druta-ui.exe 所在文件夹中的 Markdown 指南。	請開啟 druta-ui.exe 所在資料夾中的 Markdown 指南。
+Could not save appearance settings.	Não foi possível salvar a aparência.	无法保存外观设置。	無法儲存外觀設定。
+Could not read appearance settings.	Não foi possível ler a aparência salva.	无法读取外观设置。	無法讀取外觀設定。
+Cannot open the skin file.	Não foi possível abrir o tema.	无法打开皮肤文件。	無法開啟外觀檔案。
+Save the skin file as UTF-8.	Salve o tema em UTF-8.	请将皮肤文件保存为 UTF-8。	請將外觀檔案儲存為 UTF-8。
+PASCAL AND BELOW ONLY	APENAS PASCAL E ANTERIORES	仅支持 Pascal 及更早架构	僅支援 Pascal 及更早架構
+NO SUPPORT FOR TURING AND NEWER	SEM SUPORTE A TURING OU POSTERIORES	不支持 Turing 及更新架构	不支援 Turing 及更新架構
+THIS IS NOT A BUG	ISTO NÃO É UM ERRO	这不是程序错误	這不是程式錯誤
+Daily tuning	Ajuste diário	日常调校	日常調校
+Live readings	Leituras em tempo real	实时读数	即時讀值
+Rails	Tensões	供电	供電
+Advanced	Avançado	高级	進階
+Monitor	Monitor	监控	監控
+Timings	Timings	时序	時序
+WORKSPACE	ÁREA DE TRABALHO	工作区	工作區
+Draft edits stay with you when you change the layout.	As edições são mantidas ao trocar o layout.	切换布局时会保留草稿。	切換版面時會保留草稿。
+Preview only	Prévia	仅预览	僅供預覽
+Session only	Só nesta sessão	仅当前会话	僅限本次工作階段
+GPU controls are not connected yet.	Os controles da GPU ainda não estão conectados.	尚未连接 GPU 控件。	尚未連接 GPU 控制項。
+Manage saved profiles in the Classic profile bar.	Gerencie perfis salvos na barra de perfis do modo Clássico.	在经典布局的配置栏中管理已保存的配置。	在經典版面的設定檔列中管理已儲存的設定檔。
+PREVIEW / SAMPLE DATA	PRÉVIA / EXEMPLO	预览 / 示例数据	預覽 / 範例資料
+LIVE SESSION	SESSÃO ATIVA	实时会话	即時工作階段
+Select GPU	Selecionar GPU	选择 GPU	選擇 GPU
+Target pairing: %s	Pareamento do destino: %s	目标配对：%s	目標配對：%s
+V/F lock entries: %u%s	Bloqueios V/F: %u%s	V/F 锁定项：%u%s	V/F 鎖定項目：%u%s
+ (stale)	 (desatualizado)	（已过期）	（已過期）
+Hold state: unverified	Fixação não verificada	锁定状态未验证	鎖定狀態未驗證
+Clock lock: %u-%u MHz%s	Clock fixo: %u-%u MHz%s	频率锁定：%u-%u MHz%s	時脈鎖定：%u-%u MHz%s
+Session details	Detalhes da sessão	会话详情	工作階段詳細資料
+Driver: %s | VBIOS: %s	Driver: %s / VBIOS: %s	驱动：%s / VBIOS：%s	驅動程式：%s / VBIOS：%s
+Opening GPU session...	Abrindo sessão da GPU...	正在连接 GPU...	正在連接 GPU...
+NVIDIA GeForce RTX 3070 Ti (sample)	NVIDIA GeForce RTX 3070 Ti (exemplo)	NVIDIA GeForce RTX 3070 Ti（示例）	NVIDIA GeForce RTX 3070 Ti（範例）
+Sample: no active hold	Exemplo sem fixação ativa	示例：未锁定	範例：未鎖定
+CORE CLOCK	CLOCK DO NÚCLEO	核心频率	核心時脈
+TEMPERATURE	TEMPERATURA	温度	溫度
+BOARD POWER	POTÊNCIA DA PLACA	整卡功耗	整卡功耗
+Sample operating clock	Clock de exemplo	示例工作频率	範例運作時脈
+Sample GPU temperature	Temperatura de exemplo	示例 GPU 温度	範例 GPU 溫度
+Sample board reading	Leitura de exemplo	示例整卡读数	範例整卡讀值
+Type a whole-number draft value. Slider bounds are sample values for this preview.	Digite um valor inteiro. Os limites são exemplos.	请输入整数。滑块范围仅供预览。	請輸入整數。滑桿範圍僅供預覽。
+Clock and cooling	Clock e refrigeração	频率与散热	時脈與散熱
+Control	Controle	控制	控制
+Draft	Rascunho	草稿	草稿
+Unit	Unidade	单位	單位
+Sample readback	Exemplo	示例回读	範例讀回值
+Core offset	Offset do núcleo	核心偏移	核心偏移
+Memory offset	Offset de memória	显存偏移	記憶體偏移
+MHz true	MHz reais	实际 MHz	實際 MHz
++0 MHz true	+0 MHz reais	实际 +0 MHz	實際 +0 MHz
+Power limit	Limite de potência	功耗上限	功耗上限
+310 W requested	Pedido de 310 W	请求 310 W	請求 310 W
+Fan duty	Ventoinha	风扇占空比	風扇占空比
+30% requested	Pedido de 30%	请求 30%	請求 30%
+Apply to GPU	Aplicar à GPU	应用到 GPU	套用至 GPU
+GPU controls are not connected in this layout preview. No setting will be applied.	A prévia não está conectada à GPU. Nenhum ajuste será aplicado.	布局预览未连接 GPU。不会应用任何设置。	版面預覽未連接 GPU。不會套用任何設定。
+Revert draft	Reverter rascunho	撤销草稿	還原草稿
+Draft changed	Rascunho alterado	草稿已更改	草稿已變更
+No draft changes	Sem alterações	草稿无更改	草稿無變更
+Configured requests and live readings stay separate.	Os pedidos configurados e as leituras ao vivo são separados.	配置请求与实时读数分开显示。	設定請求與即時讀值分開顯示。
+This preview changes local drafts only; Apply is unavailable.	A prévia só altera rascunhos locais. Não é possível aplicar.	预览仅修改本地草稿，无法应用。	預覽僅修改本機草稿，無法套用。
+Voltage (mV)	Tensão (mV)	电压 (mV)	電壓 (mV)
+Core (MHz)	Núcleo (MHz)	核心 (MHz)	核心 (MHz)
+Sample curve	Curva de exemplo	示例曲线	範例曲線
+Offset draft	Offset proposto	偏移草稿	偏移草稿
+Sample operating point	Ponto de exemplo	示例工作点	範例運作點
+Classic / Verbose presentation - sample values and shared draft controls.	Modo Clássico com dados de exemplo e rascunhos compartilhados.	经典布局，使用示例数据和共享草稿。	經典版面，使用範例資料和共用草稿。
+Clock, power and cooling in one place.	Clock, potência e refrigeração no mesmo lugar.	集中调节频率、功耗和散热。	集中調整時脈、功耗和散熱。
+Open V/F curve	Abrir curva V/F	打开 V/F 曲线	開啟 V/F 曲線
+Item	Item	项目	項目
+Sample	Exemplo	示例	範例
+Inspect one system at a time. Expand only the detail you need.	Expanda as seções que quiser examinar.	按需展开各部分查看详情。	視需要展開各部分查看詳細資料。
+Sample data - advanced GPU controls are not connected.	Dados de exemplo. Controles avançados da GPU desconectados.	示例数据，未连接高级 GPU 控件。	範例資料，未連接進階 GPU 控制項。
+Voltage rails	Linhas de tensão	供电轨	供電軌
+NVVDD sample reading	Exemplo de NVVDD	NVVDD 示例读数	NVVDD 範例讀值
+Reliability ceiling	Limite de confiabilidade	可靠性上限	可靠性上限
+Minimum request	Pedido mínimo	最低请求	最低請求
+1,081.25 mV (sample estimate)	1.081,25 mV (estimativa)	1,081.25 mV（示例估计值）	1,081.25 mV（範例估計值）
+662.5 mV (sample request)	662,5 mV (exemplo)	662.5 mV（示例请求）	662.5 mV（範例請求）
+A configured limit, a driver estimate and a measured voltage describe different things. The live view will keep those distinctions visible.	O limite configurado, a estimativa do driver e a tensão medida são valores distintos. A tela ao vivo mostra cada um separadamente.	设定上限、驱动估计值和实测电压含义不同，实时界面会分别显示。	設定上限、驅動程式估計值和實測電壓意義不同，即時介面會分別顯示。
+Current and power policies	Políticas de corrente e potência	电流和功耗策略	電流和功耗原則
+Core-current request	Corrente solicitada do núcleo	核心电流请求	核心電流請求
+Board-power request	Potência solicitada da placa	整卡功耗请求	整卡功耗請求
+Enforced limit	Limite em vigor	实际生效上限	實際生效上限
+243 A (sample)	243 A (exemplo)	243 A（示例）	243 A（範例）
+310 W (sample)	310 W (exemplo)	310 W（示例）	310 W（範例）
+Power-policy details stay here so daily tuning can stay compact.	Os detalhes das políticas de potência ficam aqui para simplificar o ajuste diário.	功耗策略详情集中在此处，方便日常调校。	功耗原則詳細資料集中於此，方便日常調校。
+Diagnostics and experiment tools	Diagnóstico e testes	诊断与实验工具	診斷與實驗工具
+I2C, timing and firmware tools will retain their individual readback and recovery workflows. They will be opened explicitly when needed.	Abra as ferramentas de I2C, timings e firmware quando precisar. Cada uma tem sua própria leitura e recuperação.	按需打开 I2C、时序和固件工具。各工具保留独立的回读与恢复流程。	視需要開啟 I2C、時序及韌體工具。各工具保留獨立的讀回及復原流程。
+No diagnostics are running in this preview.	Nenhum diagnóstico em execução na prévia.	预览中未运行诊断。	預覽中未執行診斷。
+Seconds	Segundos	秒	秒
+Sample history	Histórico de exemplo	示例历史记录	範例歷程記錄
+A quiet view of the essentials, with detail on demand.	Veja os principais dados e abra os detalhes quando precisar.	查看关键指标，按需展开详情。	查看關鍵指標，視需要展開詳細資料。
+Static sample history - no live telemetry is connected.	Exemplo estático sem telemetria ao vivo.	静态示例，未连接实时遥测。	靜態範例，未連接即時遙測。
+All sample readings	Todas as leituras de exemplo	全部示例读数	所有範例讀值
+Core	Núcleo	核心	核心
+Memory (true)	Memória (real)	显存（实际）	記憶體（實際）
+Voltage	Tensão	电压	電壓
+Temperature	Temperatura	温度	溫度
+Board power	Potência da placa	整卡功耗	整卡功耗
+Fan	Ventoinha	风扇	風扇
+Curve read unavailable	Leitura da curva indisponível	无法读取曲线	無法讀取曲線
+Current configured power request is unverified: readback unavailable.	Não foi possível confirmar o pedido atual de potência. Leitura indisponível.	无法回读，当前功耗请求未经验证。	無法讀回，目前功耗請求未經驗證。
+ Slider shows last verified\s	 O controle mostra o último valor verificado de\s	 滑块显示上次验证值\s	 滑桿顯示上次驗證值\s
+ W, not a confirmed current setting.	 W, sem confirmar o valor atual.	 W，当前设置未确认。	 W，目前設定未確認。
+ Slider value is an unverified proposal.	 O valor proposto ainda não foi verificado.	 滑块值为未经验证的建议值。	 滑桿值為未經驗證的建議值。
+Requested\s	O pedido de\s	请求值\s	請求值\s
+ W did not match configured readback\s	 W difere da leitura de\s	 W 与回读值不同：	 W 與讀回值不同：
+ W; slider returned to readback.	 W. O controle voltou ao valor lido.	 W。滑块已恢复为回读值。	 W。滑桿已還原為讀回值。
+Available	Disponível	可用	可用
+Read temporarily unavailable	Leitura temporariamente indisponível	暂时无法读取	暫時無法讀取
+Not established	Não confirmado	未确认	未確認
+ corrected	 corrigida	 已校正	 已校正
+ estimate	 estimada	 估计值	 估計值
+ raw)	 bruta)	 原始值)	 原始值)
+ (last read)	 (última leitura)	（上次读取）	（上次讀取）
+Shunt mod...	Shunt mod...	分流电阻改装...	分流電阻改裝...
+Correct displayed watts using your shunt resistances. The board-power slider stays in driver-reported watts.	Corrige a potência exibida com os valores dos shunts. O controle de potência continua usando os watts informados pelo driver.	根据分流电阻校正显示功耗。功耗滑块仍使用驱动报告的瓦数。	依分流電阻校正顯示功耗。功耗滑桿仍使用驅動程式回報的瓦數。
+Check shunt config	Verifique os shunts	检查分流电阻配置	檢查分流電阻設定
+uniform	uniforme	一致	一致
+estimate	estimativa	估计	估計
+Original BIOS range: %g..%g W. Amber marks the added range and requests outside it.\nXOC enables live extended requests on supported GPUs. Other power and current limits can still apply.	Faixa original do BIOS: %g..%g W. Âmbar indica a extensão e os pedidos fora da faixa original.\nXOC permite pedidos estendidos nas GPUs compatíveis. Outros limites de potência e corrente ainda podem valer.	原始 BIOS 范围：%g..%g W。琥珀色标示扩展范围及超出原范围的请求。\nXOC 在支持的 GPU 上启用扩展请求。其他功耗和电流上限仍可能生效。	原始 BIOS 範圍：%g..%g W。琥珀色標示擴充範圍及超出原範圍的請求。\nXOC 在支援的 GPU 上啟用擴充請求。其他功耗與電流上限仍可能生效。
+Original BIOS power range unavailable; extension coloring could not be determined.	Faixa de potência original do BIOS indisponível. Não foi possível identificar a extensão por cor.	无法获取原始 BIOS 功耗范围，无法确定扩展范围的颜色。	無法取得原始 BIOS 功耗範圍，無法判定擴充範圍的顏色。
+Request: %.3f W. The editor displays whole watts. Apply writes the staged request.	Pedido: %.3f W. O editor mostra watts inteiros. Aplicar grava o pedido preparado.	请求：%.3f W。编辑器显示整数瓦，应用时写入暂存的请求。	請求：%.3f W。編輯器顯示整數瓦，套用時寫入暫存的請求。
+Editable request. Dragging changes only the draft; Apply writes it explicitly.	Arrastar só altera o rascunho. Clique em Aplicar para gravar.	拖动仅修改草稿。点击应用后才会写入。	拖曳僅修改草稿。按下套用後才會寫入。
+Configured request:\s	Pedido configurado:\s	已配置请求：	已設定請求：
+. Live reading is separate.	. Leitura ao vivo separada.	。实时读数另列。	。即時讀值另列。
+\nShunt-%s board draw: %.0f W (raw %.0f W x%.4g). The limit is enforced on the raw figure shown here.	\nPotência %s da placa: %.0f W (bruta %.0f W x%.4g). O limite vale para o valor bruto.	\n分流电阻%s整卡功耗：%.0f W（原始值 %.0f W x%.4g）。上限按原始值执行。	\n分流電阻%s整卡功耗：%.0f W（原始值 %.0f W x%.4g）。上限依原始值執行。
+estimated	estimada	估计	估計
+Auto	Auto	自动	自動
+Stock	Padrão	原厂	原廠
+Preview / sample data. No GPU session is connected.	Dados de exemplo. Nenhuma GPU conectada.	预览示例数据，未连接 GPU。	預覽範例資料，未連接 GPU。
+Waiting for a fresh curve...	Aguardando nova curva...	正在等待新曲线...	正在等待新曲線...
+Name: %s	Nome: %s	名称：%s	名稱：%s
+Slot: %s	Slot: %s	插槽：%s	插槽：%s
+Driver: %s	Driver: %s	驱动：%s	驅動程式：%s
+available	disponível	可用	可用
+unavailable	indisponível	不可用	無法使用
+Pairing: %s	Pareamento: %s	配对：%s	配對：%s
+BIOS memory timing	Timings de memória do BIOS	BIOS 显存时序	BIOS 記憶體時序
+P0 BIOS timing control requires a Pascal GPU with a supported memory table.	O controle de timings P0 do BIOS exige uma GPU Pascal com tabela de memória compatível.	控制 BIOS P0 时序需要配备受支持显存表的 Pascal GPU。	控制 BIOS P0 時序需要具備受支援記憶體表的 Pascal GPU。
+Read the selected GPU at P0 to locate its memory timing row. This path uses the NVIDIA driver and works without nvtune.	Leia a GPU selecionada em P0 para localizar a linha de timings da memória. A leitura usa o driver NVIDIA e funciona sem nvtune.	在 P0 下读取所选 GPU，定位显存时序行。使用 NVIDIA 驱动，无需 nvtune。	在 P0 下讀取選取的 GPU，找出記憶體時序列。使用 NVIDIA 驅動程式，無需 nvtune。
+Read P0 BIOS timings	Ler timings P0 do BIOS	读取 BIOS P0 时序	讀取 BIOS P0 時序
+removed	removido	已移除	已移除
+active	ativo	已启用	已啟用
+P0 memory clock: %d MHz. Values use the controller's register encoding.	Clock de memória P0: %d MHz. Valores na codificação dos registradores do controlador.	P0 显存频率：%d MHz。数值采用控制器寄存器编码。	P0 記憶體時脈：%d MHz。數值採用控制器暫存器編碼。
+Timing	Timing	时序	時序
+Controller	Controlador	控制器	控制器
+New value	Novo valor	新值	新值
+Range	Faixa	范围	範圍
+Register	Registrador	寄存器	暫存器
+%d cycles	%d ciclos	%d 个周期	%d 個週期
+Read only	Somente leitura	只读	唯讀
+%d to %d	%d a %d	%d 至 %d	%d 至 %d
+%s must be between %d and %d.	%s deve estar entre %d e %d.	%s 必须介于 %d 和 %d 之间。	%s 必須介於 %d 與 %d 之間。
+Review BIOS timing changes	Revisar mudanças nos timings do BIOS	检查 BIOS 时序更改	檢查 BIOS 時序變更
+Discard timing changes	Descartar mudanças nos timings	放弃时序更改	捨棄時序變更
+%s: %d to %d	%s: %d para %d	%s：%d 改为 %d	%s：%d 改為 %d
+Apply changes the P0 memory-band row and restarts the selected GPU. Verification needs the same P0 memory clock after restart.	Aplicar altera a linha de memória P0 e reinicia a GPU selecionada. A verificação requer o mesmo clock de memória P0 após reiniciar.	应用会更改 P0 显存频段行并重启所选 GPU。验证要求重启后 P0 显存频率相同。	套用會變更 P0 記憶體頻段列並重新啟動選取的 GPU。驗證要求重新啟動後 P0 記憶體時脈相同。
+Apply timings and refresh selected GPU	Aplicar timings e atualizar a GPU selecionada	应用时序并刷新所选 GPU	套用時序並重新整理選取的 GPU
+Unlock controls to apply BIOS timing edits.	Desbloqueie os controles para aplicar timings do BIOS.	解锁控制以应用 BIOS 时序更改。	解除控制鎖定以套用 BIOS 時序變更。
+Saved timing override (%s). %s	Substituição de timings salva (%s). %s	已保存的时序覆盖设置 (%s)。%s	已儲存的時序覆寫設定 (%s)。%s
+Verify P0 timing override	Verificar timings P0 substituídos	验证 P0 时序覆盖	驗證 P0 時序覆寫
+Restore original firmware settings and refresh GPU	Restaurar firmware original e atualizar GPU	恢复原始固件设置并刷新 GPU	還原原始韌體設定並重新整理 GPU
+Verify or restore the existing override before editing BIOS timings.	Verifique ou restaure a substituição atual antes de editar os timings do BIOS.	编辑 BIOS 时序前，请验证或还原现有覆盖设置。	編輯 BIOS 時序前，請驗證或還原現有覆寫設定。
+nvtune timings	Timings do nvtune	nvtune 时序	nvtune 時序
+Read clock table	Ler tabela de clocks	读取频率表	讀取時脈表
+Inspect saved override	Inspecionar substituição salva	检查已保存的覆盖设置	檢查已儲存的覆寫設定
+Unlock tuning controls to apply clock changes.	Desbloqueie os controles para aplicar clocks.	解锁控制以应用频率更改。	解除控制鎖定以套用時脈變更。
+The original clock image is running. Verify the clock override to close the previous session.	Os clocks originais estão ativos. Verifique a substituição para encerrar a sessão anterior.	正在使用原始频率映像。请验证频率覆盖设置以结束上次会话。	正在使用原始時脈映像。請驗證時脈覆寫設定以結束上次工作階段。
+Saved clock override (%s). %s	Substituição de clock salva (%s). %s	已保存的频率覆盖设置 (%s)。%s	已儲存的時脈覆寫設定 (%s)。%s
+You can adjust the running clocks again. Restore returns to the clocks from before the first apply.	Já é possível ajustar os clocks novamente. Restaurar volta aos clocks anteriores à primeira aplicação.	可以再次调整当前频率。还原会恢复首次应用前的频率。	可以再次調整目前時脈。還原會恢復首次套用前的時脈。
+Read the clock table before editing. If editing is still unavailable, verify the saved override or restore the original clocks.	Leia a tabela de clocks antes de editar. Se ainda não puder editar, verifique a substituição salva ou restaure os clocks originais.	编辑前读取频率表。若仍无法编辑，请验证保存的覆盖设置或恢复原始频率。	編輯前讀取時脈表。若仍無法編輯，請驗證儲存的覆寫設定或還原原始時脈。
+Verify clock override	Verificar substituição de clock	验证频率覆盖	驗證時脈覆寫
+Restore original clocks and refresh GPU	Restaurar clocks originais e atualizar GPU	恢复原始频率并刷新 GPU	還原原始時脈並重新整理 GPU
+Resolve the saved power relationship override before applying clock changes.	Resolva a substituição de relações de potência salva antes de aplicar clocks.	应用频率更改前请先处理已保存的功耗关系覆盖设置。	套用時脈變更前請先處理已儲存的功耗關係覆寫設定。
+Clock targets	Clocks alvo	目标频率	目標時脈
+Clock ceilings and ratios	Limites e razões de clock	频率上限与比率	時脈上限與比率
+Firmware clock targets	Clocks alvo do firmware	固件目标频率	韌體目標時脈
+Pascal clock ceilings and ratios	Limites e razões de clock Pascal	Pascal 频率上限与比率	Pascal 時脈上限與比率
+Read tuning support	Ler suporte a ajustes	读取调校支持信息	讀取調校支援資訊
+Waiting for the selected GPU's identity before showing its tuning support.	Aguardando a identificação da GPU para mostrar os ajustes compatíveis.	等待所选 GPU 的身份信息，以显示支持的调校选项。	等待選取的 GPU 識別資訊，以顯示支援的調校選項。
+Max it targets %u%% fan, %.6g W board power, voltage boost and a V/F hold.	Maximizar pede %u%% de ventoinha, %.6g W de potência, boost de tensão e fixação V/F.	最大化请求风扇 %u%%、整卡功耗 %.6g W、电压提升和 V/F 锁定。	最大化請求風扇 %u%%、整卡功耗 %.6g W、電壓提升和 V/F 鎖定。
+Max it unavailable. %s	Maximizar indisponível. %s	无法最大化。%s	無法最大化。%s
+Speedo and IDDQ	Speedo e IDDQ	Speedo 和 IDDQ	Speedo 和 IDDQ
+Model input	Entrada do modelo	模型输入	模型輸入
+Active (raw)	Ativo (bruto)	当前（原始值）	目前（原始值）
+Driver readback	Leitura do driver	驱动回读	驅動程式讀回
+Input %u, hardware %lld, default %lld. Range %.7g to %.7g.	Entrada %u, hardware %lld, padrão %lld. Faixa %.7g a %.7g.	输入 %u，硬件 %lld，默认 %lld。范围 %.7g 至 %.7g。	輸入 %u，硬體 %lld，預設 %lld。範圍 %.7g 至 %.7g。
+Override %u	Substituição %u	覆盖 %u	覆寫 %u
+IDDQ uses raw model units. Its conversion to electrical current is unknown.	IDDQ usa unidades brutas do modelo. A conversão para corrente elétrica é desconhecida.	IDDQ 使用模型原始单位。与实际电流的换算关系未知。	IDDQ 使用模型原始單位。與實際電流的換算關係未知。
+These values come from the running firmware image. Each editor checks its own write and recovery support.	Os valores vêm do firmware em execução. Cada editor verifica seu suporte à gravação e recuperação.	数值来自运行中的固件。各编辑器独立检查写入和恢复支持。	數值來自執行中的韌體。各編輯器獨立檢查寫入和復原支援。
+Field	Campo	字段	欄位
+Firmware evidence	Dados do firmware	固件依据	韌體依據
+PERF diagnostics	Diagnóstico PERF	PERF 诊断	PERF 診斷
+Power arbitration	Arbitragem de potência	功耗仲裁	功耗仲裁
+Policy workspace...	Área de políticas...	策略工作区...	原則工作區...
+Experimental Maxwell power table	Tabela de potência experimental do Maxwell	Maxwell 实验性功耗表	Maxwell 實驗性功耗表
+Power relationship weights	Pesos de relações de potência	功耗关系权重	功耗關係權重
+Board maximum	Máximo da placa	整卡最大值	整卡最大值
+Tuning support	Ajustes disponíveis	调校支持	調校支援
+Clock gating and PCIe speed	Clock gating e velocidade PCIe	时钟门控与 PCIe 速度	時脈閘控與 PCIe 速度
+Voltage request and offset tables	Tabelas de pedidos e offsets de tensão	电压请求与偏移表	電壓請求與偏移表
+Voltage definitions and device delays	Definições de tensão e atrasos do dispositivo	电压定义和设备延迟	電壓定義與裝置延遲
+Voltage admission and V/F policies	Admissão de tensão e políticas V/F	电压准入与 V/F 策略	電壓准入與 V/F 原則
+This driver session only. A GPU restart returns these to the driver's values.	Somente nesta sessão do driver. Reiniciar a GPU restaura os valores do driver.	仅限当前驱动会话。重启 GPU 将恢复驱动值。	僅限本次驅動程式工作階段。重新啟動 GPU 會還原驅動程式設定值。
+Max all: every policy is selected. Review the maxima, then Apply reviewed maxima.	Todas as políticas selecionadas. Confira os máximos e aplique os valores revisados.	已选择所有策略。请先检查最大值再应用。	已選取所有原則。請先檢查最大值再套用。
+Max all: reading the current policy requests; select Preview selected maxima when the read completes.	Lendo pedidos de todas as políticas. Quando terminar, visualize os máximos selecionados.	正在读取全部策略的当前请求。完成后请预览所选最大值。	正在讀取所有原則的目前請求。完成後請預覽所選最大值。
+Power policies	Políticas de potência	功耗策略	功耗原則
+Live policy requests last for this driver session. The firmware feedback fallback below persists until Undo.	Pedidos ao vivo valem nesta sessão do driver. O ajuste alternativo de firmware abaixo persiste até ser desfeito.	实时策略请求仅在当前驱动会话内有效。下方固件反馈备用设置会保留到撤销为止。	即時原則請求僅在本次驅動程式工作階段內有效。下方韌體回饋備用設定會保留到復原為止。
+Power-policy feedback adjustment	Ajuste de realimentação de potência	功耗策略反馈调整	功耗原則回饋調整
+Registry / BIOS overrides	Substituições de Registro / BIOS	注册表 / BIOS 覆盖	登錄 / BIOS 覆寫
+Applying changes refreshes the selected GPU. Relationship weights and board maximum overrides persist until removed. Firmware clock settings last for the driver session.	Aplicar atualiza a GPU selecionada. Pesos e máximo da placa persistem até a remoção. Os clocks do firmware duram uma sessão do driver.	应用会刷新所选 GPU。关系权重和整卡最大值覆盖会保留到移除为止。固件频率仅在当前驱动会话内有效。	套用會重新整理選取的 GPU。關係權重及整卡最大值覆寫會保留到移除為止。韌體時脈僅在本次驅動程式工作階段內有效。
+DIFR configured state	Estado DIFR configurado	DIFR 配置状态	DIFR 設定狀態
+The DIFR configuration read is not available in this build.	A leitura de DIFR não está disponível nesta versão.	此版本无法读取 DIFR 配置。	此版本無法讀取 DIFR 設定。
+Live voltage controls	Controles de tensão em tempo real	实时电压控制	即時電壓控制
+This driver session only. A GPU restart returns these to the driver's values. Exception: voltage policy offsets need offset definitions installed persistently beforehand, with a GPU restart; this build does not install them.	Somente nesta sessão do driver. Reiniciar a GPU restaura os valores do driver. Os offsets das políticas de tensão exigem definições persistentes e a reinicialização prévia da GPU. Esta versão não as instala.	仅限当前驱动会话。重启 GPU 将恢复驱动值。电压策略偏移例外，需预先持久安装偏移定义并重启 GPU。此版本不安装这些定义。	僅限本次驅動程式工作階段。重新啟動 GPU 會還原驅動程式設定值。電壓原則偏移例外，需事先永久安裝偏移定義並重新啟動 GPU。此版本不會安裝這些定義。
+Runtime voltage-request control	Pedidos de tensão em execução	运行时电压请求控制	執行階段電壓請求控制
+Runtime VF policy control	Políticas V/F em execução	运行时 V/F 策略控制	執行階段 V/F 原則控制
+Voltage policy offsets	Offsets das políticas de tensão	电压策略偏移	電壓原則偏移
+Live voltage rail requests	Pedidos de tensão por linha	实时供电轨电压请求	即時供電軌電壓請求
+Live REL equation bounds	Limites da equação REL	实时 REL 方程边界	即時 REL 方程式邊界
+Live voltage constants	Constantes de tensão	实时电压常量	即時電壓常數
+Voltage switch-delay requests	Atrasos na troca de tensão	电压切换延迟请求	電壓切換延遲請求
+Undo, recovery and profiles	Desfazer, recuperar e usar perfis	撤销、恢复与配置	復原、還原與設定檔
+Voltage requests and VF policies	Pedidos de tensão e políticas V/F	电压请求与 V/F 策略	電壓請求與 V/F 原則
+Voltage policy offsets and rail requests	Offsets e pedidos por linha	电压策略偏移与供电轨请求	電壓原則偏移與供電軌請求
+REL bounds, constants and switch delays	Limites REL, constantes e atrasos	REL 边界、常量与切换延迟	REL 邊界、常數與切換延遲
+Live power-saving & PCIe	Economia de energia e PCIe	实时节能与 PCIe	即時節能與 PCIe
+Live engine-level power gating (ELPG)	Power gating por motor (ELPG)	实时引擎级电源门控 (ELPG)	即時引擎級電源閘控 (ELPG)
+Individual engine power gating	Power gating de cada motor	单个引擎电源门控	個別引擎電源閘控
+Live idle thresholds	Limiares de inatividade	实时空闲阈值	即時閒置臨界值
+Live adaptive power policy	Política de energia adaptativa	实时自适应功耗策略	即時調適型功耗原則
+Live engine clock gating	Clock gating por motor	实时引擎时钟门控	即時引擎時脈閘控
+Live block clock gating	Clock gating por bloco	实时模块时钟门控	即時區塊時脈閘控
+Live second-level clock gating (SLCG)	Clock gating de segundo nível (SLCG)	实时二级时钟门控 (SLCG)	即時第二層時脈閘控 (SLCG)
+Live DIFR disable request	Pedido para desativar DIFR	实时禁用 DIFR 请求	即時停用 DIFR 請求
+Manual PCIe speed request	Velocidade PCIe manual	手动 PCIe 速度请求	手動 PCIe 速度請求
+Clock gating and PCIe	Clock gating e PCIe	时钟门控与 PCIe	時脈閘控與 PCIe
+Diagnostics	Diagnóstico	诊断	診斷
+Read-only.	Somente leitura.	只读。	唯讀。
+Driver policy diagnostics	Diagnóstico de políticas do driver	驱动策略诊断	驅動程式原則診斷
+Power/current arbitration	Arbitragem de potência e corrente	功耗与电流仲裁	功耗與電流仲裁
+Stage a selected request, then Apply. Details explain reported capabilities.	Prepare um pedido e clique em Aplicar. Veja os recursos disponíveis nos detalhes.	暂存所选请求，然后应用。在详情中查看报告的支持情况。	暫存所選請求，再按套用。在詳細資料中查看回報的支援狀況。
+Refresh details	Atualizar detalhes	刷新详情	重新整理詳細資料
+Reconnect	Reconectar	重新连接	重新連接
+Frequency locks...	Fixar frequências...	频率锁定...	時脈鎖定...
+Adapter and driver	Adaptador e driver	适配器与驱动	顯示卡與驅動程式
+Control capabilities	Controles disponíveis	控件支持情况	控制項支援狀況
+ / writable	 / gravável	 / 可写	 / 可寫
+Configured: %s | Range: %s to %s	Configurado: %s / Faixa: %s a %s	配置值：%s / 范围：%s 至 %s	設定值：%s / 範圍：%s 至 %s
+Locks and diagnostics	Bloqueios e diagnóstico	锁定与诊断	鎖定與診斷
+Requested lock voltage	Tensão de bloqueio solicitada	请求锁定电压	請求鎖定電壓
+Unreadable lock state does not establish an unlocked GPU. Use the V/F editor to hold a point; release owned holds from the main controls.	Uma falha de leitura não confirma o desbloqueio. Use o editor V/F para fixar um ponto e os controles principais para liberar a fixação desta sessão.	无法读取锁定状态不能说明 GPU 已解锁。请在 V/F 编辑器锁定点，在主控件解除本会话的锁定。	無法讀取鎖定狀態不能證明 GPU 已解鎖。請在 V/F 編輯器鎖定點，在主控制項解除本次工作階段的鎖定。
+No observed history yet.	Sem histórico de leituras.	暂无历史读数。	尚無歷史讀值。
+Seconds from latest sample	Segundos desde a última amostra	相对最新样本的秒数	相對最新樣本的秒數
+Observed history	Histórico de leituras	监测历史	監測記錄
+BOARD POWER — CORRECTED	POTÊNCIA CORRIGIDA	整卡功耗 — 已校正	整卡功耗 — 已校正
+BOARD POWER — ESTIMATE	POTÊNCIA ESTIMADA	整卡功耗 — 估计值	整卡功耗 — 估計值
+Observed telemetry; unavailable readings remain empty.	Telemetria observada. Leituras indisponíveis ficam em branco.	显示实测遥测数据，无法读取的项目留空。	顯示觀測到的遙測資料，無法讀取的項目留空。
+History	Histórico	历史记录	歷程記錄
+Operation log: no tuning actions in this session.	Nenhum ajuste no registro desta sessão.	本次会话没有调校操作记录。	本次工作階段沒有調校操作記錄。
+Operation log	Registro de operações	操作日志	操作記錄
+telemetry unavailable	telemetria indisponível	遥测不可用	遙測無法使用
+   ⚠ TELEMETRY STALE -\s	   ⚠ TELEMETRIA DESATUALIZADA -\s	   ⚠ 遥测数据已过期 -\s	   ⚠ 遙測資料已過期 -\s
+no reading yet	ainda sem leitura	暂无读数	尚無讀值
+last good read %.0fs ago	última leitura válida há %.0fs	上次有效读数在 %.0f 秒前	上次有效讀值在 %.0f 秒前
+card	placa	显卡	顯示卡
+Sample adapter (preview)	Placa de exemplo (prévia)	示例显卡（预览）	範例顯示卡（預覽）
+Opening adapter...	Abrindo adaptador...	正在打开适配器...	正在開啟顯示卡...
+%s  •  driver %s  •  vbios %s  •  %s	%s  •  driver %s  •  VBIOS %s  •  %s	%s  •  驱动 %s  •  VBIOS %s  •  %s	%s  •  驅動程式 %s  •  VBIOS %s  •  %s
+admin	admin	管理员	系統管理員
+NOT admin	sem permissão de admin	无管理员权限	無系統管理員權限
+  Control\s\s	  Controle\s\s	  控制\s\s	  控制\s\s
+  Advanced\s\s	  Avançado\s\s	  高级\s\s	  進階\s\s
+  Monitor\s\s	  Monitor\s\s	  监控\s\s	  監控\s\s
+  Timings  (needs nvtune)\s\s	  Timings (requer nvtune)\s\s	  时序（需要 nvtune）\s\s	  時序（需要 nvtune）\s\s
+Float page	Destacar página	浮动页面	浮動頁面
+V/F HOLD RECOVERY REQUIRED	É PRECISO RECUPERAR A FIXAÇÃO V/F	需恢复 V/F 锁定	需復原 V/F 鎖定
+V/F HOLD readback unavailable	Leitura de fixação V/F indisponível	无法回读 V/F 锁定	無法讀回 V/F 鎖定
+requested\s	pedido de\s	请求\s	請求\s
+ mV; current state is unconfirmed	 mV, estado atual não confirmado	 mV，当前状态未确认	 mV，目前狀態未確認
+Release retries cleanup	Liberar tenta limpar novamente	解除时重试清理	解除時重試清理
+HOLD  V/F point lock on domain\s	Ponto V/F fixado no domínio\s	V/F 点锁定在域\s	V/F 點鎖定於網域\s
+   •   Ctrl+H releases	   •   Ctrl+H libera	   •   Ctrl+H 解除	   •   Ctrl+H 解除
+point\s	ponto\s	点\s	點\s
+asked for point\s	ponto solicitado\s	请求点\s	請求點\s
+ mV, the card holds the point at or below it:\s	 mV, a placa usa um ponto igual ou inferior:\s	 mV，显卡锁定在该点或更低点：	 mV，顯示卡鎖定於該點或更低點：
+HOLD  legacy P0 hold	Fixação P0 legada	旧版 P0 锁定	舊版 P0 鎖定
+HOLD  legacy P0 request remains after failed verification / release	Pedido P0 legado mantido após falha ao verificar ou liberar	验证或解除失败，旧版 P0 请求仍保留	驗證或解除失敗，舊版 P0 請求仍保留
+Maximum core boost is not guaranteed by a performance-state hold	Fixar o estado de desempenho não garante o boost máximo do núcleo	锁定性能状态无法保证核心达到最高加速频率	鎖定效能狀態無法保證核心達到最高加速時脈
+Release P0 drops the hold	Liberar P0 encerra a fixação	解除 P0 可取消锁定	解除 P0 可取消鎖定
+clock lock requested at [	pedido de clock fixo em [	请求锁定频率 [	請求鎖定時脈 [
+] MHz from the Clocks menu (NVML locked clocks) - no V/F point is held	] MHz pelo menu Clocks (NVML), sem ponto V/F fixo	] MHz，来自频率菜单 (NVML)，未锁定 V/F 点	] MHz，來自時脈選單 (NVML)，未鎖定 V/F 點
+GPU clock lock accepted; its submitted range is unavailable	Clock aceito. Faixa solicitada indisponível	GPU 频率锁定已接受，提交范围不可用	GPU 時脈鎖定已接受，提交範圍無法使用
+No V/F hold	Sem fixação V/F	未锁定 V/F	未鎖定 V/F
+\nVOLTAGE LIMITS STILL RAISED - the headroom raise could not be taken off; Druta retries (see log)	\nLIMITES DE TENSÃO AINDA ELEVADOS. Falha ao restaurar. Druta vai tentar de novo (veja o registro).	\n电压上限仍处于提高状态，未能恢复。Druta 将重试（见日志）。	\n電壓上限仍處於提高狀態，未能還原。Druta 將重試（見記錄）。
+core\s	núcleo\s	核心\s	核心\s
+ MHz (P0 max\s	 MHz (máx. P0\s	 MHz（P0 最高\s	 MHz（P0 最高\s
+ mV   volt-boost\s	 mV   boost de tensão\s	 mV   电压提升\s	 mV   電壓提升\s
+Clocks and limits	Clocks e limites	频率与限制	時脈與限制
+Clock offsets	Offsets de clock	频率偏移	時脈偏移
+Core clock offset (MHz)	Offset do núcleo (MHz)	核心频率偏移 (MHz)	核心時脈偏移 (MHz)
+Memory offset (	Offset da memória (	显存偏移 (	記憶體偏移 (
+Limits	Limites	限制	限制
+Power limit (W)	Limite de potência (W)	功耗上限 (W)	功耗上限 (W)
+Core voltage boost (%)	Boost de tensão (%)	核心电压提升 (%)	核心電壓提升 (%)
+Fan duty (%)	Ventoinha (%)	风扇占空比 (%)	風扇占空比 (%)
+%zu points | editing in separate window	%zu pontos / edição em outra janela	%zu 个点 / 在独立窗口中编辑	%zu 個點 / 在獨立視窗中編輯
+Every section states whether its changes last for this driver session or persist across GPU restarts.	Cada seção indica se as mudanças duram uma sessão do driver ou persistem após reiniciar a GPU.	各部分会说明更改仅在当前驱动会话有效，还是重启 GPU 后仍然保留。	各部分會說明變更僅在本次驅動程式工作階段有效，或是重新啟動 GPU 後仍會保留。
+log  (newest line first)	Registro (mais recentes primeiro)	日志（最新在前）	記錄（最新在前）
+No tuning actions in this session.	Nenhum ajuste nesta sessão.	本次会话没有调校操作。	本次工作階段沒有調校操作。
+Copy log	Copiar registro	复制日志	複製記錄
+Waiting for the first session snapshot...	Aguardando dados da sessão...	正在等待首次会话快照...	正在等待首次工作階段快照...
+Dock back	Reencaixar	停靠	停駐
+Same GPU session; shared drafts. Close also docks this page.	Mesma sessão e rascunhos. Fechar também reencaixa esta página.	共享同一 GPU 会话和草稿。关闭时此页也会重新停靠。	共用相同 GPU 工作階段與草稿。關閉時此頁也會重新停駐。
+Druta is not elevated. Administrator approval is needed for GPU writes and device recovery.	Druta precisa de permissão de administrador para gravar na GPU e recuperar dispositivos.	Druta 未以管理员身份运行。写入 GPU 和恢复设备需要管理员权限。	Druta 未以系統管理員身分執行。寫入 GPU 與復原裝置需要系統管理員權限。
+ (risk\s	 (risco\s	（风险\s	（風險\s
+A software envelope has been removed. Requests still go through the driver, so the GPU's own reliability ceiling is still underneath you.	Uma proteção de software foi removida. Os pedidos passam pelo driver e continuam sujeitos ao limite de confiabilidade da GPU.	已移除一道软件限制。请求仍通过驱动，受 GPU 自身可靠性上限约束。	已移除一道軟體限制。請求仍透過驅動程式，受 GPU 本身可靠性上限約束。
+A write on this path reaches hardware with no firmware clamp on it, or two software envelopes are off at once.	Uma gravação chega ao hardware sem limite de firmware ou duas proteções de software estão desativadas ao mesmo tempo.	写入可绕过固件限幅直达硬件，或两道软件限制已同时关闭。	寫入可略過韌體限幅直達硬體，或兩道軟體限制已同時關閉。
+NOTHING MEANINGFUL IS BETWEEN THESE SLIDERS AND YOUR HARDWARE. A wrong number here kills the card.	ESTES CONTROLES ATUAM DIRETAMENTE NO HARDWARE. Um valor errado pode destruir a placa.	这些滑块与硬件之间几乎没有保护。数值错误会损坏显卡。	這些滑桿與硬體之間幾乎沒有保護。數值錯誤會損壞顯示卡。
+I2C: direct board-controller writes bypass the GPU's voltage request limits. Register readback is not a physical rail-voltage measurement; changes may persist through a reboot.	I2C: Gravações diretas no controlador da placa ignoram os limites de tensão da GPU. A leitura do registrador não mede a tensão física. Mudanças podem persistir após reiniciar.	I2C：直接写入板载控制器会绕过 GPU 电压请求上限。寄存器回读不是供电轨电压实测值，更改可能在重启后保留。	I2C：直接寫入板上控制器會略過 GPU 電壓請求上限。暫存器讀回值不是供電軌電壓實測值，變更可能在重新啟動後保留。
+RAIL LIMITS: the driver-held per-rail voltage ceilings are being written directly. EXPERIMENTAL.	LIMITES DE TENSÃO: Gravação direta dos limites de cada linha no driver. EXPERIMENTAL.	供电轨上限：直接写入驱动管理的各轨电压上限。实验功能。	供電軌上限：直接寫入驅動程式管理的各軌電壓上限。實驗功能。
+XOC: expanded voltage and clock ranges; current limits use the API ceilings. Supported GPUs also expose live extended power requests; the\s	XOC: Faixas maiores de tensão e clock. A corrente usa limites da API. GPUs compatíveis aceitam pedidos estendidos de potência. O teto de\s	XOC：扩展电压和频率范围，电流采用 API 上限。受支持 GPU 可实时请求扩展功耗。软件请求上限\s	XOC：擴充電壓與時脈範圍，電流採用 API 上限。受支援 GPU 可即時請求擴充功耗。軟體請求上限\s
+ W software request cap does not raise firmware limits. Native policy limits can wrap at high requests.	 W no software não aumenta os limites do firmware. Valores altos podem causar estouro nos limites das políticas nativas.	 W 不会提高固件上限。请求值过高可能使原生策略上限溢出。	 W 不會提高韌體上限。請求值過高可能使原生原則上限溢位。
+Some control states are unknown.	Alguns estados de controle são desconhecidos.	部分控制状态未知。	部分控制狀態未知。
+XOC +1; Rail limits +2; I2C +3. Green 0, yellow 1, amber 2, red 3, crimson 4+. The score describes enabled control modes, not measured hardware safety. Locking edits does not release an active controller request.	XOC +1, limites de tensão +2, I2C +3. Verde 0, amarelo 1, âmbar 2, vermelho 3, carmesim 4+. A pontuação indica os modos ativos. Ela não mede a segurança do hardware. Bloquear edições não libera pedidos ativos do controlador.	XOC +1，供电轨上限 +2，I2C +3。绿色 0，黄色 1，琥珀色 2，红色 3，深红色 4 以上。分数表示启用的控制模式，不能衡量硬件安全性。锁定编辑不会解除当前控制器请求。	XOC +1，供電軌上限 +2，I2C +3。綠色 0，黃色 1，琥珀色 2，紅色 3，深紅色 4 以上。分數表示啟用的控制模式，不能衡量硬體安全性。鎖定編輯不會解除目前控制器請求。
+Max it  (fan + power + volts + curve)	Máx. (fan + potência + tensão + curva)	最大化（风扇 + 功耗 + 电压 + 曲线）	最大化（風扇 + 功耗 + 電壓 + 曲線）
+Max it (fan + power + volts + curve)	Máx. (fan + potência + tensão + curva)	最大化（风扇 + 功耗 + 电压 + 曲线）	最大化（風扇 + 功耗 + 電壓 + 曲線）
+Reset controls	Redefinir controles	重置控制	重設控制
+this zeroes offsets + voltage boost, restores the default power limit, releases the clock lock, returns fans to auto and resets the V/F curve - press again to confirm	Zera offsets e boost de tensão, restaura a potência padrão, libera o clock, põe as ventoinhas em Auto e restaura a curva V/F. Pressione de novo para confirmar.	将清零偏移和电压提升、恢复默认功耗上限、解除频率锁定、恢复风扇自动模式并重置 V/F 曲线。再次按下确认。	將歸零偏移與電壓提升、還原預設功耗上限、解除時脈鎖定、還原風扇自動模式並重設 V/F 曲線。再按一次確認。
+Cancel reset	Cancelar redefinição	取消重置	取消重設
+reset disarmed - nothing was written	Redefinição cancelada. Nenhuma gravação.	已取消重置，未写入。	已取消重設，未寫入。
+First press arms; press again to reset offsets, voltage boost, power, fan and V/F curve, and release owned holds/I2C requests. Registry overrides are unchanged. Unticking Unlock controls, changing card, or Cancel reset in this button's right-click menu cancels the arm.	Pressione duas vezes para redefinir offsets, boost de tensão, potência, ventoinha e curva V/F e liberar fixações e pedidos I2C desta sessão. O Registro não muda. Para cancelar, bloqueie os controles, troque de placa ou use o menu do botão direito.	按一次准备，再按一次重置偏移、电压提升、功耗、风扇和 V/F 曲线，并解除本会话锁定和 I2C 请求。注册表覆盖设置不变。锁定控制、更换显卡或右键选择取消重置可取消操作。	按一次準備，再按一次重設偏移、電壓提升、功耗、風扇和 V/F 曲線，並解除本次工作階段鎖定和 I2C 請求。登錄覆寫設定不變。鎖定控制、更換顯示卡或按右鍵選擇取消重設可取消操作。
+Max it requests\s	Maximizar pede\s	最大化请求\s	最大化請求\s
+% manual fan,\s	% (ventoinha manual),\s	% 手动风扇，	% 手動風扇，
+ board power	 de potência da placa	 整卡功耗	 整卡功耗
+ and 100% voltage boost.\n	 e boost de tensão a 100%.\n	 和 100% 电压提升。\n	 和 100% 電壓提升。\n
+The selected ramp floor and cap set the V/F hold. Apply or revert curve drafts first.	O limite inferior e o teto da rampa definem a fixação V/F. Aplique ou reverta as edições da curva primeiro.	所选斜坡起点和上限决定 V/F 锁定。请先应用或撤销曲线草稿。	所選斜坡起點與上限決定 V/F 鎖定。請先套用或復原曲線草稿。
+Retry	Tentar de novo	重试	重試
+Read this adapter's capabilities again, rail limits included. Nothing is written.	Relê os recursos desta placa, inclusive limites de tensão. Nenhuma gravação.	重新读取显卡能力，包括供电轨上限。不会写入。	重新讀取顯示卡能力，包括供電軌上限。不會寫入。
+Copy info	Copiar dados	复制信息	複製資訊
+Copy the rail-limit detection details for support. Nothing is written.	Copia os detalhes da detecção de limites de tensão para o suporte. Nenhuma gravação.	复制供电轨上限检测详情以供技术支持使用。不会写入。	複製供電軌上限偵測詳細資料以供技術支援使用。不會寫入。
+Drag a Control, Advanced, Monitor or Timings tab off the selector to float that page in this window.\nDock back returns it. Right-click a tab for Float page.	Arraste uma aba para fora da barra para destacar a página nesta janela.\nUse Reencaixar para voltar. Clique com o botão direito para destacar.	从标签栏拖出控制、高级、监控或时序页即可浮动显示。\n点击停靠可放回。也可右键标签选择浮动页面。	從分頁列拖出控制、進階、監控或時序頁即可浮動顯示。\n按停駐可放回。也可在分頁上按右鍵選擇浮動頁面。
+READ-ONLY - every write control below is disabled%s	SOMENTE LEITURA. Gravações desativadas%s	只读，以下所有写入控件均已禁用%s	唯讀，以下所有寫入控制項均已停用%s
+ (curve edits are still staged, not written)	 (edições da curva pendentes, sem gravação)	（曲线编辑仍暂存，尚未写入）	（曲線編輯仍暫存，尚未寫入）
+Sample data only. Draft edits stay in this window.	Dados de exemplo. Os rascunhos ficam nesta janela.	仅示例数据。草稿保留在此窗口。	僅範例資料。草稿保留在此視窗。
+Sample data only. Restore shortcut unavailable; use the taskbar.	Dados de exemplo. Atalho indisponível. Use a barra de tarefas.	仅示例数据。恢复快捷键不可用，请使用任务栏。	僅範例資料。還原快速鍵無法使用，請使用工作列。
+Session-only tuning.	Ajustes só nesta sessão.	仅当前会话调校。	僅限本次工作階段調校。
+Session-only tuning. Restore shortcut unavailable; use the taskbar.	Ajustes só nesta sessão. Atalho indisponível. Use a barra de tarefas.	仅当前会话调校。恢复快捷键不可用，请使用任务栏。	僅限本次工作階段調校。還原快速鍵無法使用，請使用工作列。
+This page is floating. Use Dock back in its window to return it.	Esta página está destacada. Clique em Reencaixar para voltar.	此页面已浮动。请在浮动窗口中点击停靠。	此頁面已浮動。請在浮動視窗中按停駐。
+Rail limits and voltage offsets.	Limites e offsets de tensão.	供电轨上限与电压偏移。	供電軌上限與電壓偏移。
+Retry rail detection	Detectar linhas de novo	重新检测供电轨	重新偵測供電軌
+Inspect and control the selected I2C regulator.	Inspecione e controle o regulador I2C selecionado.	查看并控制所选 I2C 稳压器。	檢視並控制選取的 I2C 穩壓器。
+Policy workspace	Área de políticas	策略工作区	原則工作區
+Annotations are display notes only. Maximum requests are selected current limits, not factory defaults.	As notas só mudam a exibição. Os pedidos máximos usam os limites atuais selecionados, não os padrões de fábrica.	注释仅用于显示。最大请求使用所选当前上限，而非出厂默认值。	註解僅用於顯示。最大請求使用所選目前上限，而非出廠預設值。
+Labels are visible in this session but have not been saved.	Rótulos visíveis nesta sessão, ainda não salvos.	标签在本会话中可见，尚未保存。	標籤在本次工作階段中可見，尚未儲存。
+Retry saving labels	Salvar rótulos de novo	重试保存标签	重試儲存標籤
+Refresh policies	Atualizar políticas	刷新策略	重新整理原則
+Import Python labels...	Importar rótulos Python...	导入 Python 标签...	匯入 Python 標籤...
+Select all policies	Selecionar todas as políticas	选择所有策略	選取所有原則
+Policy %u | current %lld | limit %lld %s%s	Política %u / atual %lld / limite %lld %s%s	策略 %u / 当前 %lld / 上限 %lld %s%s	原則 %u / 目前 %lld / 上限 %lld %s%s
+others	outros	其他	其他
+Connector	Conector	接口	接頭
+Display note	Nota de exibição	显示备注	顯示備註
+Preview selected maxima	Visualizar máximos selecionados	预览所选最大值	預覽所選最大值
+Policy requests or limits changed; preview again.	Pedidos ou limites mudaram. Confira de novo.	策略请求或上限已变更，请重新预览。	原則請求或上限已變更，請重新預覽。
+Policy %u: %lld -> %lld %s	Política %u: %lld -> %lld %s	策略 %u：%lld -> %lld %s	原則 %u：%lld -> %lld %s
+Policy %u skipped: %s	Política %u ignorada: %s	已跳过策略 %u：%s	已略過原則 %u：%s
+Apply reviewed maxima	Aplicar máximos revisados	应用已检查的最大值	套用已檢查的最大值
+GREEN	VERDE	绿色	綠色
+YELLOW	AMARELO	黄色	黃色
+AMBER	ÂMBAR	琥珀色	琥珀色
+RED	VERMELHO	红色	紅色
+CRIMSON	CARMESIM	深红色	深紅色
+UNKNOWN	DESCONHECIDO	未知	未知
+pt	pt	分	分
+pts	pts	分	分
+No expanded-control modes reported	Nenhum modo de controle ampliado ativo	未报告扩展控制模式	未回報擴充控制模式
+Direct board-controller writes bypass GPU voltage request limits	Gravações diretas no controlador ignoram os limites de tensão da GPU	直接写入板载控制器会绕过 GPU 电压请求上限	直接寫入板上控制器會略過 GPU 電壓請求上限
+Rail voltage limits can be written directly	Os limites de tensão podem ser gravados diretamente	可直接写入供电轨电压上限	可直接寫入供電軌電壓上限
+XOC expands software request ranges	XOC amplia as faixas de pedidos	XOC 会扩大软件请求范围	XOC 會擴大軟體請求範圍
+Some control states are unknown	Alguns estados de controle são desconhecidos	部分控制状态未知	部分控制狀態未知
+ Using the bundled profiles.	 Usando os perfis incluídos.	 使用内置配置。	 使用內建設定檔。
+ Keeping the last successful update.	 Mantendo a última atualização válida.	 保留上次成功更新的配置。	 保留上次成功更新的設定檔。
+Save selected voltage requests	Salvar pedidos de tensão selecionados	保存所选电压请求	儲存選取的電壓請求
+Load voltage requests into draft	Carregar pedidos de tensão no rascunho	将电压请求加载到草稿	將電壓請求載入草稿
+Save selected requests	Salvar pedidos selecionados	保存所选请求	儲存選取的請求
+Load requests into draft	Carregar pedidos no rascunho	将请求加载到草稿	將請求載入草稿
+Save configured requests	Salvar pedidos configurados	保存已配置的请求	儲存已設定的請求
+Save composed profile	Salvar perfil combinado	保存组合配置	儲存合併的設定檔
+Add profile files to catalog	Adicionar perfis ao catálogo	将配置文件添加到目录	新增設定檔至目錄
+Save captured iCX settings	Salvar ajustes iCX capturados	保存已采集的 iCX 设置	儲存已擷取的 iCX 設定
+Stage iCX preset	Preparar predefinição iCX	暂存 iCX 预设	暫存 iCX 預設
+Save selected-device report	Salvar relatório do dispositivo selecionado	保存所选设备的报告	儲存所選裝置的報告
+Save Druta bug report for GitHub	Salvar relatório de erro do Druta para o GitHub	保存用于 GitHub 的 Druta 错误报告	儲存供 GitHub 使用的 Druta 錯誤報告
+Import Python display labels	Importar rótulos do Python	导入 Python 显示标签	匯入 Python 顯示標籤
+Save captured timings with staged fields	Salvar timings capturados com edições pendentes	保存包含暂存字段的时序	儲存包含暫存欄位的時序
+Load timing fields into draft	Carregar campos de timings no rascunho	将时序字段加载到草稿	將時序欄位載入草稿
+Save current daily settings	Salvar ajustes diários atuais	保存当前日常设置	儲存目前日常設定
+Apply saved daily settings	Aplicar ajustes diários salvos	应用已保存的日常设置	套用已儲存的日常設定
+Save selected configured requests	Salvar pedidos configurados selecionados	保存所选已配置请求	儲存選取的已設定請求
+Preview selected rail/power requests	Visualizar pedidos de tensão e potência selecionados	预览所选供电轨和功耗请求	預覽所選供電軌與功耗請求
+Save configured V/F curve	Salvar curva V/F configurada	保存已配置的 V/F 曲线	儲存已設定的 V/F 曲線
+Load V/F curve into draft	Carregar curva V/F no rascunho	将 V/F 曲线加载到草稿	將 V/F 曲線載入草稿
+Restart Druta with administrator rights? Staged edits in this window will be discarded. Session-owned requests will be released when this window closes.	Reiniciar o Druta como administrador? As edições pendentes nesta janela serão descartadas. Ao fechar a janela, os pedidos desta sessão serão liberados.	以管理员身份重启 Druta？将放弃此窗口内的暂存编辑。窗口关闭时将解除本会话发出的请求。	以系統管理員身分重新啟動 Druta？將捨棄此視窗內的暫存編輯。視窗關閉時將解除本工作階段發出的請求。
+Druta administrator access	Acesso de administrador ao Druta	Druta 管理员权限	Druta 系統管理員權限
+PASCAL AND BELOW ONLY\nNO SUPPORT FOR TURING AND NEWER\nTHIS IS NOT A BUG	APENAS PASCAL E ANTERIORES\nSEM SUPORTE A TURING OU POSTERIORES\nISTO NÃO É UM ERRO	仅支持 Pascal 及更早架构\n不支持 Turing 及更新架构\n这不是程序错误	僅支援 Pascal 及更早架構\n不支援 Turing 及更新架構\n這不是程式錯誤
+Read the loaded P-state to LPWR mapping and configured DFPR/MS DIFR support. These values describe configuration, not the current P-state, residency or measured power savings. Persistent DIFR entry and subfeature disables use the registry field editing this build does not offer.	Leia o mapeamento de P-state para LPWR e o suporte configurado para DFPR/MS DIFR. São dados de configuração. Eles não medem o estado atual, o tempo de residência ou a economia de energia. Esta versão não edita o Registro para desativar o DIFR ou seus recursos de forma persistente.	读取已加载的 P-state 到 LPWR 映射及 DFPR/MS DIFR 支持配置。配置值不反映当前 P-state、驻留时间或实测节能效果。此版本不提供永久禁用 DIFR 入口及子功能所需的注册表编辑。	讀取已載入的 P-state 到 LPWR 對應及 DFPR/MS DIFR 支援設定。設定值不代表目前 P-state、駐留時間或實測節能效果。此版本不提供永久停用 DIFR 入口及子功能所需的登錄編輯。
+The four things done by hand at the start of every\nsession, in one click and in a safe order:\n\n  1. fan            -> highest common manual request\n  2. power limit    -> XOC limit with XOC on, else normal max\n  3. voltage boost  -> 100%\n  4. V/F curve      -> de-flatten, apply, then hold\n                       the selected voltage point\n\nWith Hold headroom enabled, a lower reported NVVDD\nceiling after boost also caps the curve and hold.\n\nHeadroom first, clocks last: cooling before the power\nbudget rises, budget before the extra voltage spends\nit, and the curve last because it is the only step\nthat asks for more clock.\n\nONE undo point covers the four WRITES - Profile actions >\nUndo last write puts them back.\n\nUNDO RELEASES THE HOLD FIRST. A lock is driver state,\nnot a profile value, so Undo lets go of it before it\nputs the writes back. Ctrl+H, the Release button and\n'Reset all to stock' drop the hold too.\n\nThe log shows each step, including whether optional\nvoltage headroom was applied to the held point.\n\nThe fans stay at the selected manual duty until Auto or\nReset all to stock - they do not ramp back down.\n\nDe-flatten works BELOW the voltage cap in the V/F\neditor's cap box, so that box bounds what 'max'\nmeans. Unavailable while V/F edits are staged - it\nwill not write a plan it did not make.\n\nDe-flatten usually LOWERS the curve's nominal top:\nthe cap point becomes the unique peak so the arbiter\nparks THERE instead of at the bottom of a flat run.\n\nThis raises voltage, power and clocks together. It is\nan overclock, and it can destabilise the driver.	Um clique executa quatro etapas nesta ordem:\n\n1. Ventoinha no maior valor manual comum.\n2. Potência no limite XOC se ativo, senão no máximo normal.\n3. Boost de tensão em 100%.\n4. Corrigir os patamares da curva V/F, aplicar a curva\n   e fixar o ponto de tensão selecionado.\n\nCom margem ativa, um teto NVVDD menor após o boost\nlimita também a curva e a fixação. A refrigeração sobe antes\nda potência, depois a tensão e por último os clocks.\n\nAs quatro gravações usam um só ponto de restauração.\nEm Ações do perfil, escolha Desfazer última gravação.\nDesfazer libera a fixação do driver antes de restaurar\nos valores. Ctrl+H, Liberar e Redefinir também a liberam.\nConsulte cada etapa e a margem aplicada no registro.\n\nAs ventoinhas ficam no valor manual até selecionar Auto\nou redefinir. O teto de tensão do editor V/F limita o ajuste.\nA opção fica indisponível com edições V/F pendentes.\nA correção costuma reduzir o pico nominal, pois só o ponto\nno teto fica no pico, em vez de um patamar inteiro.\n\nTensão, potência e clocks sobem juntos. Este overclock\npode desestabilizar o driver.	一次点击依次执行四步：\n\n1. 风扇设为各风扇均支持的最高手动值。\n2. 已启用 XOC 时使用 XOC 功耗上限，否则使用普通最大值。\n3. 电压提升至 100%。\n4. 消除 V/F 曲线平坦区，应用后锁定所选电压点。\n\n如已启用锁定余量，提升后若 NVVDD 上限降低，\n曲线和锁定也会受到该上限限制。先加强散热，再提高功耗预算，\n然后提高电压，最后才提高频率。\n\n四次写入共用一个撤销点。请在配置操作中选择撤销上次写入。\n锁定属于驱动状态。撤销会先解除锁定，再恢复设置。\nCtrl+H、解除和重置也会解除锁定。\n可在日志中查看各步及是否应用了电压余量。\n\n风扇会保持手动值，直到选择自动或重置。\n调整范围受 V/F 编辑器的电压上限限制。\n存在暂存的 V/F 编辑时无法使用此功能。\n消除平坦区通常会降低曲线标称峰值，使上限点成为唯一峰值，\n让调度器停在该点而非平坦区起点。\n\n此操作同时提升电压、功耗和频率。超频可能导致驱动不稳定。	按一下依序執行四步：\n\n1. 風扇設定為各風扇均支援的最高手動值。\n2. 已啟用 XOC 時使用 XOC 功耗上限，否則使用一般最大值。\n3. 電壓提升至 100%。\n4. 消除 V/F 曲線平坦區，套用後鎖定所選電壓點。\n\n如已啟用鎖定餘裕，提升後若 NVVDD 上限降低，\n曲線和鎖定也會受到該上限限制。先加強散熱，再提高功耗預算，\n接著提高電壓，最後才提高時脈。\n\n四次寫入共用一個復原點。請在設定檔操作中選擇復原上次寫入。\n鎖定屬於驅動程式狀態。復原會先解除鎖定，再還原設定。\nCtrl+H、解除和重設也會解除鎖定。\n可在記錄中查看各步驟及是否套用了電壓餘裕。\n\n風扇會維持手動值，直到選擇自動或重設。\n調整範圍受 V/F 編輯器的電壓上限限制。\n存在暫存的 V/F 編輯時無法使用此功能。\n消除平坦區通常會降低曲線標稱峰值，讓上限點成為唯一峰值，\n使仲裁器停在該點而非平坦區起點。\n\n此操作同時提升電壓、功耗和時脈。超頻可能導致驅動程式不穩定。

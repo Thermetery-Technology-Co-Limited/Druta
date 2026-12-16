@@ -4,8 +4,10 @@
 #include "backend/nvapi.h"
 
 #include <algorithm>
+#include <iterator>
 #include <tuple>
 
+#include "backend/structs.h"
 #include "core/slot.h"
 
 namespace druta::backend {
@@ -81,6 +83,39 @@ Nvapi::Nvapi(const std::string& slot) {
 
 void* Nvapi::interface(std::uint32_t id) const {
     return query_ ? query_(id) : nullptr;
+}
+
+std::optional<LinkedAdapter> Nvapi::linked_adapter() const {
+    if (!ok || !gpu || !selected || selected->handle != gpu || gpus.size() < 2) return std::nullopt;
+    using GetLogical = int(DRUTA_CDECL*)(void*, void**);
+    using GetInfo = int(DRUTA_CDECL*)(void*, LogicalGpuData*);
+    const auto logical = get<GetLogical>(nvapi_id::GetLogicalGPUFromPhysicalGPU);
+    const auto info = get<GetInfo>(nvapi_id::GetLogicalGpuInfo);
+    void* handle = nullptr;
+    if (!logical || !info || logical(gpu, &handle) != 0 || !handle) return std::nullopt;
+
+    struct { std::uint32_t low; std::int32_t high; } luid{};
+    LogicalGpuData data{};
+    data.version = nvapi_ver<LogicalGpuData>(1);
+    data.os_adapter_id = &luid;
+    if (info(handle, &data) != 0 || data.version != nvapi_ver<LogicalGpuData>(1) ||
+        data.os_adapter_id != &luid || (!luid.low && !luid.high) ||
+        data.count < 2 || data.count > std::size(data.handles)) return std::nullopt;
+
+    LinkedAdapter result{luid.low, luid.high, {}};
+    for (std::uint32_t i = 0; i < data.count; ++i) {
+        const auto it = std::find_if(gpus.begin(), gpus.end(), [&](const NvapiGpu& entry) {
+            return entry.handle == data.handles[i];
+        });
+        if (it == gpus.end() || !it->handle || it->slot.empty() ||
+            std::any_of(result.members.begin(), result.members.end(), [&](const NvapiGpu* member) {
+                return member->slot == it->slot;
+            })) return std::nullopt;
+        result.members.push_back(&*it);
+    }
+    if (std::find(result.members.begin(), result.members.end(), selected) == result.members.end())
+        return std::nullopt;
+    return result;
 }
 
 bool Nvapi::short_string(std::uint32_t id, void* handle, std::string& out) const {

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_integral_view.h"
+#include "translations.h"
 #include "power_weights_service.h"
 #include "classic_section.h"
 #include "imgui.h"
@@ -84,10 +85,10 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==row.policy&&r.field==field;});
         const bool loaded_binding_matches=loaded==state.loaded_requests.end()||(loaded->type==row.type&&loaded->channel==row.channel&&loaded->unit==row.unit&&loaded->binding==row.binding);
         ImGui::BeginDisabled(!ready || !raw || !valid(raw.value_or(0)) || !loaded_binding_matches);
-        if(ImGui::Button("Apply now")){emit(PowerIntegralAction::apply,row.policy,field,*raw);state.dirty[row.policy][i]=false;}
+        if(ImGui::Button(tr_label("Apply now"))){emit(PowerIntegralAction::apply,row.policy,field,*raw);state.dirty[row.policy][i]=false;}
         ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(!ready || !valid(reported));
-        if(ImGui::Button("Use reported default")){emit(PowerIntegralAction::reported_default,row.policy,field,reported,current);state.dirty[row.policy][i]=false;}
+        if(ImGui::Button(tr_label("Use reported default"))){emit(PowerIntegralAction::reported_default,row.policy,field,reported,current);state.dirty[row.policy][i]=false;}
         ImGui::EndDisabled();
     };
     // One bound's owned Undo / Restore and its captured state.
@@ -95,12 +96,12 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         const auto field=i==0?PowerIntegralField::lower:PowerIntegralField::upper;
         const auto& owner=row.undo[i];
         ImGui::BeginDisabled(context.busy || !context.unlocked || !owner.owned || !owner.can_undo);
-        if(ImGui::Button("Undo previous edit"))emit(PowerIntegralAction::undo,row.policy,field);
+        if(ImGui::Button(tr_label("Undo previous edit")))emit(PowerIntegralAction::undo,row.policy,field);
         ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(context.busy || !context.unlocked || !owner.owned);
-        if(ImGui::Button("Restore captured initial"))emit(PowerIntegralAction::restore,row.policy,field);
+        if(ImGui::Button(tr_label("Restore captured initial")))emit(PowerIntegralAction::restore,row.policy,field);
         ImGui::EndDisabled();
-        if(owner.owned)ImGui::Text("Captured initial: %.8g%% | previous edit: %.8g%%%s%s",power_integral_raw_to_percent(owner.initial),power_integral_raw_to_percent(owner.previous),owner.confirmed?" | verified":" | unconfirmed",owner.conflict?" | foreign replacement":"");
+        if(owner.owned)ImGui::Text(tr("Captured initial: %.8g%% | previous edit: %.8g%%%s%s"),power_integral_raw_to_percent(owner.initial),power_integral_raw_to_percent(owner.previous),owner.confirmed?tr(" | verified"):tr(" | unconfirmed"),owner.conflict?tr(" | foreign replacement"):"");
     };
     const auto profile_block=[&]{
         std::vector<PowerIntegralKey> selection;std::vector<PowerIntegralRequest> requests;bool valid=true,binding_changed=false;
@@ -123,29 +124,29 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         }
         valid=valid&&!binding_changed;
         const auto profile_emit=[&](PowerIntegralAction action){emit(action);intents.back().selection=selection;intents.back().requests=requests;};
-        ImGui::SeparatorText("Selected feedback profile");ImGui::Text("%u selected bounds",static_cast<unsigned>(selection.size()));
-        if(binding_changed)ImGui::TextWrapped("A loaded policy's identity or geometry changed. Reload or discard the loaded profile before applying; draft edits do not rebind it.");
-        if(state.loaded_document){ImGui::BeginDisabled(context.busy);if(ImGui::Button("Discard loaded profile")){
+        ImGui::SeparatorText(tr("Selected feedback profile"));ImGui::Text(tr("%u selected bounds"),static_cast<unsigned>(selection.size()));
+        if(binding_changed)ImGui::TextWrapped(tr("A loaded policy's identity or geometry changed. Reload or discard the loaded profile before applying; draft edits do not rebind it."));
+        if(state.loaded_document){ImGui::BeginDisabled(context.busy);if(ImGui::Button(tr_label("Discard loaded profile"))){
             for(const auto& r:state.loaded_requests){const auto i=r.field==PowerIntegralField::lower?0u:1u;state.included[r.policy][i]=false;state.dirty[r.policy][i]=false;}
             state.loaded_requests.clear();state.loaded_document.reset();state.status="Loaded profile discarded. Select current fields to create another profile.";
         }ImGui::EndDisabled();}
         ImGui::BeginDisabled(context.busy||!context.connected||!data.current||selection.empty());
-        if(ImGui::Button("Save current selected"))profile_emit(PowerIntegralAction::save_profile);ImGui::EndDisabled();ImGui::SameLine();
-        ImGui::BeginDisabled(context.busy||!context.connected||!data.current);if(ImGui::Button("Load into draft"))profile_emit(PowerIntegralAction::load_profile);ImGui::EndDisabled();
+        if(ImGui::Button(tr_label("Save current selected")))profile_emit(PowerIntegralAction::save_profile);ImGui::EndDisabled();ImGui::SameLine();
+        ImGui::BeginDisabled(context.busy||!context.connected||!data.current);if(ImGui::Button(tr_label("Load into draft")))profile_emit(PowerIntegralAction::load_profile);ImGui::EndDisabled();
         ImGui::BeginDisabled(context.busy||!context.connected||!data.current||selection.empty()||!valid);
-        if(ImGui::Button("Preview selected bounds"))profile_emit(PowerIntegralAction::preview_profile);ImGui::EndDisabled();ImGui::SameLine();
+        if(ImGui::Button(tr_label("Preview selected bounds")))profile_emit(PowerIntegralAction::preview_profile);ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(context.busy||!context.connected||!context.unlocked||!data.current||selection.empty()||!valid||recovery||data.profile_recovery_pending);
-        if(ImGui::Button("Apply selected bounds"))profile_emit(PowerIntegralAction::apply_profile);ImGui::EndDisabled();
-        ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_undo_available);if(ImGui::Button("Undo selected profile"))profile_emit(PowerIntegralAction::undo_profile);ImGui::EndDisabled();ImGui::SameLine();
-        ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_recovery_pending);if(ImGui::Button("Recover selected profile"))profile_emit(PowerIntegralAction::recover_profile);ImGui::EndDisabled();
-        ImGui::TextWrapped("Save captures the current selected requests, not draft edits. Load only stages fields. Apply validates the whole range against fresh state. A new profile or individual edit replaces the previous profile Undo only when its first write launches. Grouped Undo restores only launched fields.");
-        if(ImGui::CollapsingHeader("Feedback request details")) {
-            ImGui::Text("Selected GPU: %s | %s",context.slot.c_str(),context.uuid.c_str());
-            ImGui::TextWrapped("Session-only configured ratios, not measured power or current. 100%% equals raw 4096. Ratios round to an unsigned 16-bit value; upper must be positive and lower must not exceed upper. Restore uses captured initial state, not a verified factory default. Undo / Restore preserves unrelated current fields and refuses a replaced selected field. Saved settings apply only by an explicit action; nothing is reapplied on startup or driver restart.");
+        if(ImGui::Button(tr_label("Apply selected bounds")))profile_emit(PowerIntegralAction::apply_profile);ImGui::EndDisabled();
+        ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_undo_available);if(ImGui::Button(tr_label("Undo selected profile")))profile_emit(PowerIntegralAction::undo_profile);ImGui::EndDisabled();ImGui::SameLine();
+        ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_recovery_pending);if(ImGui::Button(tr_label("Recover selected profile")))profile_emit(PowerIntegralAction::recover_profile);ImGui::EndDisabled();
+        ImGui::TextWrapped(tr("Save captures the current selected requests, not draft edits. Load only stages fields. Apply validates the whole range against fresh state. A new profile or individual edit replaces the previous profile Undo only when its first write launches. Grouped Undo restores only launched fields."));
+        if(ImGui::CollapsingHeader(tr_label("Feedback request details"))) {
+            ImGui::Text(tr("Selected GPU: %s | %s"),context.slot.c_str(),context.uuid.c_str());
+            ImGui::TextWrapped(tr("Session-only configured ratios, not measured power or current. 100%% equals raw 4096. Ratios round to an unsigned 16-bit value; upper must be positive and lower must not exceed upper. Restore uses captured initial state, not a verified factory default. Undo / Restore preserves unrelated current fields and refuses a replaced selected field. Saved settings apply only by an explicit action; nothing is reapplied on startup or driver restart."));
         }
     };
     if(!inline_panel)ImGui::SetNextWindowSize({790,640},ImGuiCond_FirstUseEver);
-    const bool visible=inline_panel || ImGui::Begin("Power feedback ratios###druta_power_integral",&state.open,ImGuiWindowFlags_NoSavedSettings);
+    const bool visible=inline_panel || ImGui::Begin(tr_label("Power feedback ratios###druta_power_integral"),&state.open,ImGuiWindowFlags_NoSavedSettings);
     ImGui::PushID("power_integral_panel");
     if(visible && classic) {
         // Released 1.9.1 PowerIntegralPanel.build: the paragraph, Read and the
@@ -155,7 +156,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
             "Values shown are software effective limits, not physical power.");
         ImGui::PopTextWrapPos();
         ImGui::BeginDisabled(!context.connected || context.busy);
-        if(ImGui::Button("Read"))emit(PowerIntegralAction::refresh);
+        if(ImGui::Button(tr_label("Read")))emit(PowerIntegralAction::refresh);
         ImGui::EndDisabled();ImGui::SameLine();
         // PowerIntegralPanel._show lists only the available policies and keeps the
         // previous choice while it is still listed, else selects the first one.
@@ -174,7 +175,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         for(size_t display=0;display<2;++display) {
             const size_t i=display==0?1:0; // Released panel: upper, then lower.
             ImGui::PushID(static_cast<int>(i));
-            const char* label=i==1?"Upper adjustment (%)":"Lower adjustment (%)";
+            const char* label=i==1?tr("Upper adjustment (%)"):tr("Lower adjustment (%)");
             ImGui::SetNextItemWidth(classic_px(130));
             if(selected && selected->available){
                 ImGui::BeginDisabled(context.busy);
@@ -182,7 +183,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
                 ImGui::EndDisabled();ImGui::SameLine();edit_buttons(*selected,i);
             }else{
                 char empty[2]{};ImGui::BeginDisabled();ImGui::InputText(label,empty,sizeof(empty));ImGui::SameLine();
-                ImGui::Button("Apply now");ImGui::SameLine();ImGui::Button("Use reported default");ImGui::EndDisabled();
+                ImGui::Button(tr_label("Apply now"));ImGui::SameLine();ImGui::Button(tr_label("Use reported default"));ImGui::EndDisabled();
             }
             ImGui::PopID();
         }
@@ -194,63 +195,63 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         // read has published values (Python's snapshot).
         const bool read_failed=!data.current&&!data.read_error.empty()&&data.message==data.read_error;
         const std::string status=!state.status.empty()?state.status
-            :data.current&&!first?std::string("No feedback adjustments are available on this adapter.")
-            :data.current&&data.message==power_integral_read_message?std::string("Read complete.")
-            :read_failed?"Feedback adjustment read failed: "+data.message+". Read again before applying."+(data.target?" Displayed values are stale.":"")
+            :data.current&&!first?std::string(tr("No feedback adjustments are available on this adapter."))
+            :data.current&&data.message==power_integral_read_message?std::string(tr("Read complete."))
+            :read_failed?tr("Feedback adjustment read failed: ")+data.message+tr(". Read again before applying.")+(data.target?tr(" Displayed values are stale."):"")
             :!data.message.empty()?data.message
-            :data.rows.empty()?std::string("Read to select an available policy."):!data.current?std::string("Displayed values are stale. Read again before applying."):std::string("Read complete.");
+            :data.rows.empty()?std::string(tr("Read to select an available policy.")):!data.current?std::string(tr("Displayed values are stale. Read again before applying.")):std::string(tr("Read complete."));
         classic_text(status.c_str());
-        if(recovery)ImGui::TextUnformatted("An uncertain or replaced field needs Undo / Restore recovery before further edits.");
+        if(recovery)ImGui::TextUnformatted(tr("An uncertain or replaced field needs Undo / Restore recovery before further edits."));
         ImGui::PopTextWrapPos();
         const std::string readback=selected&&(selected->available||selected->compact_defaults)?power_integral_readback_text(*selected):std::string();
         ImGui::InputTextMultiline("##readback",const_cast<char*>(readback.c_str()),readback.size()+1,ImVec2(-FLT_MIN,classic_px(100)),ImGuiInputTextFlags_ReadOnly);
         // Native extras (Undo/profile scope): kept reachable in one closed subsection.
-        if(ClassicSection extras{"Undo, recovery and profiles##feedback",1}) {
+        if(ClassicSection extras{tr_label("Undo, recovery and profiles##feedback"),1}) {
             if(selected){ImGui::PushID(static_cast<int>(selected->policy));
                 for(size_t display=0;display<2;++display){const size_t i=display==0?1:0;ImGui::PushID(static_cast<int>(i));
-                    ImGui::SeparatorText(i==0?"Lower feedback bound":"Upper feedback bound");
-                    ImGui::BeginDisabled(context.busy);ImGui::Checkbox("Include in profile",&state.included[selected->policy][i]);ImGui::EndDisabled();
+                    ImGui::SeparatorText(i==0?tr("Lower feedback bound"):tr("Upper feedback bound"));
+                    ImGui::BeginDisabled(context.busy);ImGui::Checkbox(tr_label("Include in profile"),&state.included[selected->policy][i]);ImGui::EndDisabled();
                     recovery_buttons(*selected,i);ImGui::PopID();}
                 ImGui::PopID();}
             // The released list hides unavailable policies; their owned Undo /
             // Restore stays reachable here.
             for(const auto& row:data.rows)if(row.policy<32 && !row.available && (row.undo[0].owned||row.undo[1].owned)){
                 ImGui::PushID(static_cast<int>(row.policy));ImGui::TextUnformatted(row_label(row).c_str());
-                if(!row.reason.empty())ImGui::TextWrapped("Unavailable: %s",row.reason.c_str());
+                if(!row.reason.empty())ImGui::TextWrapped(tr("Unavailable: %s"),row.reason.c_str());
                 for(size_t display=0;display<2;++display){const size_t i=display==0?1:0;if(!row.undo[i].owned)continue;ImGui::PushID(static_cast<int>(i));
-                    ImGui::SeparatorText(i==0?"Lower feedback bound":"Upper feedback bound");recovery_buttons(row,i);ImGui::PopID();}
+                    ImGui::SeparatorText(i==0?tr("Lower feedback bound"):tr("Upper feedback bound"));recovery_buttons(row,i);ImGui::PopID();}
                 ImGui::PopID();
             }
             profile_block();
         }
     } else if(visible) {
         ImGui::BeginDisabled(!context.connected || context.busy);
-        if(ImGui::Button("Read feedback requests"))emit(PowerIntegralAction::refresh);
+        if(ImGui::Button(tr_label("Read feedback requests")))emit(PowerIntegralAction::refresh);
         ImGui::EndDisabled();
         if(!data.message.empty())ImGui::TextWrapped("%s",data.message.c_str());
-        if(!data.current && !data.rows.empty())ImGui::TextWrapped("Captured rows retained. Read current requests before applying.");
+        if(!data.current && !data.rows.empty())ImGui::TextWrapped(tr("Captured rows retained. Read current requests before applying."));
         if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());
-        if(recovery)ImGui::TextWrapped("An uncertain or replaced field needs Undo / Restore recovery before further edits.");
-        char selected[64];std::snprintf(selected,sizeof(selected),"Policy %d",state.selected_policy);
-        if(ImGui::BeginCombo("Policy",state.selected_policy<0?"Read to discover policies":selected)) {
-            for(const auto& row:data.rows){char label[96];std::snprintf(label,sizeof(label),"Policy %u | type %u | channel %u%s",row.policy,row.type,row.channel,row.available?"":" (unavailable)");
+        if(recovery)ImGui::TextWrapped(tr("An uncertain or replaced field needs Undo / Restore recovery before further edits."));
+        char selected[64];std::snprintf(selected,sizeof(selected),tr("Policy %d"),state.selected_policy);
+        if(ImGui::BeginCombo(tr_label("Policy"),state.selected_policy<0?tr("Read to discover policies"):selected)) {
+            for(const auto& row:data.rows){char label[96];std::snprintf(label,sizeof(label),tr("Policy %u | type %u | channel %u%s"),row.policy,row.type,row.channel,row.available?"":" (unavailable)");
                 if(ImGui::Selectable(label,state.selected_policy==static_cast<int>(row.policy)))state.selected_policy=static_cast<int>(row.policy);}
             ImGui::EndCombo();
         }
         for(const auto& row:data.rows)if(row.policy<32 && state.selected_policy==static_cast<int>(row.policy)) {
             ImGui::PushID(static_cast<int>(row.policy));
             if(row.compact_defaults){ImGui::TextWrapped("%s",power_integral_readback_text(row).c_str());ImGui::PopID();continue;}
-            if(row.available)ImGui::Text("Ordinary policy request: %u %s | samples %u / %u",row.request,row.unit==0?"mW":"mA",static_cast<unsigned>(row.past_samples),static_cast<unsigned>(row.next_samples));
-            else ImGui::TextWrapped("Unavailable: %s",row.reason.c_str());
+            if(row.available)ImGui::Text(tr("Ordinary policy request: %u %s | samples %u / %u"),row.request,row.unit==0?"mW":"mA",static_cast<unsigned>(row.past_samples),static_cast<unsigned>(row.next_samples));
+            else ImGui::TextWrapped(tr("Unavailable: %s"),row.reason.c_str());
             for(size_t display=0;display<2;++display) {
                 const size_t i=display==0?1:0; // Released panel: upper, then lower.
                 ImGui::PushID(static_cast<int>(i));
                 const uint16_t current=i==0?row.lower:row.upper,reported=i==0?row.reported_lower:row.reported_upper;
-                ImGui::SeparatorText(i==0?"Lower feedback bound":"Upper feedback bound");
-                ImGui::BeginDisabled(context.busy);ImGui::Checkbox("Include in profile",&state.included[row.policy][i]);ImGui::EndDisabled();
-                ImGui::Text("Request: %.8g%% (raw %u) | reported default: %.8g%% (raw %u)",power_integral_raw_to_percent(current),static_cast<unsigned>(current),power_integral_raw_to_percent(reported),static_cast<unsigned>(reported));
+                ImGui::SeparatorText(i==0?tr("Lower feedback bound"):tr("Upper feedback bound"));
+                ImGui::BeginDisabled(context.busy);ImGui::Checkbox(tr_label("Include in profile"),&state.included[row.policy][i]);ImGui::EndDisabled();
+                ImGui::Text(tr("Request: %.8g%% (raw %u) | reported default: %.8g%% (raw %u)"),power_integral_raw_to_percent(current),static_cast<unsigned>(current),power_integral_raw_to_percent(reported),static_cast<unsigned>(reported));
                 ImGui::BeginDisabled(context.busy);ImGui::SetNextItemWidth(145);
-                if(ImGui::InputDouble("Adjustment (%)",&state.percent[row.policy][i],0,0,"%.8f"))state.dirty[row.policy][i]=true;
+                if(ImGui::InputDouble(tr_label("Adjustment (%)"),&state.percent[row.policy][i],0,0,"%.8f"))state.dirty[row.policy][i]=true;
                 ImGui::EndDisabled();
                 edit_buttons(row,i);
                 recovery_buttons(row,i);
@@ -273,16 +274,16 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         const bool feedback_receipt=receipt&&receipt->feedback_edit&&receipt->identity.slot==context.slot&&
             (receipt->uuid==context.uuid||(!context.connected&&context.uuid.empty()&&returned_here));
         const bool occupied=receipt&&receipt->phase!="removed";
-        ImGui::SeparatorText("Firmware feedback default");
+        ImGui::SeparatorText(tr("Firmware feedback default"));
         ImGui::BeginDisabled(context.busy||!context.connected);
-        if(ImGui::Button("Inspect saved feedback override"))emit(PowerIntegralAction::firmware_inspect);
+        if(ImGui::Button(tr_label("Inspect saved feedback override")))emit(PowerIntegralAction::firmware_inspect);
         ImGui::EndDisabled();
         if(weights&&!receipt&&!weights->receipt_message.empty())ImGui::TextWrapped("%s",weights->receipt_message.c_str());
         if(selected!=data.rows.end()||feedback_receipt){
             ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(1.0f,0.74f,0.26f,1.0f));
-            ImGui::TextWrapped("Warning: This firmware fallback survives GPU resets and Windows reboots. Use Undo to restore the original feedback values.");
+            ImGui::TextWrapped(tr("Warning: This firmware fallback survives GPU resets and Windows reboots. Use Undo to restore the original feedback values."));
             ImGui::PopStyleColor();
-            ImGui::TextWrapped("Apply saves a persistent Windows registry override. Apply and Undo close Druta, refresh the selected GPU and clear its session tuning.");
+            ImGui::TextWrapped(tr("Apply saves a persistent Windows registry override. Apply and Undo close Druta, refresh the selected GPU and clear its session tuning."));
         }
         if(selected!=data.rows.end()){
             const auto reset=[&]{
@@ -293,26 +294,26 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
             };
             if(state.firmware_policy!=int(selected->policy)){state.firmware_lower=false;reset();}
             ImGui::BeginDisabled(context.busy||occupied);
-            if(ImGui::RadioButton("Upper firmware bound",!state.firmware_lower)){state.firmware_lower=false;reset();}
+            if(ImGui::RadioButton(tr("Upper firmware bound"),!state.firmware_lower)){state.firmware_lower=false;reset();}
             ImGui::SameLine();
-            if(ImGui::RadioButton("Lower firmware bound",state.firmware_lower)){state.firmware_lower=true;reset();}
+            if(ImGui::RadioButton(tr("Lower firmware bound"),state.firmware_lower)){state.firmware_lower=true;reset();}
             ImGui::SetNextItemWidth(125);
-            ImGui::InputDouble("Requested firmware bound (%)",&state.firmware_percent,0,0,"%.15g");
-            if(ImGui::Button("Reset firmware draft"))reset();
+            ImGui::InputDouble(tr_label("Requested firmware bound (%)"),&state.firmware_percent,0,0,"%.15g");
+            if(ImGui::Button(tr_label("Reset firmware draft")))reset();
             ImGui::EndDisabled();
             const auto field=state.firmware_lower?PowerIntegralField::lower:PowerIntegralField::upper;
             const uint16_t before=state.firmware_lower?state.firmware_before_lower:state.firmware_before_upper;
             const auto requested=power_integral_percent_to_raw(state.firmware_percent);
             const auto after=requested.value_or(0);
             const bool baseline_matches=state.firmware_before_lower==selected->reported_lower&&state.firmware_before_upper==selected->reported_upper;
-            ImGui::Text("Loaded range: %s%% to %s%%",percent_text(selected->reported_lower).c_str(),percent_text(selected->reported_upper).c_str());
-            if(requested)ImGui::Text("Rounded request: %s%% (Q12 %u)",percent_text(after).c_str(),unsigned(after));
-            if(!baseline_matches)ImGui::TextWrapped("Loaded bounds changed. Reset the draft to use the latest values.");
+            ImGui::Text(tr("Loaded range: %s%% to %s%%"),percent_text(selected->reported_lower).c_str(),percent_text(selected->reported_upper).c_str());
+            if(requested)ImGui::Text(tr("Rounded request: %s%% (Q12 %u)"),percent_text(after).c_str(),unsigned(after));
+            if(!baseline_matches)ImGui::TextWrapped(tr("Loaded bounds changed. Reset the draft to use the latest values."));
             const bool valid=requested&&baseline_matches&&after!=before&&after>=selected->reported_lower&&after<=selected->reported_upper&&
                 (state.firmware_lower||after>0);
             const bool fresh=context.connected&&!context.busy&&data.current&&!occupied&&!context.uuid.empty()&&valid;
             ImGui::BeginDisabled(!fresh);
-            if(ImGui::Button("Preview firmware default")){
+            if(ImGui::Button(tr_label("Preview firmware default"))){
                 emit(PowerIntegralAction::firmware_preview,selected->policy,field,after,before);
                 intents.back().firmware_binding=selected->binding;
             }
@@ -323,9 +324,9 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
                 const bool matches=preview->ok&&!preview->no_change&&preview->windows.slot==context.slot&&
                     !preview->expected_image_sha256.empty()&&edit.policy==selected->policy&&
                     edit.expected_raw==before&&edit.requested_raw==after&&edit.lower==state.firmware_lower;
-                if(matches)ImGui::TextWrapped("Reviewed output image SHA-256: %s",preview->expected_image_sha256.c_str());
+                if(matches)ImGui::TextWrapped(tr("Reviewed output image SHA-256: %s"),preview->expected_image_sha256.c_str());
                 ImGui::BeginDisabled(!fresh||!context.unlocked||!matches);
-                if(ImGui::Button("Apply feedback default and refresh GPU")){
+                if(ImGui::Button(tr_label("Apply feedback default and refresh GPU"))){
                     emit(PowerIntegralAction::firmware_apply,selected->policy,field,after,before);
                     intents.back().preview_sha256=preview->expected_image_sha256;
                     intents.back().firmware_binding=selected->binding;
@@ -335,23 +336,23 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         }
         if(feedback_receipt){
             const auto& edit=*receipt->feedback_edit;
-            ImGui::Text("Saved firmware override: policy %u, %s %s%% to %s%%",edit.policy,edit.lower?"lower":"upper",
+            ImGui::Text(tr("Saved firmware override: policy %u, %s %s%% to %s%%"),edit.policy,edit.lower?tr("lower"):tr("upper"),
                 percent_text(edit.expected_raw).c_str(),percent_text(edit.requested_raw).c_str());
             ImGui::TextWrapped("%s: %s",receipt->phase.c_str(),receipt->message.c_str());
             const auto send_saved=[&](PowerIntegralAction action){emit(action);intents.back().receipt_id=receipt->id;};
             ImGui::BeginDisabled(context.busy||!context.connected||!context.unlocked||!occupied);
             if(receipt->phase=="prepared"&&!receipt->uncertain&&receipt->issued_names.empty()&&
-               ImGui::Button("Activate saved feedback default and refresh GPU"))send_saved(PowerIntegralAction::firmware_resume);
+               ImGui::Button(tr_label("Activate saved feedback default and refresh GPU")))send_saved(PowerIntegralAction::firmware_resume);
             ImGui::EndDisabled();
             PowerIntegralIntent undo;
             undo.action=PowerIntegralAction::firmware_undo;undo.generation=context.generation;
             undo.slot=context.slot;undo.uuid=context.uuid;undo.receipt_id=receipt->id;
             const bool offline=can_undo_disconnected_feedback(undo,context,receipt);
-            if(!context.connected&&returned_here)ImGui::TextWrapped("GPU unavailable. Undo uses the saved Windows device instance and verifies the restored defaults after refresh.");
+            if(!context.connected&&returned_here)ImGui::TextWrapped(tr("GPU unavailable. Undo uses the saved Windows device instance and verifies the restored defaults after refresh."));
             ImGui::BeginDisabled(context.busy||!context.unlocked||!occupied||(!context.connected&&!offline));
-            if(ImGui::Button("Undo feedback override and refresh GPU"))send_saved(PowerIntegralAction::firmware_undo);
+            if(ImGui::Button(tr_label("Undo feedback override and refresh GPU")))send_saved(PowerIntegralAction::firmware_undo);
             ImGui::EndDisabled();
-        }else if(occupied)ImGui::TextWrapped("Another firmware override occupies this adapter.");
+        }else if(occupied)ImGui::TextWrapped(tr("Another firmware override occupies this adapter."));
     }
     ImGui::PopID();if(!inline_panel)ImGui::End();return intents;
 }

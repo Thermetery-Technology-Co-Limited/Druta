@@ -3,7 +3,12 @@
 Notes are listed newest first. Historical prerelease and unpublished-build notes
 remain available with their original scope and validation claims.
 
-- [1.10.4](RELEASE-NOTES-1.10.4.md) — latest stable native release
+- [2.0.1a](RELEASE-NOTES-2.0.1a.md) — SLI XOC and Max it prerelease
+- [2.0.0](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases/tag/2.0.0) — stable release
+- [2.0.0a](RELEASE-NOTES-2.0.0a.md) — Focused dashboard prerelease
+- [1.11.0](RELEASE-NOTES-1.11.0.md) — Expert profile browser prerelease
+- [1.10.5](RELEASE-NOTES-1.10.5.md) — Expert profiles prerelease
+- [1.10.4](RELEASE-NOTES-1.10.4.md) — administrator approval
 - [1.10.3](RELEASE-NOTES-1.10.3.md)
 - [1.10.1](RELEASE-NOTES-1.10.1.md)
 - [1.10.1c](RELEASE-NOTES-1.10.1c.md) — native diagnostic prerelease

@@ -1,0 +1,18 @@
+// Make a copy before editing. You can remove any color to use the layout default.
+name = Forest
+background = #0E1919
+panel = #132321
+text = #F3FAF6
+muted = #A6BDB6
+border = #375D52
+title = #192F2A
+title_active = #2C564A
+menu = #1C332D
+field = #1E3832
+button = #285046
+header = #24463D
+tab = #1E3832
+tab_selected = #305C4F
+hover = #346555
+pressed = #3C7262
+accent = #77E3C1

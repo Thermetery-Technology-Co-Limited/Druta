@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "scoped_profile_view.h"
+#include "translations.h"
 #include <imgui.h>
 #include <algorithm>
 #include <iomanip>
@@ -11,19 +12,19 @@ float u(float value){return value*ImGui::GetFontSize()/18.0f;}
 bool ready(const SessionSnapshot& s){return s.data.connected&&!s.busy&&!s.opening;}
 std::string value(int64_t raw,const std::string& unit){
     std::ostringstream text;text<<std::fixed<<std::setprecision(3)<<static_cast<double>(raw)/1000.0
-        <<(unit=="uV"?" mV request":unit=="mA"?" A request":" W request");return text.str();
+        <<(unit=="uV"?tr(" mV request"):unit=="mA"?tr(" A request"):tr(" W request"));return text.str();
 }
 std::string label(const ScopedKey& key,const SessionSnapshot& s){
-    if(key.kind==ScopedKey::Kind::board)return "Board power";
+    if(key.kind==ScopedKey::Kind::board)return tr("Board power");
     if(key.kind==ScopedKey::Kind::policy){for(const auto& p:s.data.power_policies)if(p.id==key.policy)return p.label;
-        return "Policy "+std::to_string(key.policy);}
-    const char* names[]={"reliability","alt reliability","overvoltage","minimum voltage"};
-    return std::string(key.rail==0?"NVVDD ":"MSVDD ")+(key.field<4?names[key.field]:"unknown field");
+        return tr("Policy ")+std::to_string(key.policy);}
+    const char* names[]={tr("reliability"),tr("alt reliability"),tr("overvoltage"),tr("minimum voltage")};
+    return std::string(key.rail==0?"NVVDD ":"MSVDD ")+(key.field<4?names[key.field]:tr("unknown field"));
 }
 void estimate(const ScopedCurrent& row,const SessionSnapshot& s){
     if(row.key.kind!=ScopedKey::Kind::rail)return;
     for(const auto& r:s.data.rail_controls)if(r.id.rail==row.key.rail&&r.id.field==row.key.field&&r.binding==row.binding&&r.estimated_base_mv){
-        ImGui::TextDisabled("~%.3f mV absolute estimate",*r.estimated_base_mv+row.value/1000.0);return;}
+        ImGui::TextDisabled(tr("~%.3f mV absolute estimate"),*r.estimated_base_mv+row.value/1000.0);return;}
 }
 void select(ScopedProfileViewState& state,const ScopedKey& key,bool chosen){
     auto found=std::find(state.selection.begin(),state.selection.end(),key);
@@ -91,7 +92,7 @@ bool stage_scoped_profile(const ProfileJson& document,const ScopedSnapshot& snap
     ProfileJson copy=document;state.plan.reset();state.loaded_document=std::move(copy);state.status_from_operation=false;state.status_ok.reset();
     try{state.plan=plan_scoped_profile(*state.loaded_document,snapshot,false);
         state.status="Profile staged. Review selected requests, then Apply explicitly.";return true;
-    }catch(const std::exception& e){state.status=std::string("Profile preview unavailable: ")+e.what();return false;}
+    }catch(const std::exception& e){state.status=std::string(tr("Profile preview unavailable: "))+e.what();return false;}
 }
 bool can_save_scoped_profile(const ScopedProfileViewState& state,const SessionSnapshot& snapshot){
     if(!state.initialized||state.generation!=snapshot.generation||state.pending_operation||!ready(snapshot)||!snapshot.data.scoped_profiles||state.selection.empty())return false;
@@ -107,35 +108,35 @@ void draw_scoped_profile_workspace(ScopedProfileViewState& state,const SessionSn
     const ImVec2 maximum(std::max(320.0f,display.x-u(16)),std::max(240.0f,display.y-u(16)));
     ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(u(680),maximum.x),std::min(u(420),maximum.y)),maximum);
     ImGui::SetNextWindowSize(ImVec2(std::min(u(900),maximum.x),std::min(u(720),maximum.y)),ImGuiCond_FirstUseEver);
-    if(!ImGui::Begin("Saved requests###druta_scoped_profiles",&state.open,ImGuiWindowFlags_NoSavedSettings)){ImGui::End();return;}
-    ImGui::TextWrapped("Manual profiles for selected rail-limit and power-policy requests. Saved settings apply only after an explicit Apply in this session.");
+    if(!ImGui::Begin(tr_label("Saved requests###druta_scoped_profiles"),&state.open,ImGuiWindowFlags_NoSavedSettings)){ImGui::End();return;}
+    ImGui::TextWrapped(tr("Manual profiles for selected rail-limit and power-policy requests. Saved settings apply only after an explicit Apply in this session."));
     ImGui::BeginDisabled(!ready(s)||state.pending_operation.has_value());
-    if(ImGui::Button("Refresh requests")){
+    if(ImGui::Button(tr("Refresh requests"))){
         Command command;command.operation=Command::Operation::prepare_scoped_profile;
         command.scoped_profile=std::make_shared<ScopedProfileRequest>();commands.push_back(std::move(command));
         mark_scoped_profile_pending(state,s,Command::Operation::prepare_scoped_profile);
     }ImGui::EndDisabled();ImGui::SameLine();
-    if(ImGui::Button("Load profile..."))state.load_requested=true;
+    if(ImGui::Button(tr("Load profile...")))state.load_requested=true;
     if(!state.status.empty()){
         if(state.status_ok==false)ImGui::PushStyleColor(ImGuiCol_Text,ImVec4(0.96f,0.65f,0.25f,1));
-        ImGui::TextWrapped("%s",state.status.c_str());if(state.status_ok==false)ImGui::PopStyleColor();
+        ImGui::TextWrapped("%s",tr(state.status.c_str()));if(state.status_ok==false)ImGui::PopStyleColor();
     }
     const auto capture=s.data.scoped_profiles;
     if(capture){
-        ImGui::TextWrapped("Captured target: %s / %s",capture->target.slot.c_str(),capture->target.uuid.c_str());
-        ImGui::SeparatorText("Save selection");
-        ImGui::TextDisabled("Choose the current requests to include.");
+        ImGui::TextWrapped(tr("Captured target: %s / %s"),capture->target.slot.c_str(),capture->target.uuid.c_str());
+        ImGui::SeparatorText(tr("Save selection"));
+        ImGui::TextDisabled(tr("Choose the current requests to include."));
         if(ImGui::BeginTable("scoped-current",4,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_RowBg)){
-            ImGui::TableSetupColumn("Include",ImGuiTableColumnFlags_WidthFixed,u(55));
-            ImGui::TableSetupColumn("Request",ImGuiTableColumnFlags_WidthStretch,1.2f);
-            ImGui::TableSetupColumn("Captured value",ImGuiTableColumnFlags_WidthStretch,1.5f);
-            ImGui::TableSetupColumn("Captured gate",ImGuiTableColumnFlags_WidthStretch,0.7f);ImGui::TableHeadersRow();
+            ImGui::TableSetupColumn(tr("Include"),ImGuiTableColumnFlags_WidthFixed,u(55));
+            ImGui::TableSetupColumn(tr("Request"),ImGuiTableColumnFlags_WidthStretch,1.2f);
+            ImGui::TableSetupColumn(tr("Captured value"),ImGuiTableColumnFlags_WidthStretch,1.5f);
+            ImGui::TableSetupColumn(tr("Captured gate"),ImGuiTableColumnFlags_WidthStretch,0.7f);ImGui::TableHeadersRow();
             for(size_t i=0;i<capture->entries.size();++i){const auto& row=capture->entries[i];ImGui::PushID(static_cast<int>(i));
                 ImGui::TableNextRow();ImGui::TableNextColumn();bool chosen=std::find(state.selection.begin(),state.selection.end(),row.key)!=state.selection.end();
                 ImGui::BeginDisabled(!row.fresh);if(ImGui::Checkbox("##include",&chosen))select(state,row.key,chosen);ImGui::EndDisabled();
                 ImGui::TableNextColumn();ImGui::TextWrapped("%s",label(row.key,s).c_str());
-                ImGui::TableNextColumn();ImGui::TextWrapped("%s%s",value(row.value,row.unit).c_str(),row.fresh?"":" (stale)");estimate(row,s);
-                ImGui::TableNextColumn();ImGui::TextWrapped("%s",row.writable?"Ready":"Check modes / ownership");ImGui::PopID();
+                ImGui::TableNextColumn();ImGui::TextWrapped("%s%s",value(row.value,row.unit).c_str(),row.fresh?"":tr(" (stale)"));estimate(row,s);
+                ImGui::TableNextColumn();ImGui::TextWrapped("%s",row.writable?tr("Ready"):tr("Check modes / ownership"));ImGui::PopID();
             }
             // A transiently missing selected rail/policy stays visible so its
             // absence cannot silently alter the saved selection, or strand it.
@@ -144,39 +145,39 @@ void draw_scoped_profile_workspace(ScopedProfileViewState& state,const SessionSn
                 ImGui::PushID("missing-selection");ImGui::PushID(static_cast<int>(i));ImGui::TableNextRow();ImGui::TableNextColumn();
                 bool keep=true;const bool removed=ImGui::Checkbox("##include",&keep)&&!keep;
                 ImGui::TableNextColumn();ImGui::TextWrapped("%s",label(key,s).c_str());
-                ImGui::TableNextColumn();ImGui::TextDisabled("-- (not captured)");
-                ImGui::TableNextColumn();ImGui::TextUnformatted("Refresh");ImGui::PopID();ImGui::PopID();
+                ImGui::TableNextColumn();ImGui::TextDisabled(tr("-- (not captured)"));
+                ImGui::TableNextColumn();ImGui::TextUnformatted(tr("Refresh"));ImGui::PopID();ImGui::PopID();
                 if(removed){state.selection.erase(state.selection.begin()+static_cast<std::ptrdiff_t>(i));break;}
             }
             ImGui::EndTable();
         }
-    }else ImGui::TextWrapped("Refresh requests to inspect this adapter's available requests.");
+    }else ImGui::TextWrapped(tr("Refresh requests to inspect this adapter's available requests."));
     ImGui::BeginDisabled(!can_save_scoped_profile(state,s));
-    if(ImGui::Button("Save selected current requests..."))state.save_requested=true;
+    if(ImGui::Button(tr("Save selected current requests...")))state.save_requested=true;
     ImGui::EndDisabled();
-    ImGui::TextWrapped("Refresh captures current modes and requests. Save selection chooses the contents of a new profile.");
-    ImGui::SeparatorText("Loaded profile");
+    ImGui::TextWrapped(tr("Refresh captures current modes and requests. Save selection chooses the contents of a new profile."));
+    ImGui::SeparatorText(tr("Loaded profile"));
     if(state.plan){
         ImGui::TextWrapped("%s",state.plan->summary.c_str());
         if(ImGui::BeginTable("scoped-preview",4,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_RowBg)){
-            ImGui::TableSetupColumn("Request");ImGui::TableSetupColumn("Captured before");ImGui::TableSetupColumn("After");ImGui::TableSetupColumn("Captured gate");ImGui::TableHeadersRow();
+            ImGui::TableSetupColumn(tr("Request"));ImGui::TableSetupColumn(tr("Captured before"));ImGui::TableSetupColumn(tr("After"));ImGui::TableSetupColumn(tr("Captured gate"));ImGui::TableHeadersRow();
             for(const auto& step:state.plan->steps){ImGui::TableNextRow();ImGui::TableNextColumn();ImGui::TextWrapped("%s",label(step.key,s).c_str());
                 ImGui::TableNextColumn();ImGui::TextWrapped("%s",value(step.before,step.unit).c_str());
                 ImGui::TableNextColumn();ImGui::TextWrapped("%s",value(step.value,step.unit).c_str());
-                ImGui::TableNextColumn();ImGui::TextWrapped("%s",step.writable?"Ready":"Check modes / ownership");}
+                ImGui::TableNextColumn();ImGui::TextWrapped("%s",step.writable?tr("Ready"):tr("Check modes / ownership"));}
             ImGui::EndTable();
         }
-        if(state.plan->coupled_power)ImGui::TextWrapped("Power writes can move coupled board/current requests. Selected policy requests become explicit session pins. Apply rechecks the whole selection and retains grouped Undo.");
-    }else if(!state.loaded_document)ImGui::TextDisabled("No profile staged.");
-    ImGui::TextWrapped("Rail values are stored request deltas. Absolute voltage estimates use the current adapter's captured reference.");
+        if(state.plan->coupled_power)ImGui::TextWrapped(tr("Power writes can move coupled board/current requests. Selected policy requests become explicit session pins. Apply rechecks the whole selection and retains grouped Undo."));
+    }else if(!state.loaded_document)ImGui::TextDisabled(tr("No profile staged."));
+    ImGui::TextWrapped(tr("Rail values are stored request deltas. Absolute voltage estimates use the current adapter's captured reference."));
     ImGui::BeginDisabled(!can_apply_scoped_profile(state,s,unlocked));
-    if(ImGui::Button("Apply loaded profile")){
+    if(ImGui::Button(tr("Apply loaded profile"))){
         auto request=std::make_shared<ScopedProfileRequest>();request->document=*state.loaded_document;
         Command command;command.operation=Command::Operation::apply_scoped_profile;command.scoped_profile=std::move(request);
         commands.push_back(std::move(command));mark_scoped_profile_pending(state,s,Command::Operation::apply_scoped_profile);
     }ImGui::EndDisabled();
-    if(!unlocked)ImGui::TextDisabled("Unlock controls to apply.");
-    const auto blocker=scoped_profile_apply_blocker(s,state.plan?&*state.plan:nullptr);if(!blocker.empty())ImGui::TextWrapped("%s",blocker.c_str());
+    if(!unlocked)ImGui::TextDisabled(tr("Unlock controls to apply."));
+    const auto blocker=scoped_profile_apply_blocker(s,state.plan?&*state.plan:nullptr);if(!blocker.empty())ImGui::TextWrapped("%s",tr(blocker.c_str()));
     ImGui::End();
 }
 }
