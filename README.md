@@ -5,14 +5,13 @@
 Future releases use the C++ frontend. The Python frontend is deprecated.
 Python remains supported for plug-in experiment scripts.
 
-**Version 1.10.4** is the latest stable release of the native C++ application.
-It requests administrator approval before interactive tuning and keeps monitoring
-available when approval is declined. See the
-[1.10.4 release notes](releases/RELEASE-NOTES-1.10.4.md).
+**[2.0.1a prerelease](releases/RELEASE-NOTES-2.0.1a.md)** addresses the missing
+XOC power range and disabled **Max it** button on secondary SLI GPUs.
+Physical SLI verification is still pending.
 
 See the [release-note archive](releases/README.md) for earlier versions.
 
-**[2.0.0a prerelease](releases/RELEASE-NOTES-2.0.0a.md)** introduces a
+**[2.0.0 stable release](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases/tag/2.0.0)** introduces a
 responsive Focused dashboard. Choose **Skin → Focused** to see live readings
 and a voltage/frequency curve beside the tuning controls. The panels stack
 in smaller windows.
