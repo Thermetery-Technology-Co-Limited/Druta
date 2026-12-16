@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -25,6 +26,14 @@ struct NvapiGpu {
     std::string slot;  // domain always 0000: NVAPI exposes no PCI domain; "" without bus ids
 };
 
+// A logical Windows adapter can represent several physical GPUs. Member
+// order is the driver's node order, independent of PCI/enumeration order.
+struct LinkedAdapter {
+    std::uint32_t luid_low = 0;
+    std::int32_t luid_high = 0;
+    std::vector<const NvapiGpu*> members;
+};
+
 // NvAPI_ShortString is 64 bytes.
 inline constexpr unsigned kNvapiShortString = 64;
 
@@ -32,6 +41,8 @@ inline constexpr unsigned kNvapiShortString = 64;
 namespace nvapi_id {
 inline constexpr std::uint32_t Initialize = 0x0150E828;
 inline constexpr std::uint32_t EnumPhysicalGPUs = 0xE5AC921F;
+inline constexpr std::uint32_t GetLogicalGPUFromPhysicalGPU = 0xADD604D1;
+inline constexpr std::uint32_t GetLogicalGpuInfo = 0x842B066E;
 inline constexpr std::uint32_t GetPCIIdentifiers = 0x2DDFB66E;
 inline constexpr std::uint32_t GetErrorMessage = 0x6C2D048C;
 inline constexpr std::uint32_t GetBusId = 0x1BE0B8E5;
@@ -68,6 +79,10 @@ public:
 
     // status(handle, NvAPI_ShortString) readers; true only on status 0 and text.
     bool short_string(std::uint32_t id, void* handle, std::string& out) const;
+
+    // Re-query the selected handle's membership. No assumption about which
+    // physical member Windows exposes at the logical adapter's PCI address.
+    std::optional<LinkedAdapter> linked_adapter() const;
 
     // Drop the NVAPI half after a failed pairing (nvbackend.GPU._pair).
     void disable(const std::string& reason);

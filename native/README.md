@@ -169,7 +169,14 @@ The transport resolves the WDDM interfaces at run time. It prefers
 `D3DKMTEnumAdapters2`. When that export is missing, it can open GDI display
 names and match the selected PCI bus, device and function. For a GPU without a
 matching display name it can open a present display device interface instead.
-Outputs with the same nonzero adapter LUID count as one GPU. An unavailable or ambiguous target gets
+Outputs with the same nonzero LUID count as one Windows adapter. In SLI,
+several physical GPUs can share that adapter. When there is no direct PCI
+match, native power, current and legacy clock queries can use a unique
+`D3DKMTEnumAdapters2` entry matching the NVAPI logical GPU's full LUID and a
+member's PCI address. This requires successful getter captures that distinguish
+the selected GPU's RM object from every peer. Indirect requests recheck the
+group and use only the selected GPU's packet. Raw callers remain PCI-only.
+An unavailable or ambiguous target gets
 no request, and every successful open is closed. Its errors carry a kind (`transient`, `invalid`,
 `unsupported`) and whether the condition is fixed for the process.
 

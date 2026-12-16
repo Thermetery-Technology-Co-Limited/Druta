@@ -61,11 +61,22 @@ public:
     virtual bool patched() const = 0;
 };
 
+// The understood NVDA RM control envelope, shared by capture and replay.
+struct EnvelopeWord {
+    std::size_t index;
+    std::uint32_t value;
+};
+inline constexpr EnvelopeWord kRmEnvelope[4] = {
+    {0, 0x4E564441}, {1, 0x10002}, {3, 0x4E562A2A}, {4, 0x0500002B}};
+
 // What a capture borrows: the 17-word packet header and the escape fields.
 struct CapturedTransport {
     std::array<std::uint32_t, 17> header{};
     std::uint32_t header_count = 17;  // a fixture may store another length; validation rejects it
     EscapeFields fields;
+    // Only a live, confirmed getter can establish this. Never imported from
+    // dc_rm_transport or inferred from the captured Windows handle.
+    std::optional<LinkedAdapter> linked;
 };
 
 // _current_limit_observed_transport: the last self-consistent power GET the thunk saw.
@@ -81,6 +92,7 @@ struct LegacyBoardInfo {
 };
 
 struct CaptureResult {
+    bool get_confirmed = false;  // control envelope and successful reply for linked routing
     std::optional<LegacyBoardInfo> legacy_board;
     bool legacy_get_failed = false;
     std::optional<CapturedTransport> transport;  // Python's return value (None = nullopt)

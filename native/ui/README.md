@@ -135,6 +135,10 @@ restarting Druta does not reset driver-held GPU settings.
   To get the same read-only report in JSON, run
   `druta-ui-advanced-live-read ABSOLUTE_DLL PCI_SLOT EXPECTED_UUID --tuning`. A configured power request,
   an enforced limit and measured board draw are three different readings.
+  In SLI, select each physical GPU by PCI slot to check its XOC range and
+  Max it plan. When the group shares a Windows adapter, Druta verifies the
+  selected card's driver route against every other member. If it cannot
+  identify the target, the extended range remains unavailable.
   Turning XOC off keeps the active request visible and restores the adapter's
   nominal edit range. Apply or Stock can return to nominal through the owning
   route. A saved profile can capture or match the outside request without a

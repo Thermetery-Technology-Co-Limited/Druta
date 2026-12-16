@@ -39,11 +39,9 @@ std::string hex08(std::uint32_t value) {  // Python's f"0x{value:08X}"
     return text;
 }
 
-// "policy request failed (NTSTATUS {status}, RM 0x{rm:X})": Python prints the signed NTSTATUS,
-// or "None" when no escape was issued (an accident of None != 0, kept for parity).
 std::string request_failed(const EscapeResult& r, std::uint32_t rm_status) {
-    std::string status = r.outcome == EscapeOutcome::issued ? std::to_string(r.ntstatus) : "None";
-    return "policy request failed (NTSTATUS " + status + ", RM 0x" + hex_upper(rm_status) + ")";
+    if (r.outcome == EscapeOutcome::unavailable) return "policy request not sent: " + r.why.message;
+    return "policy request failed (NTSTATUS " + std::to_string(r.ntstatus) + ", RM 0x" + hex_upper(rm_status) + ")";
 }
 
 // NVML's architecture enum, as _current_limit_state names the two legacy FE generations.
@@ -99,7 +97,8 @@ Issued issue(Gpu& gpu, const CapturedTransport& transport, std::uint32_t wire_co
     out.packet[14] = wire_command;
     out.packet[15] = size;
     out.packet[16] = 0;
-    out.result = escape_raw(gpu, out.packet.data(), static_cast<std::uint32_t>(out.packet.size() * 4), transport.fields);
+    out.result = escape_raw(gpu, out.packet.data(), static_cast<std::uint32_t>(out.packet.size() * 4),
+                            transport.fields, transport.linked);
     return out;
 }
 

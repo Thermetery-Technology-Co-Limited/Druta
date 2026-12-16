@@ -18,13 +18,23 @@ the driver was handed)."""
 import ctypes
 import json
 import threading
+import unittest
 from collections import namedtuple
 from pathlib import Path
-import unittest
 
 from druta import native, nvbackend
-from tests.test_native_rm_transport import (FIELDS, LEGACY_GETTER_CALL, HookCase, HookRig, armed, foreign,
-                                            legacy_header, legacy_packet, owner)
+from tests.test_native_rm_transport import (
+    FIELDS,
+    HANDLE,
+    LEGACY_GETTER_CALL,
+    HookCase,
+    HookRig,
+    armed,
+    foreign,
+    legacy_header,
+    legacy_packet,
+    owner,
+)
 from tests.test_native_transport import ESCAPE, KMT, closes, queries
 from tests.test_native_vflock import LockRig, entry
 
@@ -44,7 +54,7 @@ Reply = namedtuple("Reply", "status rm count records")
 def records(low=1200, high=1500, *, mode=2):
     """test_legacy_frequency_lock.records: the two RM records the driver returns."""
     rows = [[0] * 82 for _ in range(2)]
-    for row, ident, mhz in zip(rows, (0x4C, 0x4B), (low, high)):
+    for row, ident, mhz in zip(rows, (0x4C, 0x4B), (low, high), strict=True):
         row[0], row[1], row[3], row[4] = ident, mode, mhz * 1000, 1
     return rows
 
@@ -96,7 +106,7 @@ class LegacyRig(HookRig, LockRig):
                     buffer = (target[0][0], target[1][0], not any(v for row in target for v in row[1:]))
                     reply = self.replies.pop(0) if self.replies else self.default_reply
                     if reply.records is not None:
-                        for row, values in zip(target, reply.records):
+                        for row, values in zip(target, reply.records, strict=True):
                             row[:] = values
                     w[16], w[17], status = reply.rm, reply.count, reply.status
                 self.calls.append(("Escape", e.hAdapter, e.hDevice, e.Type, e.Flags, e.hContext,
@@ -138,9 +148,7 @@ class LegacyRig(HookRig, LockRig):
 # ---- expected log entries -------------------------------------------------------------------------
 
 def capture_log(marks=(4455, 6677)):
-    words = [0] * 19
-    words[2], words[14], words[15], words[17] = 716, 0x20803213, 648, 1
-    words[12], words[13] = marks
+    words = legacy_header(marks) + [1, 0]
     return ("Escape", 987, 0, 0, 8, 0, 716, tuple(words), None, False, True)
 
 
@@ -178,7 +186,29 @@ def raw_records(gpu):
 TRANSPORT = (legacy_header(), FIELDS)
 
 
-class LegacyRecordsTests(HookCase):
+class LegacyClockCase(HookCase):
+    def both(self, rig, action):
+        # The 716-byte fixture serves V1. Native negotiates V2 before each
+        # V1 capture, including a recapture after a failed records GET.
+        rig.volt_v1_only = True
+
+        def inspect(gpu):
+            return action(gpu), list(rig.calls), rig.state()
+
+        python, core = self.sides(rig, inspect)
+        result, calls, state = python
+        expected = []
+        for call in calls:
+            if call == LEGACY_GETTER_CALL:
+                expected.extend([("VoltRailsCtlGet", HANDLE, 0x20AC8, 1), armed(True)])
+            expected.append(call)
+        self.assertEqual(core, (result, expected, state))
+        self.assertFalse(rig.after["installed"])
+        self.assertFalse(rig.after["patched"])
+        return ("ok", result), calls, state
+
+
+class LegacyRecordsTests(LegacyClockCase):
     def test_records_through_a_fresh_capture(self):
         rig = LegacyRig()
         (_, (rows, transport)), calls, unchanged = self.both(rig, raw_records)
@@ -210,7 +240,7 @@ class LegacyRecordsTests(HookCase):
     def test_an_assigned_transport_is_used_without_a_capture(self):
         header = [0] * 17
         header[12:14] = [123, 456]
-        fields = dict(hAdapter=7, hDevice=8, Type=0x22, Flags=0x33, hContext=0x44)
+        fields = {"hAdapter": 7, "hDevice": 8, "Type": 0x22, "Flags": 0x33, "hContext": 0x44}
 
         def action(gpu):
             gpu._legacy_clk_transport = (header, fields)
@@ -243,9 +273,9 @@ class LegacyRecordsTests(HookCase):
         self.assertEqual(calls, BOOST + capture() + read() + BOOST + capture((1, 2)) + read(legacy_header((1, 2))))
 
     def test_a_failed_capture_issues_no_records_get(self):
-        for label, kw in (("foreign thread first", dict(steps=[foreign(legacy_packet()), owner(legacy_packet())])),
-                          ("getter status", dict(status=-5)), ("VirtualProtect fails", dict(fail_protect=True)),
-                          ("no VoltRailsCtlGet", dict(volt=False))):
+        for label, kw in (("foreign thread first", {"steps": [foreign(legacy_packet()), owner(legacy_packet())]}),
+                          ("getter status", {"status": -5}), ("VirtualProtect fails", {"fail_protect": True}),
+                          ("no VoltRailsCtlGet", {"volt": False})):
             with self.subTest(label):
                 rig = LegacyRig(**kw)
                 (_, (value, transport)), calls, _ = self.both(rig, clk)
@@ -253,7 +283,7 @@ class LegacyRecordsTests(HookCase):
                 self.assertNotIn(("EnumAdapters2",), calls)
 
 
-class MalformedRecordTests(HookCase):
+class MalformedRecordTests(LegacyClockCase):
     def test_disabled_or_malformed_records_do_not_invent_a_lock(self):
         # test_legacy_frequency_lock's samples, delivered by the driver. Its [] sample (fewer than
         # two records) cannot come back from the escape: the reader always owns two 82-word rows.
@@ -285,7 +315,7 @@ class MalformedRecordTests(HookCase):
         self.assertEqual(result, (10000, 10000))
 
 
-class GenerationTests(HookCase):
+class GenerationTests(LegacyClockCase):
     def test_non_turing_architectures_never_read(self):
         for arch in (NV.GPU.ARCH_PASCAL, NV.GPU.ARCH_AMPERE, NV.GPU.ARCH_ADA, None):
             with self.subTest(arch=arch):
@@ -301,7 +331,7 @@ class GenerationTests(HookCase):
         self.assertEqual(calls, [])
 
 
-class ClkLockStatusTests(HookCase):
+class ClkLockStatusTests(LegacyClockCase):
     def test_mode_two_records_are_the_lock(self):
         rig = LegacyRig()
         (_, (status, _)), calls, _ = self.both(rig, clk_status)

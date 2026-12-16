@@ -188,6 +188,7 @@ struct HookSession {
     // Owner-thread state. found[] saturates at 2: only "exactly one" matters.
     std::atomic<unsigned> found_count{0};
     CapturedTransport found[2];
+    bool get_confirmed = false;
     Observed observed;
     std::uint32_t legacy_power_object = 0;
     unsigned legacy_power_stage = 0;
@@ -449,6 +450,7 @@ CaptureResult run_capture(HookPolicy policy, Getter&& getter, FeedbackCapture* f
     s.patcher.store(&patcher);
     s.calls.store(0);
     s.found_count.store(0);
+    s.get_confirmed = false;
     s.observed = Observed{};
     s.feedback = feedback;
     s.legacy_power_stage = 0;
@@ -464,12 +466,47 @@ CaptureResult run_capture(HookPolicy policy, Getter&& getter, FeedbackCapture* f
     patcher.end();
     s.feedback = nullptr;
     r.hooked = true;
+    r.get_confirmed = s.get_confirmed;
     r.observed = s.observed;
     r.legacy_power_pair = status == 0 && s.legacy_power_stage == 2 && !r.observed.seen;
     r.legacy_get_failed = s.legacy_get_failed || (s.legacy_power_stage == 2 && status != 0);
     if (r.legacy_power_pair && s.legacy_role_returned) r.legacy_board = s.legacy_board;
     if (status == 0 && s.found_count.load() == 1) r.transport = s.found[0];
     return r;
+}
+
+bool confirmed_get(const CapturedTransport& t, const D3DKMT_ESCAPE& reply, const void* data) {
+    const auto& h = t.header;
+    if (!t.fields.hAdapter || reply.hAdapter != t.fields.hAdapter || reply.pPrivateDriverData != data ||
+        reply.PrivateDriverDataSize != h[2] || !h[12] || !h[13] || h[11] != 0) return false;
+    for (const auto& word : kRmEnvelope)
+        if (h[word.index] != word.value) return false;
+    const ByteView response(static_cast<const std::uint8_t*>(data), h[2]);
+    if (response.u32(5) != 0u && response.u32(5) != 1u) return false;
+    for (std::size_t i = 0; i < 16; ++i)
+        if (i != 5 && i != 11 && response.u32(i) != h[i]) return false;
+    return response.u32(11) == 1u && response.u32(16) == 0u;
+}
+
+// A shared LUID alone says nothing about which GPU an RM packet targets.
+// Compare the same read-only getter on every member at capture time. Keep
+// the selected GPU's original packet, handles and opaque routing words.
+template <typename Capture>
+CaptureResult capture_for_gpu(Gpu& gpu, Capture&& capture) {
+    auto result = capture(gpu.nvapi.gpu);
+    if (!result.transport || !result.get_confirmed) return result;
+    auto link = gpu.nvapi.linked_adapter();
+    if (!link || !gpu.pairing_error.empty() || gpu.slot() != gpu.nvapi.selected->slot) return result;
+    const auto& selected = result.transport->header;
+    for (const auto* member : link->members) {
+        if (member == gpu.nvapi.selected) continue;
+        const auto peer = capture(member->handle);
+        if (!peer.transport || !peer.get_confirmed) return result;
+        const auto& h = peer.transport->header;
+        if (h[13] == selected[13] || h[14] != selected[14] || h[15] != selected[15]) return result;
+    }
+    result.transport->linked = std::move(link);
+    return result;
 }
 
 }  // namespace
@@ -513,11 +550,13 @@ long DRUTA_STDCALL hook_entry(void* escape) {
         patcher->write_patch();
         return status;
     }
+    void* captured_data = nullptr;
     void* legacy_data = nullptr;
     unsigned legacy_stage = 0;
     std::uint32_t legacy_adapter = 0;
     if (escape && owned) {
         const D3DKMT_ESCAPE& e = *static_cast<const D3DKMT_ESCAPE*>(escape);
+        const auto found_before = s.found_count.load();
         if (policy == HookPolicy::power_capture) {
             const auto stage_before = s.legacy_power_stage;
             inspect_power(s, e);
@@ -530,8 +569,11 @@ long DRUTA_STDCALL hook_entry(void* escape) {
             }
         }
         else inspect_legacy(s, e);
+        if (!found_before && s.found_count.load() == 1) captured_data = e.pPrivateDriverData;
     }
     const long status = s.original.load()(escape);
+    if (captured_data && status == 0)
+        s.get_confirmed = confirmed_get(s.found[0], *static_cast<const D3DKMT_ESCAPE*>(escape), captured_data);
     if (legacy_data && status != 0) s.legacy_get_failed = true;
     if (legacy_data && status == 0) {
         const auto& e = *static_cast<const D3DKMT_ESCAPE*>(escape);
@@ -552,8 +594,12 @@ CaptureResult capture_power_transport(Gpu& gpu, Telemetry& telemetry) {
     auto fn = gpu.nvapi.get<HandlePtrFn>(nvapi_id::PowerPolInfo);
     if (!fn) return {};
     PwrPolInfo block{};
-    block.version = nvapi_ver<PwrPolInfo>(1);
-    auto result = run_capture(HookPolicy::power_capture, [&] { return fn(gpu.nvapi.gpu, &block); });
+    auto result = capture_for_gpu(gpu, [&](void* handle) {
+        PwrPolInfo peer{};
+        auto& info = handle == gpu.nvapi.gpu ? block : peer;
+        info.version = nvapi_ver<PwrPolInfo>(1);
+        return run_capture(HookPolicy::power_capture, [&] { return fn(handle, &info); });
+    });
     const auto& row = block.entries[0];
     result.legacy_power_pair = result.legacy_power_pair && block.version == nvapi_ver<PwrPolInfo>(1) &&
         block.valid == 1 && block.count == 1 && row.pstate == 0 && row.min_pcm && row.min_pcm <= row.def_pcm &&
@@ -656,13 +702,12 @@ CaptureResult capture_legacy_clk_transport(Gpu& gpu) {
     if (!gpu.nvapi.ok) return {};
     auto fn = gpu.nvapi.get<HandlePtrFn>(nvapi_id::VoltRailsCtlGet);
     if (!fn) return {};
-    std::uint32_t block[0xAC8 / 4] = {};
     CaptureResult result;
     for (std::uint32_t version : {0x00020AC8u, 0x00010AC8u}) {
-        std::memset(block, 0, sizeof block);
-        block[0] = version;
-        block[1] = 1;
-        result = run_capture(HookPolicy::legacy_clk_capture, [&] { return fn(gpu.nvapi.gpu, block); });
+        result = capture_for_gpu(gpu, [&](void* handle) {
+            std::uint32_t block[0xAC8 / 4] = {version, 1};
+            return run_capture(HookPolicy::legacy_clk_capture, [&] { return fn(handle, block); });
+        });
         if (result.transport || result.no_escape_path) break;
     }
     return result;
