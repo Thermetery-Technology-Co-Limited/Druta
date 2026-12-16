@@ -172,6 +172,19 @@ void gate_row(float dpi) {
     s->data.xoc_enabled = false;
     for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
     if (tabs) check(std::abs(tabs->BarRect.Min.y - tabs_y) <= 1.6f, "the banner goes with the score");
+    // Both locked sessions show the read-only line below the controls.
+    state.controls_unlocked = false;
+    for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
+    const float locked_tabs_y = tabs_y + (16 + 4) * dpi;
+    if (tabs) check(std::abs(tabs->BarRect.Min.y - locked_tabs_y) <= 1.6f,
+        "the read-only line sits between the controls and the tabs");
+    // At this width the elevation notice takes one text line and a restart
+    // button, each followed by the normal item spacing.
+    state.app_actions.administrator = false;
+    for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
+    const float notice_height = (16 + 4 + 22 + 4) * dpi;
+    if (tabs) check(std::abs(tabs->BarRect.Min.y - (locked_tabs_y + notice_height)) <= 1.6f,
+        "the elevation notice and restart button shift the Classic rows down");
     auto badge = rail_limit_badge(*s);
     check(badge.state == RailLimitBadge::State::ready && badge.text == "Rail limits: ready"
         && badge.detail == "Writer layout recognized for MSVDD. Apply checks the request readback. NVVDD unavailable.",
