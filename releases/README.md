@@ -3,6 +3,7 @@
 Notes are listed newest first. Historical prerelease and unpublished-build notes
 remain available with their original scope and validation claims.
 
+- [2.0.1](RELEASE-NOTES-2.0.1.md) — stable release with XOC and Max it fixes for SLI
 - [2.0.1a](RELEASE-NOTES-2.0.1a.md) — SLI XOC and Max it prerelease
 - [2.0.0](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases/tag/2.0.0) — stable release
 - [2.0.0a](RELEASE-NOTES-2.0.0a.md) — Focused dashboard prerelease

@@ -5,14 +5,14 @@
 Future releases use the C++ frontend. The Python frontend is deprecated.
 Python remains supported for plug-in experiment scripts.
 
-**[2.0.1a prerelease](releases/RELEASE-NOTES-2.0.1a.md)** addresses the missing
-XOC power range and disabled **Max it** button on secondary SLI GPUs.
-Physical SLI verification is still pending.
+**[Druta 2.0.1](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases/tag/2.0.1)**
+is the latest stable release. It restores the XOC power range and **Max it**
+on supported secondary SLI GPUs. The fix was verified on two TITAN Xp cards
+in SLI. See the [2.0.1 release notes](releases/RELEASE-NOTES-2.0.1.md).
 
 See the [release-note archive](releases/README.md) for earlier versions.
 
-**[2.0.0 stable release](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases/tag/2.0.0)** introduces a
-responsive Focused dashboard. Choose **Skin → Focused** to see live readings
+Choose **Skin → Focused** to see live readings
 and a voltage/frequency curve beside the tuning controls. The panels stack
 in smaller windows.
 
