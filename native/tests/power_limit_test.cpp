@@ -1202,6 +1202,30 @@ TEST(power_a_linked_card_is_reached_only_through_its_own_object) {
         CHECK(dc_rm_escape_raw(gpu, reinterpret_cast<uint8_t*>(packet.data()), packet.size() * 4, &fields, &ntstatus,
                                &error) != DC_OK);
     }
+    {   // The read-only performance tables take the same proven route.
+        LinkedBench bench;
+        for (const u32 getter : {0x1CAC3865u, 0x69DE2C54u})  // only their presence matters
+            bench.card.nvapi[getter] = bench.card.nvapi[RmDriver::kPowerPolInfo];
+        dc_gpu* gpu = bench.card.open(slot(2).c_str());
+        CHECK(power_bounds(gpu, kNominal, true) == kExtended);
+        std::vector<u32> asked;
+        const auto answer = bench.driver.wire.escape;
+        bench.driver.wire.escape = [&](u32* words, std::size_t count, const druta::win::D3DKMT_ESCAPE& request) {
+            if (dc_perf_get_allowed(words[14], words[15])) {  // refused: only its way there is of interest
+                asked.push_back(words[14]);
+                CHECK(request.hAdapter == LinkedBench::kShared && words[13] == LinkedBench::kSecondary);
+                words[16] = 0x56;
+                return 0L;
+            }
+            return answer(words, count, request);
+        };
+        auto result = std::make_unique<dc_perf_group_result>();
+        result->size = sizeof(*result);
+        result->snapshot.size = sizeof(result->snapshot);
+        auto error = sized<dc_error>();
+        dc_perf_read_group(gpu, "cf_policy", 1, result.get(), &error);
+        CHECK(!asked.empty());
+    }
     {   // Another node order, and a third card that is not linked.
         LinkedBench bench;
         std::reverse(bench.members.begin(), bench.members.end());
