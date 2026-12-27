@@ -79,6 +79,10 @@ int main(){
     const auto before=m.writes;
     CHECK(!service.preview({{"A",1},{"A",2}}).ok&&!service.preview({{"STRUCT",2}}).ok&&!service.preview({{"A",256}}).ok&&m.writes==before);
     plan=service.preview(requests);m.fail_preview="C";CHECK(!service.apply(plan).ok&&m.writes==before);m.fail_preview.clear();
+    // The backup and disk Undo run before the last check of each field: leaving the band meanwhile stops there.
+    plan=service.preview(requests);auto left=service.apply(plan,[](const auto&){mem=405;});CHECK(!left.ok&&!left.undo&&!left.may_have_changed&&m.writes==before);mem=7000;
+    left=service.apply(plan,[](const auto& undo){if(undo.fields.size()==2)mem=405;});CHECK(!left.ok&&left.undo&&left.undo->fields.size()==1&&m.writes==before+1);mem=7000;
+    CHECK(service.restore(*left.undo).ok);
     plan=service.preview(requests);m.fail_launch="B";result=service.apply(plan);
     CHECK(!result.ok&&result.may_have_changed&&result.undo&&result.launched_fields==std::vector<std::string>{"A"}&&result.undo->fields.size()==1);
     CHECK(result.message.find("B: not sent. nvtune: helper could not start; launch failed. Landed: A")==0&&result.message.find("Undo timing write")!=std::string::npos);

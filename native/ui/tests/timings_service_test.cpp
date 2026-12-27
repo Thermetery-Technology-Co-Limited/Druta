@@ -78,6 +78,8 @@ int wmain(int argc,wchar_t** argv){
  plan=svc.preview("FAW",25);word^=0x10000;CHECK(!svc.apply(plan).ok&&writes==2);word^=0x10000;
  plan=svc.preview("FAW",25);foreign=true;CHECK(!svc.apply(plan).ok&&writes==2);foreign=false;
  plan=svc.preview("FAW",25);pstate=8;CHECK(!svc.apply(plan).ok&&writes==2);pstate=0;
+ // The backup and disk Undo run before the last check: leaving the band meanwhile refuses the write.
+ plan=svc.preview("FAW",25);auto left=svc.apply(plan,[&](const TimingPlan&){mem=405;pstate=8;});CHECK(!left.ok&&!left.undo&&!left.may_have_changed&&writes==2);mem=7001;pstate=0;
  plan=svc.preview("FAW",25);mock.changed=true;CHECK(!svc.apply(plan).ok&&writes==2);mock.changed=false;
  mock.malformed=true;CHECK(!svc.capture().ok&&!svc.preview("FAW",25).ok);mock.malformed=false;
  plan=svc.preview("FAW",25);fail_after=true;result=svc.apply(plan);CHECK(!result.ok&&result.may_have_changed&&result.undo&&writes==3);fail_after=false;

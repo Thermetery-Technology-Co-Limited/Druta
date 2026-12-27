@@ -212,13 +212,17 @@ struct PowerSavingService::Impl {
     void selected_raw(PowerSavingKey key,const Sample& baseline,uint32_t raw){const auto current=sample(key);
         check(current.row.binding==baseline.row.binding&&current.row.scale==baseline.row.scale&&current.row.supported&&current.row.writable,"Selected idle capability, scale or binding changed");
         check(current.row.raw_first==raw,"Selected idle request changed outside the coupled transaction");}
-    // A request its own panel already put back is what Undo would restore: take over its lifecycle.
+    // A request its own panel already put back is what Undo would restore: take over its lifecycle. So is a
+    // threshold or adaptive request put back to what the profile asked for; a counted hold taken again is another one.
     void adopt_original(PowerSavingReceipt::State& state,const Receipt& record){
         const auto key=id(record.key);auto& epoch=state.epochs.at(key);
         if(epoch==epochs[key]||!record.before||owners[key].uncertain||(pending&&pending->key==record.key))return;
         const auto current=sample(record.key);if(current.row.binding!=record.sample.row.binding)return;
-        const bool original=record.key.family==PowerSavingFamily::idle_threshold?current.row.scale==record.sample.row.scale&&current.row.raw_first==record.sample.row.raw_first:row(record.key).value==record.before;
-        if(original)epoch=epochs[key];
+        const bool idle=record.key.family==PowerSavingFamily::idle_threshold,adaptive=record.key.family==PowerSavingFamily::adaptive;
+        const auto value=row(record.key).value;const auto raw=current.row.raw_first;
+        const bool original=idle?raw==record.sample.row.raw_first:value==record.before;
+        const bool wanted=idle?raw==std::max<uint64_t>(1,uint64_t(record.wanted)*current.row.scale/1000):adaptive&&value==record.wanted;
+        if((!idle||current.row.scale==record.sample.row.scale)&&(original||wanted))epoch=epochs[key];
     }
     void observe_effects(PowerSavingReceipt::State& state){std::string failure;
         for(const auto& [key,baseline]:state.coupled_idle)try{const auto current=sample(baseline.row.key);
@@ -369,7 +373,7 @@ PowerSavingResult PowerSavingService::verify(const PowerSavingPlan& plan){auto& 
 PowerSavingResult PowerSavingService::verify(const PowerSavingReceipt& receipt,bool original){auto& p=*impl_;PowerSavingResult result;Lock lock(p.api.transport,p.gpu);
     try{check(lock.held,"GPU lock unavailable");check(receipt.state&&!receipt.state->issued.empty(),"Power-saving receipt has no issued changes");p.paired(receipt.state->session,receipt.state->target);
         check(!p.pending&&!p.allocation_uncertain,"Power-saving outcome is uncertain; explicit recovery required");
-        if(original)for(const auto& record:receipt.state->issued)p.adopt_original(*receipt.state,record);
+        for(const auto& record:receipt.state->issued)p.adopt_original(*receipt.state,record);
         for(const auto& record:receipt.state->issued){check(p.epochs[id(record.key)]==receipt.state->epochs.at(id(record.key)),"Issued request lifecycle has been replaced");p.selected({record.key,record.wanted,record.sample.row.binding,{}},record.sample,original?*record.before:record.wanted);}
         result.ok=true;result.message="Issued power-saving request intent and witnesses verified";
     }catch(const std::exception& error){result.message=error.what();}p.data.message=result.message;p.flags();return result;

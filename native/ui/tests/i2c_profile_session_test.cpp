@@ -29,7 +29,8 @@ void profile_tests(){
  CHECK(s.preflight_i2c_profile(nct_payload(),plan).ok);identity.nvapi_devid++;CHECK(!s.apply_i2c_profile(plan,{}).ok&&typed_writes==before);identity.nvapi_devid--;
  CHECK(s.preflight_i2c_profile(nct_payload(),plan).ok);typed_fail_reg=2;typed_uncertain=true;journals=0;result=s.apply_i2c_profile(plan,[&](const auto& r){receipt=r;++journals;});CHECK(!result.ok&&result.may_have_changed&&journals>0&&s.owned());fail_reads=0;typed_uncertain=false;CHECK(s.restore_i2c_profile(receipt).ok&&regs[1]==0&&regs[2]==2&&!s.owned()&&handovers==0);
  CHECK(s.preflight_i2c_profile(nct_payload(),plan).ok);CHECK(s.apply_i2c_profile(plan,[&](const auto& r){receipt=r;}).ok);CHECK(s.release().ok&&s.verify_i2c_profile(receipt,true).ok);
- auto scalar=command(Command::Operation::i2c_apply);scalar.i2c_field="out1";scalar.value=20;scalar.i2c_selection_revision=s.data().selection_revision;CHECK(s.execute(scalar).ok);auto scalar2=scalar;scalar2.i2c_field="out2";scalar2.value=-30;CHECK(s.execute(scalar2).ok);const auto scalar_writes=typed_writes;CHECK(!s.restore_i2c_profile(receipt).ok&&typed_writes==scalar_writes);CHECK(s.release().ok);
+ auto scalar=command(Command::Operation::i2c_apply);scalar.i2c_field="out1";scalar.value=20;scalar.i2c_selection_revision=s.data().selection_revision;CHECK(s.execute(scalar).ok);auto scalar2=scalar;scalar2.i2c_field="out2";scalar2.value=-30;CHECK(s.execute(scalar2).ok);const auto scalar_writes=typed_writes;const auto kept=regs;CHECK(s.restore_i2c_profile(receipt).ok&&typed_writes==scalar_writes&&regs==kept&&s.owned()); // Release already undid it; the new requests stay
+ CHECK(s.release().ok);
  auto noop=nct_payload();noop["current_dac_control"]["outputs"]=ProfileJson::array({0,2,0});CHECK(s.preflight_i2c_profile(noop,plan).ok);journals=0;CHECK(s.apply_i2c_profile(plan,[&](const auto&){++journals;}).ok&&journals==0&&!s.owned());
 }
 }

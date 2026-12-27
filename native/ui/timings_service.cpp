@@ -321,11 +321,13 @@ TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<vo
     if(c.preview||c.commit){auto pre=transport_.run(TimingCommand::preview,target_.slot,plan.field,plan.value,false,c.preview);
         if(!run_ok(pre)||!preview_matches(pre.output,fresh,warnings)){result.message="Helper preview failed or has warnings; no write issued";return result;}
         if(!warnings.empty()&&range==TimingRange::enforce){result.message=range_refusal(warnings)+" No write issued.";return result;}}
+    TimingPlan undo=fresh;undo.value=fresh.prior;undo.prior=fresh.value;undo.prior_word=fresh.target_word;undo.target_word=fresh.prior_word;undo.no_change=false;
+    // The backup and disk Undo take seconds, in which the card can leave the band: the last check comes after them.
+    if(before_write)before_write(undo);
     auto guarded=capture_locked(api_,gpu_,target_,transport_);auto again=make_plan(guarded,plan.field,plan.value,transport_.token());
     if(!again.ok||again.reg!=fresh.reg||again.offset!=fresh.offset||again.prior_word!=fresh.prior_word||
        again.mask!=fresh.mask||again.target_word!=fresh.target_word||!identity(api_,gpu_,target_)||!transport_.unchanged(error)){result.message="Pre-commit read or helper identity changed; no write issued";return result;}
-    TimingPlan undo=fresh;undo.value=fresh.prior;undo.prior=fresh.value;undo.prior_word=fresh.target_word;undo.target_word=fresh.prior_word;undo.no_change=false;
-    if(before_write)before_write(undo);result.undo=undo;
+    result.undo=undo;
     if(wants_force(c,range,!warnings.empty()))transport_.force_next_commit(plan.field,plan.value);
     const auto write=transport_.run(TimingCommand::commit,target_.slot,plan.field,plan.value,c.commit,false);
     result.may_have_changed=write.launched; if(!write.launched)result.undo.reset();
@@ -479,11 +481,12 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
         std::vector<std::string> warnings;
         if(c.preview||c.commit){const auto dry=transport_.run(TimingCommand::preview,target_.slot,step.field,step.value,false,c.preview);
             if(!run_ok(dry)||!preview_matches(dry.output,step,warnings)||(!warnings.empty()&&range==TimingRange::enforce)){result.message=stopped("Helper preview failed during transaction");return result;}}
+        // The backup and disk Undo take seconds, in which the card can leave the band: the last check comes after them.
+        const auto issued=result.undo;auto captured=expected;captured.value=expected.prior;undo.fields.push_back(std::move(captured));
+        result.undo=undo;if(before_write)before_write(undo);
         const auto guarded=capture_locked(api_,gpu_,target_,transport_);const auto again=make_plan(guarded,step.field,step.value,transport_.token());
         if(!same_field_plan(step,again)||!preserved(current,guarded,TimingPlan{})||!transport_.unchanged(error)||!identity(api_,gpu_,target_)){
-            result.message=stopped("Pre-commit timing baseline or helper changed");return result;}
-        auto captured=expected;captured.value=expected.prior;undo.fields.push_back(std::move(captured));
-        result.undo=undo;if(before_write)before_write(undo);
+            result.undo=issued;result.message=stopped("Pre-commit timing baseline or helper changed");return result;}
         // Entering commit is a dispatched attempt even if the transport
         // throws before it can report launch status. No later field enters Undo.
         result.may_have_changed=true;result.launched_fields.push_back(step.field);

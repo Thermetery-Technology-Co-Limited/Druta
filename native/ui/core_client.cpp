@@ -1544,20 +1544,24 @@ class Client final : public IBackend {
         if (!api_.clock_test_wait) { result.message = "P0 wait interface unavailable"; return result; }
         try {
             if (!clock_test_hold_) {
+                // A pending test restoration refuses the release controls too.
+                const std::string retry_hint = clock_test_recovery_domain() ?
+                    " Put a load on the selected GPU until it reaches P0, then retry." :
+                    " Keep the selected GPU at P0 or release it and retry.";
                 if ((i2c_session_ && i2c_session_->holds_clock()) || (frequency_ && frequency_->needs_cleanup()) ||
                     (tuning_ && tuning_->state().maintenance_needed())) {
-                    result.message = "An existing hold is active. Keep the selected GPU at P0 or release the hold and retry.";
+                    result.message = "An existing hold is active." + retry_hint;
                     return result;
                 }
                 const auto f = frequency_ ? frequency_->read() : FrequencyLockData{};
-                if (f.current) { result.message = "An existing frequency lock is active. Keep the selected GPU at P0 or release the lock and retry."; return result; }
+                if (f.current) { result.message = "An existing frequency lock is active." + retry_hint; return result; }
                 if (f.legacy_known && f.legacy_available) {
                     // Refuse a visible foreign V/F request even on adapters where
                     // the older driver doesn't implement the V/F status query.
                     dc_vf_lock_status vf{};
                     if (api_.tuning.vf_status &&
                         api_.tuning.vf_status(gpu_, 0, 0, &vf) == DC_OK && vf.locked) {
-                        result.message = "An existing V/F hold is active. Keep the selected GPU at P0 or release the hold and retry.";
+                        result.message = "An existing V/F hold is active." + retry_hint;
                         return result;
                     }
                     clock_test_hold_ = ClockTestHold{domain, true};
@@ -3575,7 +3579,12 @@ class Client final : public IBackend {
         if (!api_.reset_all || !api_.lock || !api_.unlock || api_.lock(gpu_)!=DC_OK) { out.message="Reset interfaces unavailable"; return out; }
         struct Unlock { CoreApi& a; dc_gpu* g; ~Unlock(){a.unlock(g);} } lock{api_,gpu_};
         dc_gpu_identity id{}; if (!identity(id)) { out.message="GPU identity unavailable"; return out; }
-        if (i2c_session_ && i2c_session_->owned()) { out=i2c_session_->release(); last_.i2c=i2c_session_->data(); if (!out.ok) return out; }
+        std::string i2c_failure; // An unreachable controller keeps its own request. Only a held clock stands in the way of the rest.
+        if (i2c_session_ && i2c_session_->owned()) {
+            out=i2c_session_->release(); last_.i2c=i2c_session_->data();
+            if (!out.ok && i2c_session_->holds_clock()) return out;
+            if (!out.ok) i2c_failure=out.message;
+        }
         if (maintenance_needed()) { out=release_hold(); if (!out.ok) return out; }
         bool xoc=false; if (!effective_xoc(xoc)) { out.ok=false; out.message="XOC state unavailable"; return out; }
         const auto fresh=read(true); Undo saved{}; saved.control=ControlId::count; std::string omitted;
@@ -3607,7 +3616,8 @@ class Client final : public IBackend {
         before_full_history("reset-all");
         try { status=api_.reset_all(gpu_,confirm_clamp,this,policy_inputs,&inputs,reset_statics,this,xoc?1:0,steps.data(),static_cast<uint32_t>(steps.size()),&count,&writes,&error); }
         catch (...) { count=0; }
-        out.ok=status==DC_OK && count<=steps.size(); out.message.clear();
+        out.ok=status==DC_OK && count<=steps.size() && i2c_failure.empty(); out.message.clear();
+        if (!i2c_failure.empty()) { out.message="\nI2C controller: "+i2c_failure; out.steps.push_back({"I2C controller",false,i2c_failure}); }
         if (count<=steps.size()) for (uint32_t i=0;i<count;++i) { out.ok=out.ok && steps[i].ok!=0; out.message+="\n"+std::string(steps[i].name)+": "+steps[i].message;
             out.steps.push_back({steps[i].name,steps[i].ok!=0,steps[i].message}); }
         // Keep only changed or unreadable requests. An untouched field does not

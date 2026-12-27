@@ -164,6 +164,10 @@ static void catalog_transactions(){
     {Fake f;PowerSavingService s(api(),f.gpu(),f.identity);s.read();const auto plan=s.preview({request(s,PowerSavingFamily::idle_threshold,0,6000)});PowerSavingReceipt receipt;
         CHECK(s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok&&s.apply(request(s,PowerSavingFamily::idle_threshold,0,7000)).ok);const auto sets=f.sets;CHECK(!s.restore(receipt).ok&&f.sets==sets&&f.raw[0]==7000);
         CHECK(s.restore_initial({PowerSavingFamily::idle_threshold,0}).ok&&f.raw[0]==2000);CHECK(s.verify(receipt,true).ok&&s.restore(receipt).ok&&f.raw[0]==2000);}
+    // An edit its own panel undid leaves what the profile wrote, which the profile's Undo can still put back.
+    {Fake f;PowerSavingService s(api(),f.gpu(),f.identity);s.read();const auto plan=s.preview({request(s,PowerSavingFamily::idle_threshold,0,6000)});PowerSavingReceipt receipt;
+        CHECK(s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok&&s.apply(request(s,PowerSavingFamily::idle_threshold,0,7000)).ok);
+        CHECK(s.undo().ok&&f.raw[0]==6000);CHECK(s.verify(receipt).ok&&s.restore(receipt).ok&&f.raw[0]==2000);}
     {Fake f;PowerSavingService s(api(),f.gpu(),f.identity);s.read();CHECK(s.apply(request(s,PowerSavingFamily::idle_threshold,12,8000)).ok);
         const auto plan=s.preview({request(s,PowerSavingFamily::individual,0,1),request(s,PowerSavingFamily::idle_threshold,0,6000),request(s,PowerSavingFamily::idle_threshold,4,2000)});CHECK(plan.ok&&f.sets==1);
         PowerSavingReceipt receipt;int journals=0;CHECK(s.apply_profile(plan,[&](const auto& r){receipt=r;++journals;CHECK(f.sets==journals);}).ok);CHECK(journals==2&&s.verify(plan).ok&&s.verify(receipt).ok);

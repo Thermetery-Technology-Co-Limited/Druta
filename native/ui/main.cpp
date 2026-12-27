@@ -471,6 +471,8 @@ struct App {
         const auto busy=timing_auto_busy(classic,snapshot->busy,reading||
             (live_timings&&(live_timings->capture_running||live_timings->capture_hold_pending||live_timings->capture_workload_pending)));
         if(busy==TimingAutoBusy::defer||snapshot->opening||!snapshot->data.connected)return;
+        // These read the result of the last finished action; a new action now would take its place.
+        if(catalog_pending||capture_pending||i2c_save_waiting||weight_prepare_pending)return;
         if(timing_auto_generation==snapshot->generation && timing_auto_read==snapshot->completed_reads)return;
         timing_auto_generation=snapshot->generation;timing_auto_read=snapshot->completed_reads;
         std::optional<TimingBandObservation> observation;
@@ -976,7 +978,7 @@ struct App {
                 case ProfileScope::timing:view.timing_save_profile_requested=true;break;
                 case ProfileScope::icx:view.i2c_save_profile_requested=true;break;
                 case ProfileScope::fan:{std::wstring path;if(!selected_profile_path(true,snapshot->generation,path))break;
-                    Command c;c.operation=Command::Operation::save_fan_profile;c.profile_path=path;if(!submit_command(c,snapshot->generation))throw std::runtime_error("Session changed or busy");workspace.status="Capturing individual fan requests; see operation log.";break;}
+                    Command c;c.operation=Command::Operation::save_fan_profile;c.profile_path=path;if(!submit_command(c,snapshot->generation))throw std::runtime_error("Session changed or busy");queue_note(workspace.status,"Capturing individual fan requests; see operation log.",*snapshot,true);break;}
                 default:throw std::runtime_error("Choose a supported capture scope.");
                 }
                 continue;
@@ -1953,7 +1955,7 @@ struct App {
                         druta::ui::Command command; command.operation = druta::ui::Command::Operation::save_curve_profile;
                         command.profile_path = path;
                         if (!submit_command(command, generation)) throw std::runtime_error("Session is busy; curve profile was not saved");
-                        view.curve_profile_status = "Capturing configured curve; outcome appears in the operation log.";
+                        queue_note(view.curve_profile_status, "Capturing configured curve; outcome appears in the operation log.", *current, true);
                     } else {
                         if (view.curve_entry_dirty) throw std::runtime_error("Finish or revert the current numeric curve edit before loading");
                         const auto document = read_card_profile(path, *session);

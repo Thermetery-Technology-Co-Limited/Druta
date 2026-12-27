@@ -36,14 +36,17 @@ struct I2cProfilePlanState {
     std::string recipe;
     uint64_t selection_revision=0;
     I2cFamily family=I2cFamily::unknown;
+    ProfileJson held; // the state an owned request already holds, when the profile asks for exactly that
     std::variant<Nct3933Plan,Up9512rPlan,Ncp4206Plan,OffsetProfilePlan> driver;
 };
 struct I2cProfileReceiptState {
     std::shared_ptr<const I2cProfilePlanState> plan;
+    bool released=false; // Release put the captured state back: Undo has nothing left to restore
     std::variant<Nct3933Receipt,Up9512rReceipt,Ncp4206Receipt,OffsetProfileReceipt> driver;
 };
 namespace {
 ActionResult failure(const std::string& message) { ActionResult r; r.message=message; return r; }
+ActionResult already_released() { ActionResult r; r.ok=true; r.message="Release already restored the captured controller state"; return r; }
 ActionResult result(const I2cResult& source) { ActionResult r; r.ok=source.ok; r.may_have_changed=source.may_have_changed; r.message=source.message; return r; }
 struct DiscoveryCancelled {};
 struct ReadOnlyScope {
@@ -583,9 +586,13 @@ ActionResult I2cSession::preflight_i2c_profile(const ProfileJson& document,I2cPr
     try {
         if(!bound() || !data_.selected || !controller_)
             return failure("Explicitly select the saved controller before profile preflight");
-        if(owned())return failure("Release existing I2C requests before an independent controller profile");
         auto plan=std::make_shared<I2cProfilePlanState>();plan->owner=profile_owner_;plan->identity=identity_;plan->route=*data_.selected;
         plan->recipe=data_.control_profile;plan->selection_revision=data_.selection_revision;plan->family=data_.family;
+        if(owned()) {
+            if(document.is_null() || capture_full_profile().i2c!=document)return failure("Release existing I2C requests before an independent controller profile");
+            plan->held=document;out.state=std::move(plan);
+            ActionResult action;action.ok=true;action.message="The held controller request already matches; no write or clock request";return action;
+        }
         const auto route_matches=[&](I2cRoute route){return route.port==plan->route.port && route.addr7==plan->route.addr7 && plan->recipe=="controller";};
         // uP's released matching path is a read-only comparison, including locked
         // controllers. Its driver admits changed requests only after all gates.
@@ -629,6 +636,7 @@ ActionResult I2cSession::apply_i2c_profile(const I2cProfilePlan& plan,const std:
     struct Unlock {I2cApi& api;dc_gpu* gpu;~Unlock(){api.unlock(gpu);}} unlock{api_,gpu_};
     ActionResult action;bool issued=false;
     try {
+        if(plan.state && !plan.state->held.is_null())return verify_i2c_profile(plan);
         if(!plan.state || !profile_bound(*plan.state) || owned())
             return failure("Controller profile binding, gate or independent ownership changed");
         if(plan.state->family!=I2cFamily::up9512r && (!data_.gate || !data_.verified || !api_.controller_write))
@@ -653,6 +661,10 @@ ActionResult I2cSession::verify_i2c_profile(const I2cProfilePlan& plan) {
     if(!api_.lock || !api_.unlock || api_.lock(gpu_)!=DC_OK)return failure("Could not lock GPU for controller profile verification");
     struct Unlock {I2cApi& api;dc_gpu* gpu;~Unlock(){api.unlock(gpu);}} unlock{api_,gpu_};
     if(!plan.state || !profile_bound(*plan.state))return failure("Controller profile verification binding changed");
+    if(!plan.state->held.is_null()) {
+        ActionResult action;action.ok=capture_full_profile().i2c==plan.state->held;
+        action.message=action.ok?"Controller profile already matches":"The held controller request changed or is unreadable";return action;
+    }
     try{return result(std::visit([&](const auto& typed){
         using T=std::decay_t<decltype(typed)>;
         if constexpr(std::is_same_v<T,Nct3933Plan>)return controller_->verify_nct3933(typed);
@@ -665,6 +677,7 @@ ActionResult I2cSession::verify_i2c_profile(const I2cProfilePlan& plan) {
 ActionResult I2cSession::verify_i2c_profile(const I2cProfileReceipt& receipt,bool original) {
     if(!api_.lock || !api_.unlock || api_.lock(gpu_)!=DC_OK)return failure("Could not lock GPU for controller receipt verification");
     struct Unlock {I2cApi& api;dc_gpu* gpu;~Unlock(){api.unlock(gpu);}} unlock{api_,gpu_};
+    if(original && receipt.state && receipt.state->released && receipt.state->plan->owner==profile_owner_)return already_released();
     if(!receipt.state || !receipt.state->plan || !profile_bound(*receipt.state->plan))return failure("Controller receipt verification binding changed");
     try{return result(std::visit([&](const auto& typed){
         using T=std::decay_t<decltype(typed)>;
@@ -678,6 +691,7 @@ ActionResult I2cSession::verify_i2c_profile(const I2cProfileReceipt& receipt,boo
 ActionResult I2cSession::restore_i2c_profile(const I2cProfileReceipt& receipt) {
     if(!api_.lock || !api_.unlock || api_.lock(gpu_)!=DC_OK)return failure("Could not lock GPU for controller profile Undo");
     struct Unlock {I2cApi& api;dc_gpu* gpu;~Unlock(){api.unlock(gpu);}} unlock{api_,gpu_};
+    if(receipt.state && receipt.state->released && receipt.state->plan->owner==profile_owner_)return already_released();
     if(!receipt.state || !receipt.state->plan || !profile_bound(*receipt.state->plan))return failure("Controller Undo belongs to another session, route or selection");
     ActionResult action;
     try {action=result(std::visit([&](const auto& typed){
@@ -699,6 +713,7 @@ ActionResult I2cSession::release() {
         auto restored=controller_->restore();changed=restored.may_have_changed;
         if(!restored.ok){refresh();data_.message=restored.message;return result(restored);}
         controller_message=restored.message;
+        if(profile_receipt_)profile_receipt_->released=true;
     }
     if (service_->has_owned_control()) {
         auto restored=service_->restore(clock_request()); changed=restored.may_have_changed;
