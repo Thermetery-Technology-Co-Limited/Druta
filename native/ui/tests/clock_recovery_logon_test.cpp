@@ -44,24 +44,10 @@ struct Hive {
   SECURITY_ATTRIBUTES sa{sizeof(sa),sd,FALSE};
   const bool created=CreateDirectoryW(tmp,&sa)!=FALSE;LocalFree(sd);
   check(created,"Cannot create protected scratch directory");dir=tmp;
-  const auto exe=std::filesystem::path(system)/L"bcdedit.exe",file=dir/L"private.dat";
-  auto command=L"\""+exe.wstring()+L"\" /createstore \""+file.wstring()+L"\"";
-  PROCESS_INFORMATION pi{};STARTUPINFOW si{};si.cb=sizeof(si);
-  check(CreateProcessW(exe.c_str(),command.data(),nullptr,nullptr,FALSE,CREATE_NO_WINDOW,nullptr,nullptr,&si,&pi)!=0,"Cannot make private hive");
-  CloseHandle(pi.hThread);DWORD code=1;
-  const auto wait=WaitForSingleObject(pi.hProcess,15000);GetExitCodeProcess(pi.hProcess,&code);CloseHandle(pi.hProcess);
-  check(wait==WAIT_OBJECT_0&&code==0,"Private fixture hive creation failed");
+  const auto file=dir/L"private.dat";  // created by the mount
   using Load=LSTATUS(WINAPI*)(LPCWSTR,PHKEY,REGSAM,DWORD,DWORD);
   const auto load=reinterpret_cast<Load>(GetProcAddress(GetModuleHandleW(L"advapi32.dll"),"RegLoadAppKeyW"));
-  // Another process (bcdedit's hive unload, a virus scanner) may still hold the new file.
-  LSTATUS mounted=ERROR_PROC_NOT_FOUND;
-  for(int i=0;load&&i<50;++i){
-   mounted=load(file.c_str(),&root,KEY_ALL_ACCESS,0,0);
-   if(mounted!=ERROR_SHARING_VIOLATION&&mounted!=ERROR_ACCESS_DENIED)break;
-   Sleep(100);
-  }
-  if(mounted!=ERROR_SUCCESS)std::fprintf(stderr,"Windows error %ld\n",mounted);
-  check(mounted==ERROR_SUCCESS,"Cannot mount private test hive");
+  check(load&&load(file.c_str(),&root,KEY_ALL_ACCESS,0,0)==ERROR_SUCCESS,"Cannot mount private test hive");
   check(RegCreateKeyExW(root,L"Machine",0,nullptr,0,KEY_ALL_ACCESS,nullptr,&machine,nullptr)==ERROR_SUCCESS&&
         RegCreateKeyExW(root,L"User",0,nullptr,0,KEY_ALL_ACCESS,nullptr,&user,nullptr)==ERROR_SUCCESS,"Cannot initialize private registry roots");
   HKEY key=nullptr;check(RegCreateKeyExW(machine,L"SOFTWARE\\Microsoft\\Windows\\CurrentVersion",0,nullptr,0,
