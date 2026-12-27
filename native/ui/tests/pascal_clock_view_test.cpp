@@ -177,8 +177,16 @@ int main() {
           applied.apply.edits[2].domain == PascalClockDomain::xbar && applied.apply.edits[2].pstate == -1 &&
           applied.apply.edits[2].value == 200 &&
           applied.apply.edits[3].domain == PascalClockDomain::sys && applied.apply.edits[3].pstate == -1 &&
-          applied.apply.edits[3].value == 200 && state.drafts.empty(),
+          applied.apply.edits[3].value == 200 && !state.reviewing,
           "Confirm the reviewed batch once");
+    check(frame(state, &table, 10, "Apply and refresh selected GPU").apply.edits.empty() && state.drafts.size() == 4,
+          "A refused Apply keeps its drafts for another review");
+    auto landed = table;
+    for (auto& field : landed.fields)
+        for (const auto& edit : applied.apply.edits)
+            if (field.domain == edit.domain && field.pstate == edit.pstate) field.current = edit.value;
+    frame(state, &landed, 10);
+    check(state.drafts.empty(), "Drafts end once the clocks read back");
 
     state.stage(table.fields[1], 3601);
     auto stale = table;

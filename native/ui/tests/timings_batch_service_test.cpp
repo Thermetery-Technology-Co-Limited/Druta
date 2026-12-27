@@ -18,7 +18,7 @@ dc_status DC_CALL caps(dc_gpu*,dc_capabilities* out){out->mem_clock_count=1;out-
 struct Mock:TimingTransport {
     uint32_t words[2]={0xA5A51234,0xCAFE3456};unsigned writes=0,reads=0,previews=0,saves=0;
     bool held=false,changed=false,process_pending=false,change_unknown=false,fail_dump=false,malformed_save=false;
-    std::string fail_preview,fail_launch,fail_write,pending_field,throw_field;
+    std::string fail_preview,fail_launch,fail_write,pending_field,throw_field,ignored;
     // Range warnings: any value below `typical_low` and any halving. `strict`
     // refuses a warned commit without --force, as nvtune 1.0.0 did.
     uint32_t typical_low=0;bool halving=false,lists_force=false,strict=false,preview_option=true;std::string other_warning;
@@ -53,7 +53,7 @@ struct Mock:TimingTransport {
             }else{CHECK(op==TimingCommand::commit&&commit==preview_option);commits.push_back(f+"="+std::to_string(value)+(forced?" --force":""));
                 if(strict&&!warned.empty()&&!forced){r.exit_code=2;r.output="refused: warnings outstanding";return r;}
                 if(f==fail_launch){r.launched=false;r.error="launch failed";return r;}
-                ++writes;words[index]=target;if(change_unknown)words[1]^=0x100000;
+                ++writes;if(f!=ignored)words[index]=target;if(change_unknown)words[1]^=0x100000;
                 if(f==throw_field)throw std::runtime_error("transport exception after dispatch");
                 if(f==fail_write)r.exit_code=1;if(f==pending_field)process_pending=true;
             }
@@ -96,7 +96,7 @@ int main(){
     const auto pending_reads=m.reads;CHECK(!service.restore(*result.undo).ok&&m.reads==pending_reads);
     m.process_pending=false;m.pending_field.clear();CHECK(service.restore(*result.undo).ok);
     plan=service.preview(requests);m.change_unknown=true;result=service.apply(plan);
-    CHECK(!result.ok&&result.undo&&result.message.find("unselected")!=std::string::npos);m.change_unknown=false;
+    CHECK(!result.ok&&result.undo&&result.message.find("Other register bits changed")!=std::string::npos);m.change_unknown=false;
     CHECK(service.restore(*result.undo).ok); // only selected fields restored; changed unknown bits stay
     plan=service.preview(requests);m.changed=true;const auto helper_writes=m.writes;CHECK(!service.apply(plan).ok&&m.writes==helper_writes);
     CHECK(!service.preview_initial().ok&&m.writes==helper_writes); // old initial cannot cross helper identity
@@ -159,5 +159,13 @@ int main(){
     {   Mock t;t.preview_option=false;t.lists_force=true;t.typical_low=20;t.strict=true;TimingsService s(api,reinterpret_cast<dc_gpu*>(1),gpu_id,t);
         CHECK(!s.apply(s.preview({{"A",10}})).ok&&t.commits==std::vector<std::string>{"A=10"}&&t.writes==0);
         CHECK(s.apply(s.preview({{"A",10}}),{},TimingRange::user_override).ok&&t.commits.back()=="A=10 --force");}
+    // A failed write names the field, what was read back, and what became of the others.
+    for(const std::string field:{"A","B","C"}){Mock t;t.ignored=field;TimingsService s(api,reinterpret_cast<dc_gpu*>(1),gpu_id,t);
+        const auto r=s.apply(s.preview({{"A",60},{"B",25},{"C",80}}));const auto has=[&](const char* part){return r.message.find(part)!=std::string::npos;};
+        CHECK(!r.ok&&r.undo&&has("Dropped: the hardware ignored the write")&&!has("selected/unselected"));
+        if(field=="A")CHECK(has("A: asked 60, was 52, reads 52")&&!has("Landed")&&has("Not sent: B, C"));
+        if(field=="B")CHECK(has("B: asked 25, was 18, reads 18")&&has("Landed: A.")&&has("Not sent: C"));
+        if(field=="C")CHECK(has("Landed: A, B.")&&!has("Not sent"));
+        t.ignored.clear();CHECK(s.restore(*r.undo).ok&&t.words[0]==0xA5A51234);}
     std::printf("timings_batch_service_test: %u checks passed\n",checks);
 }

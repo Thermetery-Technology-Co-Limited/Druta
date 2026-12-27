@@ -43,6 +43,8 @@ Click its icon to open the window.
   separate voltage controller, and combined, fan and rail profiles, are only applied
   by hand. A clock offset that this card
   accepts only after a test in the same session cannot be loaded at startup.
+- It is skipped when Druta cannot save a complete Undo point first, for example on
+  a full disk.
 - If the driver does not answer yet, Druta tries again for a minute.
 - **Profile actions > Disable startup profile** removes the task even if the file
   or the card is gone.

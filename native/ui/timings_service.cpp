@@ -481,7 +481,20 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
         const auto after=capture_locked(api_,gpu_,target_,transport_);
         const auto checked=make_plan(after,step.field,step.value,transport_.token());
         if(!run_ok(write)||!preserved(guarded,after,step)||!same_field_plan(step,checked,false)){
-            result.message="Timing transaction failed or selected/unselected bits changed; selected restore retained";return result;}
+            // What became of each field: this one, those before it and those never sent.
+            std::string text=step.field+": asked "+std::to_string(step.value)+", was "+std::to_string(step.prior);
+            if(checked.ok)text+=", reads "+std::to_string(checked.prior);
+            if(!checked.ok||!same_band(guarded,after))text+=". The readback could not confirm it: "+(after.ok?std::string("the memory clock state changed"):after.message);
+            else if(!run_ok(write))text+=". Refused or failed: nvtune reported an error";
+            else if(preserved(guarded,after,TimingPlan{}))text+=". Dropped: the hardware ignored the write";
+            else if(checked.prior==step.value)text+=". Other register bits changed as well";
+            else text+=". The register holds neither value";
+            std::string landed,unsent;const auto add=[](std::string& list,const std::string& name){list+=(list.empty()?"":", ")+name;};
+            bool later=false;for(const auto& field:fresh.fields){if(field.field==step.field){later=true;continue;}
+                if(field.value==field.prior)continue;add(later?unsent:landed,field.field);}
+            if(!landed.empty())text+=". Landed: "+landed;
+            if(!unsent.empty())text+=". Not sent: "+unsent;
+            result.message=text+". Undo timing write puts back what was sent";return result;}
         current=after;
     }
     const auto final=make_batch(current,requests(plan),transport_.token());

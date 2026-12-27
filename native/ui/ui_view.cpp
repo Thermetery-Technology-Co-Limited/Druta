@@ -2480,10 +2480,18 @@ void firmware_timing_panel(ViewState& state) {
     const auto table=s.data.pascal_clocks;
     const auto sample=table&&s.data.pascal_clock_fresh?table->timing_sample:std::nullopt;
     auto& draft=state.firmware_timings;
-    if(draft.generation!=s.generation || draft.source!=table) {
+    if(draft.generation!=s.generation) {
         draft={};
         draft.generation=s.generation;
+    }
+    if(draft.source!=table) {
+        // Another read of the same card: the typed values stay, and are reviewed again against it.
         draft.source=table;
+        draft.reviewing=false;
+        if(sample)for(const auto& field:table->timing_fields) {
+            const auto change=draft.changes.find(field.domain);
+            if(change!=draft.changes.end() && change->second==field.current)draft.changes.erase(change);
+        }
     }
     ImGui::TextWrapped(tr("Read the selected GPU at P0 to locate its memory timing row. "
                        "This path uses the NVIDIA driver and works without nvtune."));

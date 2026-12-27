@@ -479,6 +479,12 @@ void firmware_timing_page(Presentation presentation) {
           intents[0].clock_edits[1].timing_sample==table->timing_sample,
           "Explicit Apply carries the two reviewed fields and their original P0 fingerprint");
     state.power_weights_intents.clear();
+    // Refused: the card had left P0. The read it asks for brings a new table; the typed values stay.
+    live->data.pascal_clock_fresh=false;frame(state);
+    auto reread=std::make_shared<PascalClockTable>(*table);reread->timing_fields[0].current=29;
+    live->data.pascal_clocks=reread;live->data.pascal_clock_fresh=true;frame(state);
+    check(!draft.reviewing && !draft.changes.count(PascalClockDomain::tfaw) &&
+          draft.changes.at(PascalClockDomain::trfc)==311,"A new read keeps typed timings and drops the ones already set");
     click("Discard timing changes");
     check(draft.changes.empty() && !draft.reviewing,"Discard clears all proposed firmware changes");
     draft.changes[PascalClockDomain::trfc]=312;

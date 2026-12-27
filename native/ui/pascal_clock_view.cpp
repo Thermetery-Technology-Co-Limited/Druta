@@ -106,9 +106,9 @@ PascalClockApply PascalClockViewState::confirm(const PascalClockTable* table, bo
         return {};
     }
     const bool arm = arm_safe_mode && has_ratio_edit();
-    PascalClockApply output{std::move(drafts), arm};
-    discard();
-    return output;
+    // The drafts stay until the clocks read back: a success restarts Druta, and a refused Apply is sent again from them.
+    reviewing = arm_safe_mode = false;
+    return {drafts, arm};
 }
 
 namespace {
@@ -230,7 +230,13 @@ PascalClockApply draw_pascal_clock_sliders(PascalClockViewState& state, const Pa
     PascalClockApply confirmed;
     state.sync(generation);
     ImGui::PushID("PascalClockSliders");
-    if (table && table->ok) draw_controls(state, *table, edit_enabled, reference);
+    if (table && table->ok) {
+        state.drafts.erase(std::remove_if(state.drafts.begin(), state.drafts.end(), [&](const PascalClockEdit& draft) {
+            const auto row = matching_row(table->fields, draft.domain, draft.pstate);
+            return row != table->fields.end() && row->current == draft.value;
+        }), state.drafts.end());
+        draw_controls(state, *table, edit_enabled, reference);
+    }
     if (!state.drafts.empty()) {
         const bool current = state.current(table);
         const bool can_apply = current && edit_enabled && apply_enabled;

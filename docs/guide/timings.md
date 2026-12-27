@@ -73,8 +73,9 @@ Nanoseconds are shown only when the memory type and its clock divisor are known.
 4. Press **Apply to memory controller**. Druta checks the memory clock again
    first; a reading taken earlier does not permit a write at idle.
 
-Every field is reported as **landed**, **dropped** (the hardware ignored it),
-**refused** (nvtune declined) or **failed**.
+Fields are written one by one. If one is **dropped** (the hardware ignored it),
+**refused** by nvtune or cannot be confirmed, Druta stops there, shows its asked
+and read values and lists the fields that **landed** and those **not sent**.
 
 If nvtune warns that a value is outside its usual range or less than half of the
 present one, nothing is written. **Write despite range warnings** allows exactly
@@ -93,7 +94,8 @@ If nvtune does not know the chip, Druta shows raw registers only.
 **Save timing profile...** stores the decoded fields together with your staged
 edits. **Load timing profile...** accepts Druta profiles and nvtune's `fields`
 files. It only stages values; preview and apply them as usual. A raw `nvtune save
--o` backup is for nvtune's own restore and is refused.
+-o` backup is for nvtune's own restore and is refused. A profile loads only at the
+memory clock and offset it was saved at.
 
 ## Pascal BIOS memory timing
 
