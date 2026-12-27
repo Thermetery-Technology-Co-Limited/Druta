@@ -318,17 +318,17 @@ void classic_menus(){
     check(v.presentation==Presentation::classic,"a new view starts in Verbose");
     v.planner_api.deflatten=menu_deflatten;v.planner_api.predict=menu_predict;
     auto text=frame(v);
-    check(has(text,"Skin")&&has(text,"Select saved profile")&&has(text,"Profile actions")&&!has(text,"Save profile...")
+    check(has(text,"Layout")&&has(text,"Select saved profile")&&has(text,"Profile actions")&&!has(text,"Save profile...")
         &&!has(text,"Always refresh")&&!has(text,"Session-only tuning"),
         "Classic shows the profile selector and actions alongside its regular controls");
     check(text.find("Select saved profile")<text.find("Reset controls")&&text.find("Profile actions")<text.find("Max it"),
         "the profile selector and actions are drawn before Reset controls and Max it");
     v.drafts[0].value=37.5;v.drafts[0].dirty=true;
     auto* skin=open_menu(v,"##presentation");
-    check(skin!=nullptr,"the Skin dropdown opens directly from the Verbose bar");
+    check(skin!=nullptr,"the Layout dropdown opens directly from the Verbose bar");
     if(skin){ImGui::ActivateItemByID(skin->GetID("Focused"));frame(v);}
     check(v.presentation==Presentation::focused&&v.drafts[0].dirty&&v.drafts[0].value==37.5
-        &&v.commands.empty()&&!v.select_slot,"the Skin dropdown changes layout and preserves the session and edits");
+        &&v.commands.empty()&&!v.select_slot,"the Layout dropdown changes layout and preserves the session and edits");
     close_menus(v);
     skin=open_menu(v,"##presentation");
     check(skin!=nullptr,"Focused has the same dropdown");

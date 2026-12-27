@@ -15,7 +15,7 @@ Pick the card at the top. Moving a slider or typing a value only stages it. The 
 when you press **Apply** beside it. **Undo last write** puts back what the last write
 changed, and **Reset controls** returns the ordinary controls to stock.
 
-**Skin** switches between **Verbose (Classic)**, with everything on a few dense tabs, and
+**Layout** switches between **Verbose (Classic)**, with everything on a few dense tabs, and
 **Focused**, with one page per task. The list beside it selects the language. Files to start
 from are beside the program:
 [skins](https://github.com/Thermetery-Technology-Co-Limited/Druta/blob/main/native/ui/THEMES.md) and

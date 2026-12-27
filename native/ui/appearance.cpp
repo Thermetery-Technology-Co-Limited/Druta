@@ -85,11 +85,11 @@ void draw_appearance(ViewState& state) {
     const float skin_width = std::max(10.0f * em, ImGui::CalcTextSize(tr("Verbose (Classic)")).x
         + ImGui::GetFrameHeight() + ImGui::GetStyle().FramePadding.x * 2);
     const float language_width = 7.4f * em;
-    const float total = skin_width + language_width + ImGui::CalcTextSize(tr("Skin")).x + gap * 3;
+    const float total = skin_width + language_width + ImGui::CalcTextSize(tr("Layout")).x + gap * 3;
     const float right = ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x;
     if (right - ImGui::GetCursorPosX() < total) {
         if (ImGui::BeginMenu(tr("View"))) {
-            ImGui::TextUnformatted(tr("Skin"));
+            ImGui::TextUnformatted(tr("Layout"));
             skin_picker(state, skin_width);
             language_picker(state.appearance, skin_width);
             ImGui::EndMenu();
@@ -97,7 +97,7 @@ void draw_appearance(ViewState& state) {
         return;
     }
     ImGui::SetCursorPosX(right - total + gap);
-    ImGui::TextUnformatted(tr("Skin"));
+    ImGui::TextUnformatted(tr("Layout"));
     skin_picker(state, skin_width);
     language_picker(state.appearance, language_width);
 }

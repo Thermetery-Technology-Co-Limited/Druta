@@ -27,7 +27,7 @@ Druta is an independent, unofficial tool; see
 [all versions and release notes](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases)
 
 Druta is one program file, `druta-ui.exe`. There is nothing to install: start it and pick
-your card. Choose **Skin → Focused** for a responsive dashboard with live readings and a
+your card. Choose **Layout → Focused** for a responsive dashboard with live readings and a
 voltage/frequency curve beside the tuning controls.
 
 ## System requirements

@@ -28,7 +28,7 @@ opens a second window and leaves the hold alone.
 
 ## Layouts, skins and languages
 
-The **Skin** dropdown switches between **Verbose (Classic)**, the default with
+The **Layout** dropdown switches between **Verbose (Classic)**, the default with
 everything on a few dense tabs, and **Focused**, with one page per task. Both
 show the same session, drafts and undo history. **Load custom skin...** loads a
 colour file ([how to write one](../../native/ui/THEMES.md)); **Default colors**

@@ -5,7 +5,7 @@ and **Verbose (Classic)**. Switching skins leaves your GPU settings alone.
 
 ## Try a skin
 
-1. Open the **Skin** dropdown in Druta. In a small window, look under **View**.
+1. Open the **Layout** dropdown in Druta. In a small window, look under **View**.
 2. Choose **Load custom skin...** and open [example.druta-theme](example.druta-theme)
    from the folder that contains `druta-ui.exe`.
 3. Try both layouts. To go back to the original colors, choose **Default colors**.
