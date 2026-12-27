@@ -189,13 +189,20 @@ void catalog_restore_whole_preflight(){Fake x;VoltageTablesService s(api(),x.gpu
     const auto plan=s.preview({request(s,0,0,5000),request(s,1,1,6000)});VoltageTablesReceipt receipt;
     check(s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok,"whole-restore preflight fixture issues both selected fields");
     x.set(0,0,7777);const auto sets=x.sets;
-    check(!s.restore(receipt).ok&&x.sets==sets&&x.value(0,0)==7777&&x.value(1,1)==6000&&s.state().recovery_pending,
+    check(!s.restore(receipt).ok&&x.sets==sets&&x.value(0,0)==7777&&x.value(1,1)==6000&&!s.state().recovery_pending,
         "conflict in earlier issued field prevents every restoration SET, including the reverse-first peer");
-    check(!s.recover().ok&&x.sets==sets&&x.value(1,1)==6000,"repeated recovery retains whole conflicting receipt without partial mutation");
+    check(!s.restore(receipt).ok&&x.sets==sets&&x.value(1,1)==6000,"repeated restore retains whole conflicting receipt without partial mutation");
     x.set(0,0,5000);check(s.restore(receipt).ok&&s.verify(receipt,true).ok&&x.value(0,0)==1000&&x.value(1,1)==2111,
         "after conflict resolves, retained receipt restores both selected originals with fresh final verification");
+}
+void refused_undo(){Fake x;VoltageTablesService s(api(),x.gpu(),x.id);s.read(1);
+    check(s.apply(request(s,0,0,5000)).ok,"Undo conflict fixture applies");x.set(0,0,7000);const auto sets=x.sets;
+    const auto refused=s.undo();
+    check(!refused.ok&&!refused.may_have_changed&&x.sets==sets&&!s.state().recovery_pending&&s.state().undo_available&&s.state().rows[0].writable,
+        "Undo refused before any SET leaves the other requests editable");
+    x.set(0,0,5000);check(s.undo().ok&&x.value(0,0)==1000,"Undo works once the conflict is gone");
 }
 void history_boundary(){Fake x;VoltageTablesService s(api(),x.gpu(),x.id);s.read(1);int calls=0;bool fail_history=false;s.set_history_callback([&]{++calls;if(fail_history)throw std::runtime_error("history refused");});
  auto same=request(s,0,0,1000);check(s.apply(same).ok&&calls==0&&x.sets==0,"No-op table request skips history and SET");x.admission=false;auto desired=request(s,0,0,1100);check(!s.apply(desired).ok&&calls==0&&x.sets==0,"Closed admission skips history");x.admission=true;check(s.apply(desired).ok&&calls==1&&x.sets==1,"Changed request captures once before SET");auto second=request(s,0,0,1200);fail_history=true;check(!s.apply(second).ok&&calls==2&&x.sets==1&&s.state().undo_available,"History failure blocks SET and preserves Undo");check(s.undo().ok&&x.value(0,0)==1000&&calls==2,"Undo bypasses history callback");}
 }
-int main(){history_boundary();normal();inventory_detail();qualification();recovery();profiles();exchange_profiles();nvapi_only();catalog_transactions();catalog_qualification();catalog_partial();catalog_chain_and_exceptions();catalog_publication();catalog_restore_whole_preflight();std::printf("Voltage tables service: %d failures\n",failures);return failures?1:0;}
+int main(){history_boundary();normal();inventory_detail();qualification();recovery();profiles();exchange_profiles();nvapi_only();catalog_transactions();catalog_qualification();catalog_partial();catalog_chain_and_exceptions();catalog_publication();catalog_restore_whole_preflight();refused_undo();std::printf("Voltage tables service: %d failures\n",failures);return failures?1:0;}

@@ -273,7 +273,8 @@ struct VoltageTablesService::Impl {
         for(const auto& record:records)if(!(current.present&(1u<<record.key.rail))||binding(current,record.key.rail)!=record.binding
             ||signed_word(current.public_rows[record.key.rail],public_at(record.key.rail,record.key.field))!=(original?record.before:record.after))fail("Selected request or binding differs from transaction readback");
     }
-    bool repair(std::vector<Record>& records,std::string& message){
+    // wrote: a SET was issued. A repair refused before that leaves nothing to recover.
+    bool repair(std::vector<Record>& records,std::string& message,bool* wrote=nullptr){
         // Reject any already-visible conflict before restoring even one peer.
         // Per-step checks below still guard changes after this whole preflight.
         try{const auto before=sample();publish(before);
@@ -289,7 +290,9 @@ struct VoltageTablesService::Impl {
             const auto actual=signed_word(now.public_rows[record.key.rail],public_at(record.key.rail,record.key.field));
             if(actual!=record.before&&actual!=record.after)fail("Selected request replaced externally; no restoration issued");
             if(actual!=record.before){Snapshot after;bool issued=false;std::string why;
-                if(!write(now,record.key,record.before,after,issued,why)){
+                const bool written=write(now,record.key,record.before,after,issued,why);
+                if(wrote)*wrote|=issued;
+                if(!written){
                     // An accepted-but-failed restoration is verified on the
                     // next explicit recovery; never retry the SET here.
                     message=why;return false;
@@ -379,10 +382,10 @@ VoltageTablesResult VoltageTablesService::restore(const VoltageTablesReceipt& re
     if(!receipt.state||receipt.state->session!=p.session||receipt.state->issued.empty()){result.message="Voltage table receipt belongs to another service session or has no issued requests";return result;}
     const bool active=p.external.lock()==receipt.state;
     if(!p.recovery.empty()&&!active){result.message="Resolve another selected recovery before restoring this receipt";return result;}
-    auto records=receipt.state->issued;std::string why;result.may_have_changed=true;result.ok=p.repair(records,why);result.rollback_verified=result.ok;
+    auto records=receipt.state->issued;std::string why;bool wrote=false;result.may_have_changed=true;result.ok=p.repair(records,why,&wrote);result.rollback_verified=result.ok;
     if(active){if(result.ok){p.undo=receipt.state->previous_undo;p.recovery.clear();p.previous_undo.clear();p.external=receipt.state->previous_external;}
-        else{p.recovery=receipt.state->issued;p.previous_undo=receipt.state->previous_undo;}}
-    result.message=result.ok?"Issued selected requests restored; earlier Undo preserved":"Selected catalog restoration pending: "+why;
+        else if(wrote||!p.recovery.empty()){p.recovery=receipt.state->issued;p.previous_undo=receipt.state->previous_undo;}}
+    result.message=result.ok?"Issued selected requests restored; earlier Undo preserved":(p.recovery.empty()?"Undo refused: ":"Selected catalog restoration pending: ")+why;
     p.data.message=result.message;p.flags();return result;
 }
 VoltageTablesResult VoltageTablesService::apply(const VoltageTableRequest& request){return apply(std::vector<VoltageTableRequest>{request});}
@@ -422,8 +425,9 @@ VoltageTablesResult VoltageTablesService::recover(uint32_t families){auto& p=*im
 }
 VoltageTablesResult VoltageTablesService::undo(uint32_t families){auto& p=*impl_;if(families!=1){if(families==2&&p.offsets)return p.offset_result(p.offsets->undo());return {false,false,false,"Select one available voltage family for Undo"};}if(!p.recovery.empty())return recover();if(auto receipt=p.external.lock())return restore({receipt});VoltageTablesResult result;Guard guard(p.api.transport,p.gpu);
     if(!guard.held){result.message="GPU lock unavailable";return result;}if(p.undo.empty()){result.message="No voltage request Undo";return result;}
-    p.recovery=p.undo;p.previous_undo.clear();p.undo.clear();result.may_have_changed=true;std::string why;result.ok=p.repair(p.recovery,why);
-    result.message=result.ok?"Prior selected requests restored; current unselected fields preserved":"Selected Undo recovery pending: "+why;p.data.message=result.message;p.flags();return result;
+    const auto saved=p.undo;p.recovery=saved;p.previous_undo.clear();p.undo.clear();std::string why;bool wrote=false;result.ok=p.repair(p.recovery,why,&wrote);result.may_have_changed=wrote;
+    if(!result.ok&&!wrote){p.undo=saved;p.recovery.clear();}
+    result.message=result.ok?"Prior selected requests restored; current unselected fields preserved":(wrote?"Selected Undo recovery pending: ":"Undo refused: ")+why;p.data.message=result.message;p.flags();return result;
 }
 VoltageTablesResult VoltageTablesService::restore_initial(const VoltageTableKey& key){auto& p=*impl_;const auto found=std::find_if(p.data.rows.begin(),p.data.rows.end(),[&](const auto& row){return row.key==key;});
     if(key.family==VoltageTableFamily::offsets){if(!p.offsets)return {false,false,false,"Installed offset writer unavailable"};return p.offset_result(p.offsets->restore_initial({key.rail,static_cast<VbiosVoltageRole>(key.field)}));}

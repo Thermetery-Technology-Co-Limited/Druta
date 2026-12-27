@@ -248,7 +248,7 @@ struct PowerSavingService::Impl {
                     try{profiler_control(0xB0CC0301,{UINT32_MAX,0x40,UINT32_MAX},issued);profiler_requested=true;}
                     catch(...){profiler_requested=issued;throw;}
                 }else{profiler_control(0xB0CC0302,{0xC0},issued);profiler_requested=false;}}
-                else if(f==PowerSavingFamily::individual){owner.attempted=true;if(!request.value){check(!owner.release_attempted,"A release was already attempted; never decrement twice");owner.release_attempted=true;}set_attribute(before,3,0x37,request.value?0u:1u,issued);}
+                else if(f==PowerSavingFamily::individual){owner.attempted=true;if(!request.value){check(!owner.release_attempted,"A release was already attempted; never decrement twice");owner.release_attempted=true;}else owner.release_attempted=false;set_attribute(before,3,0x37,request.value?0u:1u,issued);}
                 else if(f==PowerSavingFamily::adaptive)set_attribute(before,4,10,request.value,issued);
                 else if(f==PowerSavingFamily::idle_threshold)set_attribute(before,3,0x3A,request.value,issued);
                 else{if(!request.value){check(!owner.release_attempted,"A DIFR release was already attempted");owner.release_attempted=true;}const Words payload{request.value?1u:2u};const auto response=call(0x20802801,payload,before.transport,&issued);check(response==payload,"DIFR acknowledgement changed request");}

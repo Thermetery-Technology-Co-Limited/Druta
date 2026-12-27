@@ -63,6 +63,11 @@ void independent_cases(){reset();auto* gpu=reinterpret_cast<dc_gpu*>(1);auto mis
  reset();VoltageOffsetsService foreign(api(),gpu,identity);req=request(foreign,0,-1000);auto plan=foreign.preview({req});corrupt_unknown=true;CHECK(!foreign.apply_profile(plan).ok&&foreign.state().recovery_pending);corrupt_unknown=false;const auto before=sets;CHECK(!foreign.recover().ok&&sets==before);snapshot.equations.control[0x600]^=1;CHECK(foreign.recover().ok&&value(6)==0);
  reset();VoltageOffsetsService noop(api(),gpu,identity);auto noop_request=request(noop,0,0);plan=noop.preview({noop_request});snapshot.scaffold.heads[0].value_uv=1000;for(const auto offset:{4u,8u,16u})number(snapshot.equations.control,0x408+6*0x80+offset,1000);CHECK(!noop.verify(plan).ok&&sets==0);
 }
+void unrelated_changes(){auto* gpu=reinterpret_cast<dc_gpu*>(1);
+ for(const bool failed:{false,true}){reset();VoltageOffsetsService service(api(),gpu,identity);const auto edit=request(service,1,10000);fail_at=failed?1:0;CHECK(service.apply(edit).ok!=failed);fail_at=0;
+  const auto clocks=snapshot.retained.clock_requests;snapshot.retained.clock_requests={6,8};CHECK(clocks!=snapshot.retained.clock_requests);
+  CHECK((failed?service.recover():service.undo()).ok&&value(7)==0&&!service.state().recovery_pending&&service.read().rows[1].writable);}
+}
 void history_boundary(){reset();auto* gpu=reinterpret_cast<dc_gpu*>(1);VoltageOffsetsService service(api(),gpu,identity);int history=0;bool reject=false;service.set_history_callback([&]{++history;if(reject)throw std::runtime_error("history refused");});auto same=request(service,0,0);CHECK(service.apply(same).ok&&history==0&&sets==0);auto first=request(service,0,-1000);CHECK(service.apply(first).ok&&history==1&&sets==1);auto next=request(service,0,-2000);reject=true;CHECK(!service.apply(next).ok&&history==2&&sets==1&&service.state().undo_available);CHECK(service.undo().ok&&value(6)==0&&history==2);}
 }
-int main(){history_boundary();run();independent_cases();std::printf("Signed voltage offsets: %u checks passed\n",checks);return 0;}
+int main(){history_boundary();unrelated_changes();run();independent_cases();std::printf("Signed voltage offsets: %u checks passed\n",checks);return 0;}
