@@ -25,19 +25,21 @@ const dc_vf_point* find(const std::vector<dc_vf_point>& points, std::uint32_t in
     const auto it = std::find_if(points.begin(), points.end(), [index](const auto& p) { return p.idx == index; });
     return it == points.end() ? nullptr : &*it;
 }
-bool same_curve(const std::vector<dc_vf_point>& a, const std::vector<dc_vf_point>& b, std::uint32_t div) {
+// The driver evaluates the clocks again with temperature. The points and the requests are what an edit is measured from.
+bool same_curve(const std::vector<dc_vf_point>& a, const std::vector<dc_vf_point>& b) {
     if (a.size() != b.size()) return false;
     for (const auto& p : a) {
         const auto* q = find(b, p.idx);
-        if (!q || p.volt_mv != q->volt_mv || p.delta_khz != q->delta_khz ||
-            p.freq_mhz - static_cast<double>(p.delta_khz) / (1000.0 * div) !=
-            q->freq_mhz - static_cast<double>(q->delta_khz) / (1000.0 * div)) return false;
+        if (!q || p.volt_mv != q->volt_mv || p.delta_khz != q->delta_khz) return false;
     }
     return true;
 }
 void set_delta(dc_vf_point& point, const dc_vf_point& base, std::int32_t value, std::uint32_t div) {
     point.delta_khz = value;
     point.freq_mhz = base.freq_mhz + (static_cast<double>(value) - base.delta_khz) / (1000.0 * div);
+}
+void follow_clocks(std::vector<dc_vf_point>& points, const std::vector<dc_vf_point>& now, std::uint32_t div) {
+    for (auto& p : points) if (const auto* base = find(now, p.idx)) set_delta(p, *base, p.delta_khz, div);
 }
 }
 void CurveDraft::observe(std::uint64_t generation, const std::vector<dc_vf_point>& points, bool fresh, std::uint32_t freq_div) {
@@ -57,15 +59,21 @@ void CurveDraft::observe(std::uint64_t generation, const std::vector<dc_vf_point
         baseline_ = draft_ = points; baseline_div_ = freq_div;
         status_ = "Curve ready";
     } else if (dirty() || diverged_ || gesture_) {
-        if (baseline_div_ != freq_div || !same_curve(baseline_, points, baseline_div_)) diverged_ = true;
+        if (baseline_div_ != freq_div || !same_curve(baseline_, points)) diverged_ = true;
+        else if (!diverged_) follow(points);
         status_ = diverged_ ? "Hardware curve changed; revert to rebase before applying" : "Draft ready";
     } else {
-        const bool unchanged = baseline_div_ == freq_div && same_curve(baseline_, points, baseline_div_);
+        const bool unchanged = baseline_div_ == freq_div && same_curve(baseline_, points);
+        if (keep_history_ && unchanged) follow(points);
         baseline_ = draft_ = points; baseline_div_ = freq_div;
         if (!keep_history_ || !unchanged) { edits_.clear(); redo_.clear(); }
         gesture_ = false;
         status_ = "Curve ready";
     }
+}
+void CurveDraft::follow(const std::vector<dc_vf_point>& points) {
+    follow_clocks(baseline_, points, baseline_div_); follow_clocks(draft_, points, baseline_div_);
+    for (auto* history : {&edits_, &redo_}) for (auto& edit : *history) follow_clocks(edit.points, points, baseline_div_);
 }
 bool CurveDraft::stage_khz(std::uint32_t index, double value, const std::string& label) {
     if (!std::isfinite(value) || std::trunc(value) != value ||
@@ -161,7 +169,7 @@ bool CurveDraft::revert_undoable() {
     status_ = "Draft reverted"; return true;
 }
 bool CurveDraft::accept_applied() {
-    if (!fresh_ || gesture_ || baseline_div_ != latest_div_ || !same_curve(draft_, latest_, baseline_div_)) return false;
+    if (!fresh_ || gesture_ || baseline_div_ != latest_div_ || !same_curve(draft_, latest_)) return false;
     if (!revert()) return false;
     status_ = "Applied curve verified"; return true;
 }

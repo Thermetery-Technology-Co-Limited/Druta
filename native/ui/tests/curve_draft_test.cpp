@@ -84,10 +84,19 @@ int main() {
     CHECK(!draft.can_apply());
     CHECK(draft.revert() && draft.baseline()[0].volt_mv == 851);
     CHECK(draft.stage_khz(9, 2));
+    // Only the evaluated clock moved, as with temperature: the edit stays and its preview follows.
+    const double previewed = draft.draft()[0].freq_mhz;
     changed[0] = point(9, 851, 1501, 10000);
     draft.observe(1, changed, true, 1);
-    CHECK(!draft.can_apply());
-    CHECK(draft.revert());
+    CHECK(draft.can_apply() && draft.changes().size() == 1 && draft.changes()[0].delta_khz == 2);
+    CHECK(draft.baseline()[0].freq_mhz == changed[0].freq_mhz && draft.draft()[0].freq_mhz != previewed);
+    CHECK(std::abs(draft.draft()[0].freq_mhz - (changed[0].freq_mhz + (2 - 10000) / 1000.0)) < 1e-9);
+    CHECK(draft.undo_edit() && !draft.dirty() && draft.draft()[0].freq_mhz == changed[0].freq_mhz && draft.redo_edit());
+    // The same for a verified Apply whose neighbour the driver evaluated differently.
+    auto applied = changed; applied[0].delta_khz = 2; applied[1].freq_mhz += 15;
+    draft.observe(1, applied, true, 1);
+    CHECK(draft.accept_applied() && !draft.dirty());
+    draft.observe(1, changed, true, 1);
     auto duplicate = points; duplicate[1].idx = duplicate[0].idx;
     CHECK(draft.stage_khz(9, 3));
     draft.observe(1, duplicate, true, 1);

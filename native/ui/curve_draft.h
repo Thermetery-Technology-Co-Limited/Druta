@@ -56,6 +56,7 @@ public:
 private:
     struct Edit { std::vector<dc_vf_point> points; std::string label; };
     void remember_edit(const std::string& label = {});
+    void follow(const std::vector<dc_vf_point>& points); // same requests, newly evaluated clocks
     std::uint64_t generation_ = 0;
     bool initialized_ = false, fresh_ = false, diverged_ = false, keep_history_ = false;
     std::uint32_t baseline_div_ = 0, latest_div_ = 0;

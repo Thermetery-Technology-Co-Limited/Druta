@@ -55,7 +55,8 @@ voltage. The checkbox for it is never remembered.
 ## What the driver does to a curve
 
 - **Clock step.** Offsets are kept in the card's own step, 15 MHz on many cards.
-  **Re-phase** rounds your curve to it without writing. Apply does the same.
+  **Re-phase** rounds every point of your curve to it. Nothing is written until
+  you press Apply.
 - **Slope.** On a TITAN RTX two neighbouring offsets could not differ by more
   than 45 MHz; the driver raised the lower one. Druta applies this rule in its
   preview.
