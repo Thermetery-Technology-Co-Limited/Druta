@@ -306,7 +306,7 @@ TimingPlan TimingsService::preview(const std::string& field,uint32_t value) {
     auto h=transport_.run(TimingCommand::help,"","",0,false,false);if(!run_ok(h)||!contract(h.output).valid){p.message="Unrecognized helper command contract";return p;}
     auto snap=capture_locked(api_,gpu_,target_,transport_);remember_initial(snap,transport_.token());return make_plan(snap,field,value,transport_.token());
 }
-namespace {std::string failed_write(const TimingPlan&,const TimingPlan&,const TimingSnapshot&,const TimingSnapshot&,bool);}
+namespace {std::string failed_write(const TimingPlan&,const TimingPlan&,const TimingSnapshot&,const TimingSnapshot&,const TimingProcessResult&);}
 TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<void(const TimingPlan&)>& before_write,TimingRange range) {
     TimingResult result;if(!plan.ok){result.message="Preview is invalid";return result;}
     Guard g(api_,gpu_);if(!g.held){result.message="GPU lock unavailable";return result;}
@@ -336,7 +336,7 @@ TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<vo
         after.pstate_after==guarded.pstate_after&&after.offset_before==guarded.offset_before&&
         after.offset_after==guarded.offset_after&&row!=after.broadcast.end()&&row->value==plan.target_word;
     result.message=result.ok?"Selected timing request and preserved register bits read back exactly":
-        failed_write(plan,make_plan(after,plan.field,plan.value,transport_.token()),guarded,after,run_ok(write))+(result.undo?". Undo timing write puts back what was sent":"");
+        failed_write(plan,make_plan(after,plan.field,plan.value,transport_.token()),guarded,after,write)+(result.undo?". Undo timing write puts back what was sent":"");
     return result;
 }
 TimingResult TimingsService::restore(const TimingPlan& undo) {
@@ -399,13 +399,15 @@ bool preserved(const TimingSnapshot& before,const TimingSnapshot& after,const Ti
         if(now==after.broadcast.end()||now->value!=(old.name==step.reg?step.target_word:old.value))return false;}
     return true;
 }
-std::string failed_write(const TimingPlan& step,const TimingPlan& checked,const TimingSnapshot& before,const TimingSnapshot& after,bool accepted){
+std::string failed_write(const TimingPlan& step,const TimingPlan& checked,const TimingSnapshot& before,const TimingSnapshot& after,const TimingProcessResult& write){
+    if(!write.launched)return step.field+": not sent. "+process_error("nvtune",write);
     std::string text=step.field+": asked "+std::to_string(step.value)+", was "+std::to_string(step.prior);
     if(checked.ok)text+=", reads "+std::to_string(checked.prior);
     if(!checked.ok||!same_band(before,after))return text+". The readback could not confirm it: "+(after.ok?std::string("the memory clock state changed"):after.message);
-    if(!accepted)return text+". Refused or failed: nvtune reported an error";
+    if(!run_ok(write))return text+". "+process_error("Refused or failed",write);
     if(preserved(before,after,TimingPlan{}))return text+". Dropped: the hardware ignored the write";
     if(checked.prior==step.value)return text+". Other register bits changed as well";
+    if(checked.prior==step.prior)return text+". The value stayed, but other register bits changed";
     return text+". The register holds neither value";
 }
 }
@@ -493,13 +495,13 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
         const auto checked=make_plan(after,step.field,step.value,transport_.token());
         if(!run_ok(write)||!preserved(guarded,after,step)||!same_field_plan(step,checked,false)){
             // What became of each field: this one, those before it and those never sent.
-            std::string text=failed_write(step,checked,guarded,after,run_ok(write));
+            std::string text=failed_write(step,checked,guarded,after,write);
             std::string landed,unsent;const auto add=[](std::string& list,const std::string& name){list+=(list.empty()?"":", ")+name;};
             bool later=false;for(const auto& field:fresh.fields){if(field.field==step.field){later=true;continue;}
                 if(field.value==field.prior)continue;add(later?unsent:landed,field.field);}
             if(!landed.empty())text+=". Landed: "+landed;
             if(!unsent.empty())text+=". Not sent: "+unsent;
-            result.message=text+". Undo timing write puts back what was sent";return result;}
+            result.message=text+(result.may_have_changed?". Undo timing write puts back what was sent":"");return result;}
         current=after;
     }
     const auto final=make_batch(current,requests(plan),transport_.token());

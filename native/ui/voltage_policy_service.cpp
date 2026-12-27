@@ -37,7 +37,7 @@ struct Guard {
     ~Guard(){if(held)api.unlock(gpu);}
 };
 struct Sample {uint32_t values=0;Header header{};dc_rm_transport transport{};};
-struct Write {bool dispatched=false;std::optional<bool> previous;std::function<void()> on_launch;};
+struct Write {bool dispatched=false,refused=false;std::optional<bool> previous;std::function<void()> on_launch;};
 struct Record {uint32_t selection=0,before=0,attempted=0;dc_rm_transport transport{};bool prior_known=true;};
 bool valid_selection(uint32_t mask){return mask&&!(mask&~voltage_all_policies)&&(!(mask&voltage_admission)||mask==voltage_admission);}
 void header_valid(const Header& h){
@@ -98,7 +98,7 @@ struct VoltagePolicyService::Impl {
         for(size_t i=0;i<16;++i)if(i!=5&&i!=11&&packet[i]!=expected[i])fail("Voltage-policy response changed transport geometry");
         if(packet[5]>1)fail("Invalid NVDA context output");
         if(packet[11]!=1)fail("NVDA escape completion failed",VoltagePolicyAvailability::transient);
-        if(packet[16]){const uint32_t rm=packet[16];fail("Voltage policy rejected in current mode (RM "+std::to_string(rm)+")",
+        if(packet[16]){const uint32_t rm=packet[16];if(write)write->refused=true;fail("Voltage policy rejected in current mode (RM "+std::to_string(rm)+")",
             rm==0x1F||rm==0x56||(command==vf_set&&rm==0x6C)?VoltagePolicyAvailability::unsupported:VoltagePolicyAvailability::transient);}
         Sample s;s.transport=t;
         if(gate){if(packet[17]>1||(setting&&packet[18]!=((values&1)?1u:0u)))fail("Noncanonical gate Boolean or changed request");
@@ -147,7 +147,7 @@ struct VoltagePolicyService::Impl {
             try{const auto header=changed(current.header,record.selection,wanted);
                 call(record.selection==1?gate_set:vf_set,current.transport,record.selection==1?nullptr:&header,wanted,&write);
             }catch(...){ // A failed compensating SET can still have written.
-                if(record.selection==1&&write.dispatched&&!write.previous){record.prior_known=false;throw;}
+                if(record.selection==1&&write.dispatched&&!write.previous&&!write.refused){record.prior_known=false;throw;}
                 if(write.previous&&record.selection==1&&((*write.previous?1u:0u)!=(current.values&1))){record.attempted=wanted;record.before=*write.previous?1u:0u;}
                 if(!write.dispatched)throw;
                 // Never dispatch compensation twice. A read may still establish
@@ -195,7 +195,7 @@ struct VoltagePolicyService::Impl {
             result.message=error.what();result.may_have_changed=write.dispatched;
             if(write.dispatched&&record){
                 if(write.previous)record->before=*write.previous?1u:0u;
-                else if(request.selection==1)record->prior_known=false;
+                else if(request.selection==1&&!write.refused)record->prior_known=false; // a refused gate SET leaves the value read before it
                 if(request.selection==1)reset_transport();std::string recovery_error;
                 result.rollback_verified=repair(*record,recovery_error);
                 if(result.rollback_verified)result.message+="; selected prior values restored and verified";

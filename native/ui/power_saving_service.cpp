@@ -42,7 +42,7 @@ struct Controller {bool available=false,supported=false,enabled=false;uint32_t a
 bool operator==(const Controller& a,const Controller& b){return a.available==b.available&&a.supported==b.supported&&a.a==b.a&&a.b==b.b;}
 struct Sample {PowerSavingRow row;std::array<uint32_t,4> arch{};std::vector<Controller> controllers;dc_rm_transport transport{};};
 bool same(const Sample& a,const Sample& b){return a.arch==b.arch&&a.row.binding==b.row.binding&&a.controllers==b.controllers&&a.row.supported==b.row.supported&&a.row.reason_a==b.row.reason_a&&a.row.reason_b==b.row.reason_b&&a.row.raw_first==b.row.raw_first&&a.row.raw_second==b.row.raw_second&&a.row.scaled_first==b.row.scaled_first&&a.row.scaled_second==b.row.scaled_second&&a.row.scale==b.row.scale&&(a.row.key.family==PowerSavingFamily::gr_elpg||a.row.aggregate_enabled==b.row.aggregate_enabled);}
-struct Receipt {PowerSavingKey key;std::optional<uint32_t> before;uint32_t wanted=0;Sample sample;bool dispatched=false,release=false;};
+struct Receipt {PowerSavingKey key;std::optional<uint32_t> before;uint32_t wanted=0;Sample sample;bool dispatched=false,release=false,acknowledged=false;};
 struct Ownership {std::string binding;bool owned=false,uncertain=false,attempted=false,release_attempted=false;int bank=-1;std::vector<uint32_t> witnesses;};
 struct MutationScope {std::optional<PowerSavingKey>& key;std::optional<PowerSavingKey> prior;MutationScope(std::optional<PowerSavingKey>& k,PowerSavingKey value):key(k),prior(k){key=value;}~MutationScope(){key=prior;}};
 }
@@ -75,6 +75,7 @@ struct PowerSavingService::Impl {
     std::shared_ptr<PowerSavingReceipt::State> external;
     std::function<void()> history_callback;bool suppress_history=false;
     std::function<void()> before_mutation;uint64_t mutation_serial=0;
+    bool refused=false; // the driver answered the last request in full, with an error status
     std::optional<PowerSavingKey> mutation_key;std::map<uint32_t,uint64_t> epochs;
     Impl(PowerSavingApi a,dc_gpu* g,const dc_gpu_identity& i):api(std::move(a)),gpu(g),opened(i){data.identity=i;
         for(int f=0;f<5;++f){const auto family=static_cast<PowerSavingFamily>(f);auto indices=f==1||f==2?individual_indices:f==3?adaptive_indices:std::vector<uint32_t>{0};for(auto n:indices){PowerSavingRow r;r.key={family,n};r.label=label(r.key);data.rows.push_back(r);}}}
@@ -89,13 +90,16 @@ struct PowerSavingService::Impl {
         const auto current=transport();check(transport_equal(t,current),"Power-saving routing changed; requests cannot be replayed");
         std::vector<uint32_t> storage(words.size()+32,0xA5A5A5A5);auto* packet=storage.data()+16;std::copy(words.begin(),words.end(),packet);
         int32_t nt=0;dc_error e{};e.size=sizeof(e);if(dispatched){if(before_mutation)before_mutation();++mutation_serial;if(mutation_key)++epochs[id(*mutation_key)];*dispatched=true;}
+        refused=false;const auto not_applied=[&]{if(dispatched)*dispatched=false;--mutation_serial;if(mutation_key)--epochs[id(*mutation_key)];};
         const auto status=api.transport.escape(gpu,reinterpret_cast<uint8_t*>(packet),words.size()*4,&t.fields,&nt,&e);
-        if(status==DC_E_UNAVAILABLE&&dispatched){*dispatched=false;--mutation_serial;if(mutation_key)--epochs[id(*mutation_key)];}
+        if(status==DC_E_UNAVAILABLE&&dispatched)not_applied();
         check(std::all_of(storage.begin(),storage.begin()+16,[](uint32_t v){return v==0xA5A5A5A5;})&&std::all_of(storage.end()-16,storage.end(),[](uint32_t v){return v==0xA5A5A5A5;}),"Power-saving packet bounds changed");
         if(status!=DC_OK)api_error(e);
         for(size_t n=0;n<words.size();++n)if(n!=5&&n!=11&&n!=status_index&&std::find(mutable_words.begin(),mutable_words.end(),n)==mutable_words.end())check(packet[n]==words[n],"Power-saving response changed preserved routing or fields");
         check(packet[5]<=1,"Noncanonical NVDA context output");if(nt||packet[11]!=1)fail("Power-saving escape completion failed",A::transient);
-        if(packet[status_index])fail("Power-saving RM request rejected: "+std::to_string(packet[status_index]),packet[status_index]==0x1F||packet[status_index]==0x56?A::unsupported:A::transient);
+        // An allocation the driver refuses creates no object.
+        refused=packet[status_index]!=0;if(refused&&allocation&&dispatched)not_applied();
+        if(refused)fail("Power-saving RM request rejected: "+std::to_string(packet[status_index]),packet[status_index]==0x1F||packet[status_index]==0x56?A::unsupported:A::transient);
         const auto after=transport();check(transport_equal(t,after),"Power-saving target routing changed during operation");
         // Only a qualified response proves this exact candidate is our object.
         // A possible allocation with malformed acknowledgement remains unknown.
@@ -253,7 +257,9 @@ struct PowerSavingService::Impl {
                 else if(f==PowerSavingFamily::idle_threshold)set_attribute(before,3,0x3A,request.value,issued);
                 else{if(!request.value){check(!owner.release_attempted,"A DIFR release was already attempted");owner.release_attempted=true;}const Words payload{request.value?1u:2u};const auto response=call(0x20802801,payload,before.transport,&issued);check(response==payload,"DIFR acknowledgement changed request");}
                 pending->dispatched=issued;
-            }catch(...){if(!pending->dispatched){pending.reset();owner.uncertain=false;if(!request.value)owner.release_attempted=false;}throw;}
+                pending->acknowledged=true;
+            }catch(...){if(pending->dispatched&&unapplied(before,request)){--mutation_serial;--epochs[id(request.key)];pending->dispatched=false;}
+                if(!pending->dispatched){pending.reset();owner.uncertain=false;if(!request.value)owner.release_attempted=false;}throw;}
             const auto after=fresh(request.key);transition(before,after,request.value,owner);
             if(f==PowerSavingFamily::gr_elpg&&!request.value)free_profiler();
             if(f==PowerSavingFamily::adaptive)adaptive_requests[id(request.key)]={before.row.binding,request.value};else if(f!=PowerSavingFamily::idle_threshold){owner.owned=request.value!=0;owner.binding=before.row.binding;owner.attempted=owner.owned;if(request.value)owner.release_attempted=false;}
@@ -261,10 +267,23 @@ struct PowerSavingService::Impl {
             result.ok=true;result.may_have_changed=true;result.message=f==PowerSavingFamily::adaptive?"Request acknowledged; aggregate state and idle thresholds are independent":"Selected request and preserved fields verified";
         }catch(const Error& e){result.message=e.what();if(profiler||allocation_uncertain)result.may_have_changed=true;if(pending){result.may_have_changed=true;owner.uncertain=true;try{const auto after=fresh(request.key);if(request.key.family==PowerSavingFamily::individual&&request.value&&(after.row.reason_a&1)){owner.owned=true;owner.binding=receipt.sample.row.binding;}publish(after);}catch(const Error& read_error){unavailable(request.key,read_error);}}else unavailable(request.key,e);}
         if(request.key.family==PowerSavingFamily::adaptive&&result.may_have_changed)for(auto& r:data.rows)if(r.key.family==PowerSavingFamily::idle_threshold){r.stale=true;r.writable=false;r.message="Adaptive request may change idle thresholds; Read again";}flags();data.message=result.message;return result;}
+    // The driver refused this request and its reading is what it was. A refused release of a
+    // counted request stays uncertain: it is never sent twice.
+    bool unapplied(const Sample& before,const PowerSavingRequest& request){const auto f=request.key.family;
+        if(!refused||(f!=PowerSavingFamily::idle_threshold&&!((f==PowerSavingFamily::individual||f==PowerSavingFamily::difr)&&request.value)))return false;
+        try{return same(before,fresh(request.key));}catch(const std::exception&){return false;}
+    }
+    // Only an acknowledged request has a known outcome; its reading then names the bank it holds.
+    void settle_difr(const Receipt& receipt,const Sample& current,Ownership& owner){
+        check(receipt.acknowledged,"DIFR counted outcome is uncertain; no blind decrement or retry is safe");
+        transition(receipt.sample,current,receipt.wanted,owner);
+        owner.owned=owner.attempted=receipt.wanted!=0;owner.binding=receipt.sample.row.binding;owner.uncertain=false;if(owner.owned)owner.release_attempted=false;
+    }
     PowerSavingResult recover_pending(){if(!pending)return {false,false,false,allocation_uncertain?"Profiler object outcome unknown; driver reset required":"No pending request"};const auto receipt=*pending;auto& owner=owners[id(receipt.key)];MutationScope scope(mutation_key,receipt.key);
         try{const auto current=sample(receipt.key);check(current.row.binding==receipt.sample.row.binding,"Recovery binding changed");const auto f=receipt.key.family;
-            if(f==PowerSavingFamily::difr)fail("DIFR counted outcome is uncertain; no blind decrement or retry is safe");
-            if(f==PowerSavingFamily::gr_elpg){check(profiler!=0&&!allocation_uncertain,"No confirmed profiler object; driver reset required");if(profiler_requested){bool issued=false;profiler_control(0xB0CC0302,{0xC0},issued);profiler_requested=false;}free_profiler();owner={};pending.reset();publish(sample(receipt.key));}
+            if(f==PowerSavingFamily::difr){settle_difr(receipt,current,owner);pending.reset();
+                if(receipt.wanted)return execute({receipt.key,0,current.row.binding,{}},false);publish(current);}
+            else if(f==PowerSavingFamily::gr_elpg){check(profiler!=0&&!allocation_uncertain,"No confirmed profiler object; driver reset required");if(profiler_requested){bool issued=false;profiler_control(0xB0CC0302,{0xC0},issued);profiler_requested=false;}free_profiler();owner={};pending.reset();publish(sample(receipt.key));}
             else if(f==PowerSavingFamily::individual){if(!(current.row.reason_a&1)){owner={};pending.reset();publish(current);}else if(owner.release_attempted)fail("Release already attempted; shared count cannot be decremented twice");else{check(owner.owned,"No independent acquisition witness; release refused");pending.reset();owner.uncertain=false;return execute({receipt.key,0,current.row.binding,{}},false);}}
             else if(f==PowerSavingFamily::idle_threshold){const auto desired=std::max<uint64_t>(1,uint64_t(receipt.wanted)*receipt.sample.row.scale/1000);check(current.row.raw_first==desired||current.row.raw_first==receipt.sample.row.raw_first,"Selected idle request replaced; recovery refused");if(current.row.raw_first==receipt.sample.row.raw_first){pending.reset();owner.uncertain=false;publish(current);}else{check(receipt.before.has_value(),"Previous threshold unknown");pending.reset();owner.uncertain=false;return execute({receipt.key,*receipt.before,current.row.binding,{}},false);}}
             else{check(receipt.before.has_value(),"Adaptive previous explicit request is unknown; driver reset or a separately explicit request is required");pending.reset();owner.uncertain=false;return execute({receipt.key,*receipt.before,current.row.binding,{}},false);}
@@ -346,7 +365,7 @@ PowerSavingResult PowerSavingService::restore(const PowerSavingReceipt& receipt)
             if(family==PowerSavingFamily::idle_threshold){check(current.row.scale==record.sample.row.scale,"Selected idle scale changed");const auto original=std::max<uint64_t>(1,uint64_t(*record.before)*current.row.scale/1000),wanted=std::max<uint64_t>(1,uint64_t(record.wanted)*current.row.scale/1000);
                 check(current.row.raw_first==original||current.row.raw_first==wanted||p.idle_candidate(state,record,current),"Selected idle request replaced or adaptive effect unobserved; no restoration issued");}
             else{const auto value=p.row(record.key).value;check(value==record.before||value==record.wanted,"Selected explicit request replaced; no restoration issued");}
-            if(pending&&family==PowerSavingFamily::difr)fail("DIFR counted outcome is uncertain; no blind decrement or retry is safe");
+            if(pending&&family==PowerSavingFamily::difr){auto owner=p.owners[id(record.key)];p.settle_difr(*p.pending,current,owner);}
             if(pending&&family==PowerSavingFamily::individual){auto& o=p.owners[id(record.key)];if(o.release_attempted)check(!(current.row.reason_a&1),"Release already attempted; shared count cannot be decremented twice");
                 else if(current.row.reason_a&1){p.transition(p.pending->sample,current,1,o);o.owned=true;o.binding=current.row.binding;}}
             if(!pending)p.witness(current);

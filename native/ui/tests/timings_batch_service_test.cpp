@@ -81,6 +81,9 @@ int main(){
     plan=service.preview(requests);m.fail_preview="C";CHECK(!service.apply(plan).ok&&m.writes==before);m.fail_preview.clear();
     plan=service.preview(requests);m.fail_launch="B";result=service.apply(plan);
     CHECK(!result.ok&&result.may_have_changed&&result.undo&&result.launched_fields==std::vector<std::string>{"A"}&&result.undo->fields.size()==1);
+    CHECK(result.message.find("B: not sent. nvtune: helper could not start; launch failed. Landed: A")==0&&result.message.find("Undo timing write")!=std::string::npos);
+    {Mock idle;TimingsService none(api,reinterpret_cast<dc_gpu*>(1),gpu_id,idle);none.capture();idle.fail_launch="A";const auto unsent=none.apply(none.preview(requests));
+        CHECK(!unsent.ok&&!unsent.may_have_changed&&!unsent.undo&&unsent.message.find("Undo timing write")==std::string::npos);}
     m.fail_launch.clear();m.words[0]^=0x100000;const auto changed_unknown=m.words[0]&0xFFFF0000;
     CHECK(service.restore(*result.undo).ok&&(m.words[0]&0xFFFF0000)==changed_unknown&&(m.words[0]&255)==0x34);
     plan=service.preview(requests);m.fail_write="B";result=service.apply(plan);CHECK(!result.ok&&result.undo&&result.launched_fields.size()==2);

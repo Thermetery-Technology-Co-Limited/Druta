@@ -29,6 +29,48 @@ static dc_status DC_CALL coupled_escape(dc_gpu* gpu,uint8_t* bytes,size_t size,c
     return status;
 }
 static PowerSavingApi coupled_api(){auto a=api();a.transport.escape=coupled_escape;return a;}
+// Refuses a request in full (RM status, nothing changed), or loses the reads after a DIFR request.
+static int refuse_difr=0,refuse_idle=0,refuse_allocation=0,lose_reads_after_difr=0,lost_reads=0;
+static dc_status DC_CALL refusing_escape(dc_gpu* gpu,uint8_t* bytes,size_t size,const dc_escape_fields* fields,int32_t* nt,dc_error* error){
+    auto* packet=reinterpret_cast<uint32_t*>(bytes);const auto refused=[&](size_t status){packet[11]=1;packet[status]=27;*nt=0;return DC_OK;};
+    if(packet[4]==0x0500002A&&refuse_allocation)return refused(19);
+    const bool difr=packet[14]==0x20802801&&packet[17]!=3;
+    if(difr&&refuse_difr)return refused(16);
+    if(packet[14]==0x2080E802&&half(bytes+68,8)==0x3A&&refuse_idle)return refused(16);
+    if(lost_reads&&packet[14]==0x2080A801){--lost_reads;*nt=-1;return DC_OK;}
+    const auto status=escape(gpu,bytes,size,fields,nt,error);if(difr)lost_reads=lose_reads_after_difr;return status;
+}
+static void refused_requests(){
+    auto a=api();a.transport.escape=refusing_escape;
+    {   // The driver refuses DIFR: the other controls and their Undo stay usable.
+        Fake f;PowerSavingService s(a,f.gpu(),f.identity);s.read();CHECK(s.apply(request(s,PowerSavingFamily::idle_threshold,0,3000)).ok);
+        const auto plan=s.preview({request(s,PowerSavingFamily::idle_threshold,0,4000),request(s,PowerSavingFamily::individual,0,1),request(s,PowerSavingFamily::difr,0,1)});
+        PowerSavingReceipt receipt;refuse_difr=1;CHECK(plan.ok&&!s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok&&f.raw[0]==4000&&f.reasons[0]==1);
+        CHECK(s.undo().ok&&f.raw[0]==3000&&f.reasons[0]==0&&s.verify(receipt,true).ok&&!s.state().recovery_pending);
+        CHECK(s.undo().ok&&f.raw[0]==2000&&!s.has_owned_requests());
+        s.read();const auto single=s.apply(request(s,PowerSavingFamily::difr,0,1));CHECK(!single.ok&&!single.may_have_changed&&!s.state().recovery_pending&&!s.has_owned_requests());
+        CHECK(s.apply(request(s,PowerSavingFamily::idle_threshold,0,5000)).ok&&s.release_owned().ok);
+        refuse_difr=0;s.read();CHECK(s.apply(request(s,PowerSavingFamily::difr,0,1)).ok&&f.other[9]==0x81&&s.release_owned().ok&&f.other[9]==0x80);
+        refuse_idle=1;CHECK(!s.apply(request(s,PowerSavingFamily::idle_threshold,0,6000)).ok&&f.raw[0]==5000&&!s.state().recovery_pending);refuse_idle=0;
+    }
+    {   // The driver accepted DIFR and the reading failed: a later reading settles what is held.
+        Fake f;PowerSavingService s(a,f.gpu(),f.identity);s.read();
+        const auto plan=s.preview({request(s,PowerSavingFamily::idle_threshold,0,4000),request(s,PowerSavingFamily::difr,0,1)});PowerSavingReceipt receipt;
+        lose_reads_after_difr=1000;CHECK(plan.ok&&!s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok&&s.state().recovery_pending&&f.other[9]==0x81);
+        CHECK(!s.restore(receipt).ok&&f.other[9]==0x81);lose_reads_after_difr=lost_reads=0;
+        CHECK(s.restore(receipt).ok&&f.raw[0]==2000&&f.other[9]==0x80&&s.verify(receipt,true).ok&&!s.has_owned_requests());
+        s.read();lose_reads_after_difr=1000;CHECK(!s.apply(request(s,PowerSavingFamily::difr,0,1)).ok&&f.other[9]==0x81);lose_reads_after_difr=lost_reads=0;
+        f.other[9]=0x80;auto sets=f.sets;CHECK(!s.recover().ok&&f.sets==sets); // no reading shows whose request this was
+        f.other[9]=0x81;CHECK(s.recover().ok&&f.other[9]==0x80&&!s.has_owned_requests()&&!s.state().recovery_pending);
+        s.read();CHECK(s.apply(request(s,PowerSavingFamily::difr,0,1)).ok);refuse_difr=1;sets=f.sets;CHECK(!s.apply(request(s,PowerSavingFamily::difr,0,0)).ok);
+        refuse_difr=0;CHECK(!s.recover().ok&&f.sets==sets&&s.has_owned_requests()); // a counted release is never sent twice
+    }
+    {   // No object exists after a refused allocation, so it can be tried again.
+        Fake f;PowerSavingService s(a,f.gpu(),f.identity);s.read();refuse_allocation=1;const auto refused=s.apply(request(s,PowerSavingFamily::gr_elpg,0,1));
+        CHECK(!refused.ok&&!refused.may_have_changed&&!s.has_owned_requests()&&!s.state().recovery_pending&&s.release_owned().ok);
+        refuse_allocation=0;s.read();CHECK(s.apply(request(s,PowerSavingFamily::gr_elpg,0,1)).ok&&s.release_owned().ok&&f.handle==0);
+    }
+}
 static void coupled_transactions(){
     for(uint32_t factor:{1000u,2000u}){CoupledFake f;f.factor=factor;PowerSavingService s(coupled_api(),f.gpu(),f.identity);s.read();
         CHECK(s.apply(request(s,PowerSavingFamily::adaptive,0,0)).ok);CHECK(s.apply(request(s,PowerSavingFamily::idle_threshold,0,5000)).ok);f.events.clear();
@@ -211,7 +253,7 @@ static void standalone_history(){
 }
 int main(){
     standalone_history();
-    coupled_transactions();
+    coupled_transactions();refused_requests();
     catalog_transactions();
     {Fake f;f.supported[12]=false;PowerSavingService s(api(),f.gpu(),f.identity);s.read();auto python=python_lowpower(f,"individual","disabled",4);const auto description=describe_power_saving_profile(python);CHECK(description.targets==std::vector<std::string>{"saving:1:4"});auto requests=stage_power_saving_profile(python,s.state());CHECK(requests.size()==1&&requests[0].key.index==4&&requests[0].value==1&&requests[0].expected==0&&f.sets==0&&f.allocations==0);CHECK(select_power_saving_profile(python,{"saving:1:4"})==python);
         auto wrong=python;wrong["lowpower_requests"]["identity"]["architecture"]=8;profile_rejects([&]{stage_power_saving_profile(wrong,s.state());});wrong=python;wrong["lowpower_requests"]["index"]=3;profile_rejects([&]{describe_power_saving_profile(wrong);});wrong=python;wrong["lowpower_requests"]["mode"]="enabled";profile_rejects([&]{describe_power_saving_profile(wrong);});wrong=python;wrong["incomplete"].push_back("failed");profile_rejects([&]{split_saving_profile(wrong);});
