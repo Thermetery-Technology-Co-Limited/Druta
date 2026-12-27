@@ -52,13 +52,22 @@ bool can_undo_disconnected_feedback(const PowerIntegralIntent& action,const Powe
 void stage_power_integral_document(PowerIntegralViewState& state,const ProfileJson& document,const PowerIntegralData& data){
     const auto requests=stage_power_integral_profile(document,data);
     state.included={};for(const auto& r:requests){const auto i=r.field==PowerIntegralField::lower?0u:1u;state.included[r.policy][i]=true;state.percent[r.policy][i]=power_integral_raw_to_percent(static_cast<uint16_t>(r.raw));state.baseline[r.policy][i]=*r.expected;state.dirty[r.policy][i]=state.initialized[r.policy][i]=true;}
-    state.loaded_document=document;state.loaded_requests=requests;state.status="Profile staged only. Review selected bounds, Preview, then explicit Apply.";
+    state.loaded_document=document;state.loaded_requests=requests;state.loaded_sent={};state.status="Profile staged only. Review selected bounds, Preview, then explicit Apply.";
 }
 std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& state,
     const PowerIntegralData& data,const PowerIntegralViewContext& context,bool inline_panel,bool classic) {
     std::vector<PowerIntegralIntent> intents;
     if(state.generation!=context.generation || state.slot!=context.slot || state.uuid!=context.uuid) {
         const bool open=state.open;state={};state.open=open;state.generation=context.generation;state.slot=context.slot;state.uuid=context.uuid;
+    }
+    if(data.current && !context.busy)for(const auto& row:data.rows)if(row.policy<32)for(size_t i=0;i<2;++i) {
+        auto& sent=state.loaded_sent[row.policy][i];const uint16_t value=i==0?row.lower:row.upper;
+        if(!sent || !row.available || *sent!=value)continue;
+        const auto field=i==0?PowerIntegralField::lower:PowerIntegralField::upper;auto& loaded=state.loaded_requests;
+        loaded.erase(std::remove_if(loaded.begin(),loaded.end(),[&](const auto& r){return r.policy==row.policy&&r.field==field;}),loaded.end());
+        if(loaded.empty())state.loaded_document.reset();
+        if(power_integral_percent_to_raw(state.percent[row.policy][i])==*sent)state.dirty[row.policy][i]=false;
+        state.baseline[row.policy][i]=value;sent.reset();
     }
     for(const auto& row:data.rows)if(row.policy<32) {
         if(state.selected_policy<0)state.selected_policy=static_cast<int>(row.policy);
@@ -71,7 +80,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
     if(!inline_panel && !state.open)return intents;
     auto emit=[&](PowerIntegralAction action,uint32_t policy=0,PowerIntegralField field=PowerIntegralField::lower,uint32_t raw=0,std::optional<uint16_t> expected_override={}){
         auto expected=expected_override.value_or(policy<32?state.baseline[policy][field==PowerIntegralField::lower?0:1]:uint16_t{0});
-        if(action==PowerIntegralAction::apply){const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==policy&&r.field==field;});if(loaded!=state.loaded_requests.end()&&loaded->expected)expected=*loaded->expected;}
+        if(action==PowerIntegralAction::apply){const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==policy&&r.field==field;});if(loaded!=state.loaded_requests.end()&&loaded->expected){expected=*loaded->expected;state.loaded_sent[policy][field==PowerIntegralField::lower?0:1]=static_cast<uint16_t>(raw);}}
         intents.push_back({action,policy,field,raw,expected,context.generation,context.slot,context.uuid});
     };
     bool recovery=false;for(const auto& row:data.rows)for(const auto& owner:row.undo)recovery=recovery || owner.recovery;
@@ -85,7 +94,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==row.policy&&r.field==field;});
         const bool loaded_binding_matches=loaded==state.loaded_requests.end()||(loaded->type==row.type&&loaded->channel==row.channel&&loaded->unit==row.unit&&loaded->binding==row.binding);
         ImGui::BeginDisabled(!ready || !raw || !valid(raw.value_or(0)) || !loaded_binding_matches);
-        if(ImGui::Button(tr_label("Apply now"))){emit(PowerIntegralAction::apply,row.policy,field,*raw);state.dirty[row.policy][i]=false;}
+        if(ImGui::Button(tr_label("Apply now"))){emit(PowerIntegralAction::apply,row.policy,field,*raw);if(loaded==state.loaded_requests.end())state.dirty[row.policy][i]=false;}
         ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(!ready || !valid(reported));
         if(ImGui::Button(tr_label("Use reported default"))){emit(PowerIntegralAction::reported_default,row.policy,field,reported,current);state.dirty[row.policy][i]=false;}
@@ -128,7 +137,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         if(binding_changed)ImGui::TextWrapped(tr("A loaded policy's identity or geometry changed. Reload or discard the loaded profile before applying; draft edits do not rebind it."));
         if(state.loaded_document){ImGui::BeginDisabled(context.busy);if(ImGui::Button(tr_label("Discard loaded profile"))){
             for(const auto& r:state.loaded_requests){const auto i=r.field==PowerIntegralField::lower?0u:1u;state.included[r.policy][i]=false;state.dirty[r.policy][i]=false;}
-            state.loaded_requests.clear();state.loaded_document.reset();state.status="Loaded profile discarded. Select current fields to create another profile.";
+            state.loaded_requests.clear();state.loaded_sent={};state.loaded_document.reset();state.status="Loaded profile discarded. Select current fields to create another profile.";
         }ImGui::EndDisabled();}
         ImGui::BeginDisabled(context.busy||!context.connected||!data.current||selection.empty());
         if(ImGui::Button(tr_label("Save current selected")))profile_emit(PowerIntegralAction::save_profile);ImGui::EndDisabled();ImGui::SameLine();
@@ -136,7 +145,12 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         ImGui::BeginDisabled(context.busy||!context.connected||!data.current||selection.empty()||!valid);
         if(ImGui::Button(tr_label("Preview selected bounds")))profile_emit(PowerIntegralAction::preview_profile);ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(context.busy||!context.connected||!context.unlocked||!data.current||selection.empty()||!valid||recovery||data.profile_recovery_pending);
-        if(ImGui::Button(tr_label("Apply selected bounds")))profile_emit(PowerIntegralAction::apply_profile);ImGui::EndDisabled();
+        if(ImGui::Button(tr_label("Apply selected bounds"))){
+            profile_emit(PowerIntegralAction::apply_profile);
+            for(const auto& r:requests){const size_t i=r.field==PowerIntegralField::lower?0:1;
+                if(std::any_of(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& l){return l.policy==r.policy&&l.field==r.field;}))state.loaded_sent[r.policy][i]=static_cast<uint16_t>(r.raw);
+                else state.dirty[r.policy][i]=false;}
+        }ImGui::EndDisabled();
         ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_undo_available);if(ImGui::Button(tr_label("Undo selected profile")))profile_emit(PowerIntegralAction::undo_profile);ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_recovery_pending);if(ImGui::Button(tr_label("Recover selected profile")))profile_emit(PowerIntegralAction::recover_profile);ImGui::EndDisabled();
         ImGui::TextWrapped(tr("Save captures the current selected requests, not draft edits. Load only stages fields. Apply validates the whole range against fresh state. A new profile or individual edit replaces the previous profile Undo only when its first write launches. Grouped Undo restores only launched fields."));

@@ -42,6 +42,8 @@ class StartupProfileLaunch {
 public:
     void start(Session&, std::optional<StartupProfile> approved, bool hidden);
     bool pending() const { return profile_ && !held_; }
+    // The longest the caller may sleep before the next tick. A hidden window has no other wake-up for a retry.
+    double wait_seconds(double wanted) const { return profile_ && wanted > 1.0 ? 1.0 : wanted; }
     std::string waiting() const { return held_ ? profile_->name : std::string{}; }
     std::optional<StartupResult> tick(Session&, bool hidden, const PolicyAnnotations&,
                                       std::uint64_t annotation_action_log, bool annotation_ok);

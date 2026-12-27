@@ -10,6 +10,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <atomic>
+#include <cmath>
+#include <limits>
 
 using namespace druta::ui;
 #define CHECK(x) do { if (!(x)) { std::fprintf(stderr,"line %d: %s\n",__LINE__,#x); std::abort(); } } while(false)
@@ -118,7 +120,9 @@ static void startup_recovers(int failed_opens, int failed_reads, const char* slo
     raw->failed_reads = failed_reads;
     raw->slot = slot;
     SetEvent(raw->proceed);
-    Session session(std::move(backend),[]{});
+    // As the hidden window: the next tick comes from a session event or from the wait running out.
+    HANDLE wake = CreateEventW(nullptr,FALSE,FALSE,nullptr);
+    Session session(std::move(backend),[wake]{ SetEvent(wake); });
     auto p = daily();
     p.xoc = xoc;
     session.start(p.slot,p.uuid);
@@ -129,9 +133,14 @@ static void startup_recovers(int failed_opens, int failed_reads, const char* slo
     const auto started = GetTickCount64();
     while (!result && GetTickCount64() - started < 10000) {
         result = launch.tick(session,true,notes,0,true);
-        Sleep(1);
+        if (result) break;
+        const double wait = launch.wait_seconds(std::numeric_limits<double>::infinity());
+        CHECK(std::isfinite(wait));
+        WaitForSingleObject(wake,DWORD(wait*1000));
     }
     CHECK(result && result->ok && raw->actions == 1 && raw->xoc == xoc);
+    CHECK(std::isinf(launch.wait_seconds(std::numeric_limits<double>::infinity())));
+    session.begin_shutdown();
 }
 static void startup_needs() {
     SessionSnapshot live;
@@ -214,6 +223,7 @@ int main() {
     startup_session(true,true,true);
     startup_session(true,false,false);
     startup_recovers(1,0,"slot-a",false);
+    startup_recovers(2,0,"slot-a",false);
     startup_recovers(0,1,"slot-a",false);
     startup_recovers(0,0,"slot-b",false);
     startup_recovers(0,0,"slot-a",true);

@@ -152,7 +152,10 @@ struct VoltageLimitsService::Impl {
   for(const auto& old:data.rows)if((old.key.kind==VoltageLimitKind::switch_delay)==c.device&&std::none_of(rows.begin(),rows.end(),[&](const auto& r){return r.key==old.key;})){
     auto stale=old;stale.stale=true;stale.writable=false;stale.availability=c.device?Availability::unsupported:(!c.evidence_message.empty()?c.evidence_availability:Availability::transient);
     stale.message=c.device?"Device absent from current inventory; retained last-good reading":(!c.evidence_message.empty()?c.evidence_message+"; retained last-good reading":"Current ROM role evidence did not reconfirm this control; retained last-good reading");rows.push_back(std::move(stale));retained=true;}
-  data.rows.erase(std::remove_if(data.rows.begin(),data.rows.end(),[&](const auto& r){return (r.key.kind==VoltageLimitKind::switch_delay)==c.device;}),data.rows.end());data.rows.insert(data.rows.end(),rows.begin(),rows.end());
+  // A family keeps its place, so that a list on screen does not move under the mouse.
+  const auto of_family=[&](const auto& r){return (r.key.kind==VoltageLimitKind::switch_delay)==c.device;};
+  const auto place=std::find_if(data.rows.begin(),data.rows.end(),of_family)-data.rows.begin();
+  data.rows.erase(std::remove_if(data.rows.begin(),data.rows.end(),of_family),data.rows.end());data.rows.insert(data.rows.begin()+place,rows.begin(),rows.end());
   if(c.device)data.devices_message="Read "+std::to_string(data.device_count)+" voltage devices; only qualified PWM delays are writable";
   else {data.definitions_stale=false;if(c.evidence)data.equations_message="Read "+std::to_string(data.equation_count)+" loaded equations with current ROM role evidence";}
   if(retained){if(c.device)data.devices_message+="; unavailable established readings retained stale";else data.equations_message+="; unavailable established readings retained stale";}

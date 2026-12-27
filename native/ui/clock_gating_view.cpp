@@ -35,8 +35,8 @@ std::vector<ClockGatingIntent> draw_clock_gating(ClockGatingViewState& state,con
    if(!s.unverified_source_peers.empty())ImGui::TextWrapped(tr("The named Turing SLCG request also changes %u source peers whose prior/release values cannot be verified by this READ32 witness."),unsigned(s.unverified_source_peers.size()));
   }else{if(s.target_generation)ImGui::Text(tr("Configured target: Gen%u; negotiated GPU/root: Gen%u / Gen%u; width x%u / x%u"),*s.target_generation,s.generation.value_or(0),s.root_generation.value_or(0),s.width.value_or(0),s.root_width.value_or(0));
    ImGui::BeginDisabled(busy||!unlocked||!s.support||s.stale||s.uncertain);ImGui::SetNextItemWidth(100);if(ImGui::InputScalar(tr_label("Target generation"),ImGuiDataType_U32,&state.pcie_generation))state.pcie_dirty=true;
-   if(ImGui::Button(tr_label("Apply PCIe generation")))out.push_back({ClockGatingIntent::Operation::apply,0,family,{{family,ClockGatingMode::released,state.pcie_generation,state.pcie_binding,state.pcie_baseline}},{}});ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button(tr_label("Use current target"))){state.pcie_dirty=false;state.pcie_generation=s.target_generation.value_or(1);state.pcie_baseline=s.target_generation;state.pcie_binding=s.binding;}
-   ImGui::BeginDisabled(busy||!unlocked||!s.initial_generation);if(ImGui::Button(tr_label("Restore captured initial target")))out.push_back({ClockGatingIntent::Operation::restore_initial,0,family,{},{}});ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s.uncertain);if(ImGui::Button(tr_label("Recover prior PCIe target")))out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});ImGui::EndDisabled();
+   if(ImGui::Button(tr_label("Apply PCIe generation"))){out.push_back({ClockGatingIntent::Operation::apply,0,family,{{family,ClockGatingMode::released,state.pcie_generation,state.pcie_binding,state.pcie_baseline}},{}});state.pcie_dirty=false;}ImGui::EndDisabled();ImGui::SameLine();if(ImGui::Button(tr_label("Use current target"))){state.pcie_dirty=false;state.pcie_generation=s.target_generation.value_or(1);state.pcie_baseline=s.target_generation;state.pcie_binding=s.binding;}
+   ImGui::BeginDisabled(busy||!unlocked||!s.initial_generation);if(ImGui::Button(tr_label("Restore captured initial target"))){out.push_back({ClockGatingIntent::Operation::restore_initial,0,family,{},{}});state.pcie_dirty=false;}ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s.uncertain);if(ImGui::Button(tr_label("Recover prior PCIe target"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});state.pcie_dirty=false;}ImGui::EndDisabled();
   }
   if(!s.verification_scope.empty())ImGui::TextWrapped("%s",s.verification_scope.c_str());if(!s.message.empty())ImGui::TextWrapped("%s",s.message.c_str());ImGui::PopID();}
  if(shared)ImGui::TextWrapped(tr("Undo reverses this session's last clock gating or PCIe request, whichever family it was in. Apply a staged profile under each family."));
@@ -245,7 +245,7 @@ std::vector<ClockGatingIntent> draw_clock_gating_family(ClockGatingViewState& st
   if(s&&state.pcie_pending&&data->revision!=state.pcie_pending->revision){const auto p=*state.pcie_pending;state.pcie_pending.reset();
    if(!s->stale&&!s->uncertain&&s->target_generation==p.to&&s->generation==p.to&&s->root_generation==p.to)state.pcie_previous=p.from;else state.pcie_previous.reset();}
   const auto request=[&](uint32_t generation,const std::string& binding,const std::optional<uint32_t>& expected){
-   out.push_back({ClockGatingIntent::Operation::apply,0,family,{{family,ClockGatingMode::released,generation,binding,expected}},{}});
+   out.push_back({ClockGatingIntent::Operation::apply,0,family,{{family,ClockGatingMode::released,generation,binding,expected}},{}});state.pcie_dirty=false;
    remember(Kind::request,generation,s->target_generation==generation&&s->generation==generation&&s->root_generation==generation);
    if(s->target_generation&&*s->target_generation!=generation)state.pcie_pending=ClockGatingViewState::PciePending{data->revision,*s->target_generation,generation};};
   char preview[16]="";if(s&&std::find(allowed.begin(),allowed.end(),state.pcie_generation)!=allowed.end())std::snprintf(preview,sizeof(preview),"Gen %u",state.pcie_generation);
@@ -261,8 +261,8 @@ std::vector<ClockGatingIntent> draw_clock_gating_family(ClockGatingViewState& st
   ImGui::SameLine();ImGui::BeginDisabled(!can||!previous||std::find(allowed.begin(),allowed.end(),previous.value_or(0))==allowed.end());
   if(ImGui::Button(tr_label("Request previous speed"))&&previous)request(*previous,s->binding,s->target_generation);
   ImGui::EndDisabled();
-  ImGui::BeginDisabled(busy||!unlocked||!s||!s->initial_generation);if(ImGui::Button(tr_label("Restore captured initial target"))){out.push_back({ClockGatingIntent::Operation::restore_initial,0,family,{},{}});forget();}ImGui::EndDisabled();
-  ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s||!s->uncertain);if(ImGui::Button(tr_label("Recover prior PCIe target"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});forget();}ImGui::EndDisabled();
+  ImGui::BeginDisabled(busy||!unlocked||!s||!s->initial_generation);if(ImGui::Button(tr_label("Restore captured initial target"))){out.push_back({ClockGatingIntent::Operation::restore_initial,0,family,{},{}});forget();state.pcie_dirty=false;}ImGui::EndDisabled();
+  ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s||!s->uncertain);if(ImGui::Button(tr_label("Recover prior PCIe target"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});forget();state.pcie_dirty=false;}ImGui::EndDisabled();
   ImGui::SameLine();ImGui::BeginDisabled(!s);if(ImGui::Button(tr_label("Use current target"))&&s){state.pcie_dirty=false;state.pcie_generation=s->target_generation.value_or(1);state.pcie_baseline=s->target_generation;state.pcie_binding=s->binding;}ImGui::EndDisabled();
  }
  // The panels' status line, then the readback box. The status line already carries a

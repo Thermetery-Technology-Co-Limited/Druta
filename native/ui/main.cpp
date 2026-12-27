@@ -2692,7 +2692,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (testing) delay = std::min(delay, std::max(0.001, smoke.start+2.0-now_seconds()));
         if (!options.capture.empty()) delay = std::min(delay, 0.25);
         if(app.view.app_actions.recovery_preparing||app.library_read.valid()||app.timing_setup.pending())delay=std::min(delay,0.1);
-        if (app.session && !app.startup_launch.waiting().empty()) delay = std::min(delay, 1.0);
+        if (app.session) delay = app.startup_launch.wait_seconds(delay);
         waiter.wait(delay);
     }
     if (testing && !smoke.finished) success = false;

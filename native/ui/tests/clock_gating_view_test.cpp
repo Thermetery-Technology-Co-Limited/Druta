@@ -46,6 +46,10 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   }
   out=frame_part(&data,ClockGatingFamily::pcie,"Request speed",false);
   CHECK(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].generation==2&&out[0].requests[0].expected_generation==3&&out[0].requests[0].binding=="binding-3");
+  {// Once a request is sent, the next one starts from the target then in force.
+   auto after=data;after.families[3].target_generation=2;++after.revision;auto kept=part;frame_part(&after,ClockGatingFamily::pcie,nullptr,false);CHECK(part.pcie_generation==2);
+   part.pcie_generation=3;part.pcie_dirty=true;const auto next=frame_part(&after,ClockGatingFamily::pcie,"Request speed",false);
+   CHECK(next.size()==1&&next[0].requests[0].generation==3&&next[0].requests[0].expected_generation==2);part=kept;}
   out=frame_part(&data,ClockGatingFamily::pcie,"Restore captured initial target",false);CHECK(out.size()==1&&out[0].operation==ClockGatingIntent::Operation::restore_initial);
   // Request previous speed (pcie_speed_panel.py): nothing until a later readback verifies the
   // requested target and both links; then it sends the same apply with the replaced target.

@@ -22,6 +22,9 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
  CHECK(frame(state,&data,true,true,"Read voltage device delays").empty());CHECK(frame(state,&data,false,false,"Apply selected",0).empty());
  state.drafts[0].dirty=true;state.drafts[0].value=25;data.rows[0].value=12;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].value==25&&out[0].requests[0].expected_value==10);CHECK(state.drafts[0].value==25);
  out=frame(state,&data,true,false,"Use current",0);CHECK(out.empty()&&!state.drafts[0].dirty&&state.drafts[0].value==12);
+ {// A second edit after an applied one starts from the applied value.
+  state.drafts[0].dirty=true;state.drafts[0].value=14;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].expected_value==12);data.rows[0].value=14;frame(state,&data,true);
+  state.drafts[0].dirty=true;state.drafts[0].value=12;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].value==12&&out[0].requests[0].expected_value==14);data.rows[0].value=12;frame(state,&data,true);}
  out=frame(state,&data,false,false,"Save selected voltage profile...");CHECK(out.size()==1&&out[0].selection.size()==1);out=frame(state,&data,false,false,"Load voltage profile...");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::load_profile);
  auto doc=capture_voltage_limits_profile(data,{device.key});doc["entries"][0]["value"]=35;CHECK(stage_voltage_limits_document(state,doc,data)&&state.staged.size()==1);CHECK(frame(state,&data,false,false,"Apply staged voltage profile").empty());out=frame(state,&data,true,false,"Apply staged voltage profile");CHECK(out.size()==1&&out[0].requests[0].value==35&&out[0].requests[0].expected_value==12);
  data.recovery_pending=true;data.undo_available=true;CHECK(frame(state,&data,true,false,"Apply selected",0).empty());CHECK(frame(state,&data,true,false,"Undo voltage limits").empty());out=frame(state,&data,true,false,"Recover selected voltage limit");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::recover);
@@ -116,8 +119,9 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   // mV entry: the request still carries whole microvolts; a sub-microvolt entry blocks Apply.
   auto& rel_draft=part.drafts[0];std::strcpy(rel_draft.value_text.data(),"905.5");rel_draft.dirty=true;rel_draft.value=905500;
   out=frame_part(VoltageLimitsPart::rel,"Apply upper");CHECK(out.size()==1&&out[0].requests[0].key==rel.key&&out[0].requests[0].value==905500&&!out[0].requests[0].lower&&out[0].requests[0].expected_value==900000&&out[0].requests[0].binding=="rel-proof");
+  std::strcpy(rel_draft.value_text.data(),"905.5");rel_draft.dirty=true;rel_draft.value=905500;
   out=frame_part(VoltageLimitsPart::rel,"Fix both bounds");CHECK(out.size()==1&&out[0].requests[0].value==905500&&out[0].requests[0].lower==905500);
-  rel_draft.value_invalid=true;CHECK(frame_part(VoltageLimitsPart::rel,"Apply upper").empty());rel_draft.value_invalid=false;
+  rel_draft.dirty=rel_draft.value_invalid=true;CHECK(frame_part(VoltageLimitsPart::rel,"Apply upper").empty());rel_draft.value_invalid=false;
   {// Every Classic Apply and Restore is inert while locked, busy, recovering or on a row that is not writable.
    parts.rows[0].initial_value=880000;parts.rows[1].initial_value=890000;
    struct Case{VoltageLimitsPart part;const char* label;size_t row;};
@@ -219,7 +223,7 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
    frame_part(VoltageLimitsPart::switch_delay,nullptr);CHECK(has("Device 4: 10 us reported request.")&&!has("change failed"));
    // A Read brings back the read line; an entry that does not parse is the line until corrected.
    CHECK(frame_part(VoltageLimitsPart::rel,"Read").size()==1);++parts.revision;frame_part(VoltageLimitsPart::rel,nullptr);CHECK(has("NVVDD: loaded bounds 905.5 to 905.5 mV.")&&!has("Applied live."));
-   ov_draft.value_invalid=true;frame_part(VoltageLimitsPart::constants,nullptr);
+   ov_draft.dirty=ov_draft.value_invalid=true;frame_part(VoltageLimitsPart::constants,nullptr);
    CHECK(has("Enter a finite mV value with whole-microvolt precision.")&&!has("NVVDD OV constant: 890 mV."));ov_draft.value_invalid=false;
   }
  }

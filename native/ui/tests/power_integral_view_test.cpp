@@ -138,6 +138,19 @@ void run(){
     press(v,d,c,"Discard loaded profile",-1,true);check(!v.loaded_document&&v.loaded_requests.empty()&&!v.included[3][1]&&!v.dirty[3][1],"explicit discard releases loaded binding and restores current-draft workflow without a write intent");
     document=capture_power_integral_profile(d,{{3,PowerIntegralField::upper}});document["fields"][0]["raw"]=6000;stage_power_integral_document(v,document,d);frame(v,d,c,true);check(v.loaded_requests[0].type==6&&press(v,d,c,"Apply selected bounds",-1,true).size()==1,"explicit reload qualifies replacement metadata and stages a new typed request");
     v.percent[3][0]=30;v.dirty[3][0]=true;check(press(v,d,c,"Apply now",0,true).size()==1,"unrelated single-field edit remains independent");d.rows[0].upper=4700;frame(v,d,c,true);auto loaded_single=press(v,d,c,"Apply now",1,true);check(loaded_single.size()==1&&loaded_single[0].expected==4500&&v.loaded_requests[0].expected==4500,"unrelated single Apply does not rebase a loaded field's original comparison baseline");
+    {// Once a loaded bound reads back as sent it is an ordinary field again; a refused one keeps its baseline.
+        PowerIntegralViewState after;after.open=true;frame(after,d,c,true);
+        auto loaded=capture_power_integral_profile(d,{{3,PowerIntegralField::upper}});loaded["fields"][0]["raw"]=5000;stage_power_integral_document(after,loaded,d);
+        const auto old=*after.loaded_requests[0].expected;
+        check(press(after,d,c,"Apply selected bounds",-1,true).size()==1,"loaded profile applies");frame(after,d,c,true);
+        check(after.loaded_requests.size()==1&&after.loaded_requests[0].expected==old,"a refused profile keeps its requests");
+        auto applied=d;applied.rows[0].upper=5000;frame(after,applied,c,true);
+        check(after.loaded_requests.empty()&&!after.loaded_document&&!after.dirty[3][1],"an applied profile is no longer staged");
+        after.percent[3][1]=150;after.dirty[3][1]=true;auto edit=press(after,applied,c,"Apply now",1,true);
+        check(edit.size()==1&&edit[0].raw==6144&&edit[0].expected==5000,"an edit after a profile starts from the applied value");
+        frame(after,applied,c,true);after.percent[3][1]=160;after.dirty[3][1]=true;
+        check(press(after,applied,c,"Apply selected bounds",-1,true).size()==1&&!after.dirty[3][1],"a group apply ends its drafts");
+    }
     ++c.generation;frame(v,d,c,true);check(!v.loaded_document&&!v.included[3][1]&&v.status.empty(),"generation change clears staged document/selection/status");
 }
 }
