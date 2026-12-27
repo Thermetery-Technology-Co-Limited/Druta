@@ -74,6 +74,6 @@ Local logs are under `native/build/parity-twenty-fourth-*`. The fresh source
 [reconciliation](2026-11-13-released-parity-reconciliation.md) found three
 remaining released workflows: disk-backed prewrite snapshots/profile browsing,
 aggregate Full tune capture, and remembered nvtune/setup actions. These are
-active parity work, not speculative improvements. The [backlog](../../../backlog.md)
+active parity work, not speculative improvements. The [backlog](../../../docs/development/backlog.md)
 has **4 active entries, 35 completed and 8 deferred**, including the final
 reconciliation after those workflows. Overall parity remains open.

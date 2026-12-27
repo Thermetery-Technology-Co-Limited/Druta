@@ -71,13 +71,8 @@ function Get-SourceSnapshot {
         'Druta.spec', 'build.ps1', 'requirements.txt',
         'pyproject.toml', 'setup.py', 'MANIFEST.in',
         '.github/PULL_REQUEST_TEMPLATE/i2c_profile.md',
-        'AGENTS.md', 'COPYING', 'THIRD-PARTY-NOTICES.md', 'README.md', 'MANUAL.md', 'HANDOFF.md',
-        'TECHNICALDOCUMENTATION.md', 'DEBUG-SUMMARY-RTX5080.md',
-        'VOLTAGE-RAILS-TITAN.md', 'VOLTAGE-RAILS-47212.md', 'DRIVER-COMPATIBILITY.md', 'ADAPTER-MATRIX.md',
-        'releases/README.md',
-        'MAXWELL-PASCAL-VALIDATION.md', 'BLACKWELL-VALIDATION.md', 'ADA-VALIDATION.md',
-        'CURRENT-LIMITS-RTX5080.md', 'COMPATIBILITY-GATING-AUDIT.md',
-        'CURRENT-LIMITS-KEPLER-MAXWELL.md',
+        'AGENTS.md', 'COPYING', 'THIRD-PARTY-NOTICES.md', 'README.md',
+        'docs/README.md',
         'experiments/native-3070ti-live-validation-20261111.md',
         'experiments/native-3070ti-live-evidence-20261111.json',
         'experiments/current-limits-titan-20260908.json',
@@ -295,7 +290,7 @@ function Get-SourceSnapshot {
     # from experiments/. Other research/session captures remain excluded.
     # Include the complete package and regression suite, including package
     # initializers and test helpers. Restrict recursion to these source trees;
-    # private docs/, drv/, profiles/, and other experiments remain excluded.
+    # unlisted docs/, drv/, profiles/, and other experiments remain excluded.
     foreach ($directory in @('src/druta', 'tests')) {
         $paths += @(Get-ChildItem -LiteralPath (Join-Path $root $directory) -Filter '*.py' -File -Recurse |
             ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
@@ -310,7 +305,9 @@ function Get-SourceSnapshot {
             Where-Object { $_.Extension -in @('.h', '.cpp', '.c', '.cmake', '.py', '.txt', '.sh') } |
             ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
     }
-    foreach ($pattern in @('i2c/*.toml', 'i2c/*.md', 'releases/RELEASE-NOTES-*.md')) {
+    # Only the public documentation folders; docs/ can also hold private files.
+    foreach ($pattern in @('i2c/*.toml', 'i2c/*.md', 'docs/guide/*.md', 'docs/reference/*.md',
+                           'docs/validation/*.md', 'docs/development/*.md')) {
         $paths += @(Get-ChildItem -Path (Join-Path $root $pattern) -File -ErrorAction SilentlyContinue |
             ForEach-Object { $_.FullName.Substring($root.Length + 1).Replace('\', '/') })
     }

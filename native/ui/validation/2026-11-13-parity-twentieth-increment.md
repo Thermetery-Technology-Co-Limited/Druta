@@ -105,5 +105,5 @@ SHA-256 of the tested Release artifacts:
 | `drutacore.dll` | `9C1033839A2F89A2A39BEA90CE6CFB8BC08F09A6310D6C45D6E7DEDF5CCD8A05` |
 | `druta-ui-voltage-read-check.exe` | `1B19C9935302E57570AD84FD13565CA487E1F4898637ECBEEF2D53F43A000DD9` |
 
-The [backlog](../../../backlog.md) keeps the remaining scope open; overall
+The [backlog](../../../docs/development/backlog.md) keeps the remaining scope open; overall
 frontend parity is not complete.

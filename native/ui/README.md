@@ -120,7 +120,7 @@ restarting Druta does not reset driver-held GPU settings.
   and exposes its editor after a reversible counter response. The GUI can
   acquire and release a temporary hold if the card is below P0. Both skins
   offer a manual recheck of known offsets in **Clocks**. See the
-  [clock verification procedure](../../MANUAL.md#verify-a-live-clock-offset).
+  [clock verification procedure](../../docs/guide/MANUAL.md#verify-a-live-clock-offset).
   For experiment scripts, build `druta-ui-clock-effect-probe`. Pass the PCI
   slot and GPU UUID to print the read-only field inventory. Add `--verify N`
   to test a single discovered field using the same verifier as the GUI. Its
@@ -653,7 +653,7 @@ profile composition. Current implementation gaps are additional ROM/runtime
 layout qualification, installed-scaffold evidence and the narrow persistent relationship-
 weight workflow. Physical timing/controller effects, actual device restart and
 Vista/7 execution retain their scoped validation limits. See the current
-[completion ledger](validation/PARITY-COMPLETION.md) and [backlog](../../backlog.md).
+[completion ledger](validation/PARITY-COMPLETION.md) and [backlog](../../docs/development/backlog.md).
 
 ### Device menus and selected-request profiles
 

@@ -75,7 +75,7 @@ this increment's live validation. The tests above use injected write transports.
 | `drutacore.dll` | `9C1033839A2F89A2A39BEA90CE6CFB8BC08F09A6310D6C45D6E7DEDF5CCD8A05` |
 | `druta-ui-voltage-read-check.exe` | `611BFD6C8AC81FFBC521CA931904A3701CACDE8A896C3DBC6138E505343766DB` |
 
-The [backlog](../../../backlog.md) now has **9 active parity entries, 27
+The [backlog](../../../docs/development/backlog.md) now has **9 active parity entries, 27
 completed and 8 deferred**. The released persistent power relationship-weight
 workflow and final reconciliation remain active. Broader research, theoretical
 improvements and closed GitHub issues remain outside this session.

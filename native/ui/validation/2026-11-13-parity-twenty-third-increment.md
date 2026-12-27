@@ -5,7 +5,7 @@ Preview. This ports the released Python 1.9.1 `fa6ee83` contracts in
 `power_relationships.py`, `power_weight_runtime.py`, `vbios_fields.py` and the
 weight-specific parts of `registry_overrides.py`. It does not activate an
 override: durable receipts, registry writes, driver refresh and removal remain
-open in the [backlog](../../../backlog.md).
+open in the [backlog](../../../docs/development/backlog.md).
 
 Read captures current ROM and configured INFO independently through paired
 native handles. Matching observations have bounded read-only recovery. Missing

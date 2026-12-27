@@ -16,7 +16,7 @@ integrates automatic prewrite producers, required timing backups and explicit
 newest-history Undo, with 157 passing tests and 23 live renderer phases. All three
 concrete omissions below are now implemented and verified within the documented
 scope. The source findings below preserve the pre-increment-25 audit; the
-[backlog](../../../backlog.md) records 0 active parity items and 8 deferred items.
+[backlog](../../../docs/development/backlog.md) records 0 active parity items and 8 deferred items.
 
 ## Original review mapping
 

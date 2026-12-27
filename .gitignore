@@ -27,9 +27,14 @@ profiles/autosave-*.json
 # company are NEVER tracked here - they quote third parties, discuss their
 # unpublished work, and are drafts written to be sent, not documentation of
 # this tool. Keep them out of the repo entirely rather than relying on
-# remembering not to `git add` them.
-docs/
-!native/ui/vendor/freetype/docs/
+# remembering not to `git add` them. Everything in docs/ is ignored except the
+# index and the public documentation folders listed here.
+/docs/*
+!/docs/README.md
+!/docs/guide/
+!/docs/reference/
+!/docs/validation/
+!/docs/development/
 native/ui/vendor/freetype/docs/*
 !native/ui/vendor/freetype/docs/FTL.TXT
 !native/ui/vendor/freetype/docs/GPLv2.TXT

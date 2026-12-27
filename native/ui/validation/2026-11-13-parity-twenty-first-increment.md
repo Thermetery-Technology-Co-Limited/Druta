@@ -78,7 +78,7 @@ SHA-256 of the tested Release artifacts:
 | `drutacore.dll` | `9C1033839A2F89A2A39BEA90CE6CFB8BC08F09A6310D6C45D6E7DEDF5CCD8A05` |
 | `druta-ui-voltage-read-check.exe` | `89683C41B38C8CEBD26B512C68F2E5D65DF733A16BAB0DABA58E87C519CBC42A` |
 
-The [backlog](../../../backlog.md) has **18 open / 26 completed** entries.
+The [backlog](../../../docs/development/backlog.md) has **18 open / 26 completed** entries.
 Independent policy/retained clock/rail evidence and selected signed offset
 Apply/readback/Undo/profiles remain the next implementation increment. Persistent
 installation/activation is not supplied by this work. No controller, clock,

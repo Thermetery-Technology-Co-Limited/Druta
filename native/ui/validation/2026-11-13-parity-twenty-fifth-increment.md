@@ -77,6 +77,6 @@ injected boundaries; no machine boot configuration was changed.
 | `druta-ui-full-profile-capture-probe.exe` | `B8DB21D5E0E4B109C97006EDA873C6536784BE013C60C93C6945A2D49ED99FF3` |
 
 Local build, test and import logs are under `native/build/ui-integrated/parity25-*`.
-The [backlog](../../../backlog.md) now has **2 active entries, 37 completed and
+The [backlog](../../../docs/development/backlog.md) now has **2 active entries, 37 completed and
 8 deferred**. History integration and final acceptance remain active; this
 checkpoint does not declare overall parity complete.

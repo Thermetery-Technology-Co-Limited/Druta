@@ -102,7 +102,7 @@ producers and explicit restoration.
 The historical profile audit predates the completed typed imports and catalog
 composition. It is not an additional open-work list. Unsupported source layouts,
 unknown prior-state recovery, BLCG ENABLE and the other eight deferred items in
-the [backlog](../../../backlog.md) remain explicitly unqualified or deferred;
+the [backlog](../../../docs/development/backlog.md) remain explicitly unqualified or deferred;
 they are not marked as implemented. Approved layout, staging, risk-color and
 session-lifetime differences remain intentional.
 

@@ -926,7 +926,7 @@ CLKDOM_LAYOUT_TURING = ClkDomLayout(
 )
 
 # Candidate Blackwell layout from the public Windows reverse-engineering notes
-# cited in README.md.  The version/header/stride agree with Druta's Windows
+# cited in docs/reference/licensing-and-provenance.md.  The version/header/stride agree with Druta's Windows
 # block, while the frequency/MSVDD fields are shifted by one/two dwords.  The
 # runtime probe below still checks the version echo and the accepted domain
 # mask before this layout can be used.  It deliberately does not enable the

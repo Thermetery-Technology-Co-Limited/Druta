@@ -509,7 +509,7 @@ capabilities and the baseline, applied, and restored states for each
 trial. The `bind-*.json` files record the signed INF binding and loaded
 driver evidence. The unchanged candidate passed 170 of 170 tests in
 the host-independent CTest suite. The public
-[adapter matrix](../ADAPTER-MATRIX.md) is historical context.
+[adapter matrix](../docs/reference/ADAPTER-MATRIX.md) is historical context.
 
 For 595.71 and 595.97, use the `ga104-*-takeover1-*` and repeat artifacts.
 The `bios-ga104-*` JSON reports capture the read-only firmware checks.

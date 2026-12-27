@@ -65,7 +65,7 @@ The MP fingerprint checks `0xBE & 0x7f` against the responding address, document
 field/reserved-bit patterns, supported offset range, and repeated voltage,
 current and temperature readings. User-programmable ID bytes are diagnostics,
 not mandatory default values. It is labelled a candidate; Verify establishes a write response, not a unique
-model identity. See the [compatibility matrix](../DRIVER-COMPATIBILITY.md)
+model identity. See the [compatibility matrix](../docs/reference/DRIVER-COMPATIBILITY.md)
 for the distinction between live board evidence and mocked coverage.
 
 ## Verify, Apply and recovery

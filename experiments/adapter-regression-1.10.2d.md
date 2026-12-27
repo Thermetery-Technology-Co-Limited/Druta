@@ -217,4 +217,4 @@ Windows service state and registered-executable discovery were read once per pac
 
 ## Scope and open results
 
-The scoped evidence table retains untested interfaces, unmet preconditions, unresolved layouts and incomplete readback or restoration. The package table identifies cards outside each INF’s device list and pairs without hardware measurements. Earlier release and driver observations remain in the [adapter matrix](../ADAPTER-MATRIX.md).
+The scoped evidence table retains untested interfaces, unmet preconditions, unresolved layouts and incomplete readback or restoration. The package table identifies cards outside each INF’s device list and pairs without hardware measurements. Earlier release and driver observations remain in the [adapter matrix](../docs/reference/ADAPTER-MATRIX.md).

@@ -1,7 +1,7 @@
 # Nineteenth parity increment: optional CUDA timing capture
 
 The released workload path traced in the [CUDA port map](2026-11-13-cuda-capture-port-map.md)
-now has a native timing-capture implementation. The [local backlog](../../../backlog.md)
+now has a native timing-capture implementation. The [local backlog](../../../docs/development/backlog.md)
 and [completion ledger](PARITY-COMPLETION.md) retain the unresolved work.
 
 Capture uses already-qualified P0 first, then an allowed temporary owned hold,

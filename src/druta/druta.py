@@ -10652,7 +10652,7 @@ class Druta:
         is what belongs in a bug report, so it is built as one pasteable block.
 
         The hardware explanations that used to live here (quantisation, phase,
-        the arbiter rule, the footgun list) moved to README.md. They were
+        the arbiter rule, the footgun list) moved to docs/. They were
         duplicated prose, and the two copies had already drifted apart."""
         st = self.gpu.static
         cr, mr = st.get("core_off_range"), st.get("mem_off_range")
@@ -10679,7 +10679,7 @@ CAUTION
     The core/mem offset sliders and the V/F curve are the SAME delta table,
     and Afterburner writes it too - drive clocks from ONE tool at a time.
 
-See README.md for the clock-quantisation and phase rules, the two-knob
+See docs/README.md for the clock-quantisation and phase rules, the two-knob
 voltage mechanism, what is reversible, and the footguns this tool
 deliberately does not put behind a button."""
 
@@ -12468,8 +12468,8 @@ deliberately does not put behind a button."""
                          "Titan RTX die on a 2080 Ti board, "
                          "and a stock Titan Xp.", wrap=self.s(580))
             dpg.add_spacer(height=self.s(6))
-            dpg.add_text("README.md, shipped beside this app, is the single "
-                         f"source of truth for the hardware: the "
+            dpg.add_text("docs/README.md, in the source folder shipped beside "
+                         f"this app, leads to the hardware documentation: the "
                          f"{self.step_khz() / 1000:.3f} MHz clock "
                          "quantisation and phase rules, the two-knob voltage "
                          "mechanism, what is reversible, and the footguns this "

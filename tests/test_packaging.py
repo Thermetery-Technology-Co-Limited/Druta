@@ -3,6 +3,7 @@
 """Build real distributions in a temporary checkout; never access GPU hardware."""
 import importlib.util
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -95,9 +96,12 @@ class DistributionAssets(unittest.TestCase):
         self.assertTrue((source / "src/run_druta.py").is_file())
         self.assertTrue((source / "tests/__init__.py").is_file())
         self.assertTrue((source / "build.ps1").is_file())
-        self.assertFalse(list(source.glob("RELEASE-NOTES-*.md")))
-        for note in (ROOT / "releases").glob("*.md"):
-            self.assertEqual((source / "releases" / note.name).read_bytes(), note.read_bytes(), note.name)
+        # Every page the documentation index links to must ship with the source.
+        index = (ROOT / "docs/README.md").read_text(encoding="utf-8")
+        pages = re.findall(r"\]\(((?:guide|reference|validation|development)/[^)#]+\.md)", index)
+        self.assertTrue(pages)
+        for page in ["README.md", *pages]:
+            self.assertEqual((source / "docs" / page).read_bytes(), (ROOT / "docs" / page).read_bytes(), page)
         self.assertTrue((source / "native/CMakeLists.txt").is_file())
         self.assertTrue((source / "native/include/drutacore/drutacore.h").is_file())
         self.assertTrue((source / "native/src/core/abi.cpp").is_file())
