@@ -19,7 +19,8 @@ void validate_startup_profile(const StartupProfile&);
 // Whether the profile needs XOC. Throws for a clock offset that this card only accepts after a
 // test in the same session: nothing can run that test at sign-in.
 bool startup_xoc(const ProfileJson& document, const SessionSnapshot& approved_in);
-// The current user's task stores the approved document and registration together.
+// The current user's task stores the approved document and registration together. A registered profile is
+// shown and can be turned off even when it may no longer load: validate it before use.
 std::optional<StartupProfile> registered_startup_profile();
 std::wstring startup_task_xml(const StartupProfile&, const std::wstring& executable, const std::wstring& user_sid);
 // Both also remove the sign-in task of the earlier Python app, which would load a second profile,

@@ -390,7 +390,7 @@ std::optional<StartupProfile> registered_startup_profile() {
     auto json = ProfileJson::parse(bytes);
     require(json.at("version") == 1,"Unsupported sign-in profile version");
     StartupProfile profile{json.at("id"),json.at("name"),json.at("uuid"),json.at("slot"),json.at("profile"),json.value("xoc",false)};
-    validate_startup_profile(profile);
+    require(!profile.id.empty() && !profile.name.empty(),"Invalid sign-in profile");
     return profile;
 }
 std::wstring startup_task_xml(const StartupProfile& profile,const std::wstring& exe,const std::wstring& sid) {

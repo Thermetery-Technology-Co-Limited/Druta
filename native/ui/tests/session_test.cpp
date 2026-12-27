@@ -26,7 +26,7 @@ struct Fake : IBackend {
     std::atomic<bool> throw_reads{false}, throw_after_action{false}, fail_gate{false};
     std::atomic<bool> i2c_owned{false}, fail_cleanup{false}, missing_i2c_state{false};
     std::atomic<bool> frequency_owned{false}, missing_frequency{false}, throw_frequency_getter{false};
-    std::atomic<bool> tuning_owned{false}, missing_tuning{false}, maintenance_fail{false}, hold_maintenance{false}, timing_pending{false};
+    std::atomic<bool> tuning_owned{false}, missing_tuning{false}, maintenance_fail{false}, hold_maintenance{false}, timing_pending{false}, hold_lost{false};
     std::atomic<bool> missing_identity{false}, mismatched_identity{false}, identity_no_api{false};
     std::atomic<bool> empty_enumeration{false}, replacement_uuid{false};
     std::string opened_slot;
@@ -61,7 +61,9 @@ struct Fake : IBackend {
     ActionResult maintain() override {
         ++maintenance_count;
         if (hold_maintenance.exchange(false)) { SetEvent(maintenance_entered); WaitForSingleObject(maintenance_release, INFINITE); }
-        ActionResult r; r.ok=!maintenance_fail.load(); r.message=r.ok ? "" : "hold needs attention"; return r;
+        ActionResult r; r.ok=!maintenance_fail.load(); r.message=r.ok ? "" : "hold needs attention";
+        if (hold_lost.exchange(false)) { tuning_owned=false; r.ok=true; r.message="hold is gone"; }
+        return r;
     }
     std::optional<FrequencyLockData> frequency_state() const override {
         if (throw_frequency_getter.load()) throw 1;
@@ -643,7 +645,19 @@ int main() {
     CHECK(until([&] { auto p=maintained.snapshot(); return !p->busy && !p->data.tuning.owned; }));
     const int count_after_release=fourth->maintenance_count.load(); Sleep(1100);
     CHECK(fourth->maintenance_count.load()==count_after_release);
-    maintained.begin_shutdown(); CHECK(until([&] {return maintained.finished();}));    auto fifth_owned=std::make_unique<Fake>(); auto* fifth=fifth_owned.get();
+    maintained.begin_shutdown(); CHECK(until([&] {return maintained.finished();}));
+    // A driver reset ends the hold without anyone pressing Release: one log line says so.
+    auto lost_owned=std::make_unique<Fake>(); auto* lost=lost_owned.get();
+    Session losing(std::move(lost_owned), [] {}); losing.start("a");
+    CHECK(until([&] { return !losing.snapshot()->history.empty(); }));
+    CHECK(losing.submit(hold,losing.snapshot()->generation));
+    CHECK(until([&] { auto p=losing.snapshot(); return !p->busy && p->data.tuning.owned; }));
+    const auto told_loss=[&] { const auto now=losing.snapshot(); return std::count_if(now->log.begin(),now->log.end(),[](const auto& e){ return e.message=="hold is gone" && !e.ok; }); };
+    CHECK(until([&] { return lost->maintenance_count.load()>=2; }) && told_loss()==0);
+    lost->hold_lost=true;
+    CHECK(until([&] { return !losing.snapshot()->data.tuning.owned; }) && told_loss()==1);
+    losing.begin_shutdown(); CHECK(until([&] {return losing.finished();}));
+    auto fifth_owned=std::make_unique<Fake>(); auto* fifth=fifth_owned.get();
     Session uncertain(std::move(fifth_owned), [] {}); uncertain.start("a");
     CHECK(until([&] { return !uncertain.snapshot()->history.empty(); }));
     fifth->missing_tuning=true; fifth->throw_after_action=true;

@@ -408,6 +408,8 @@ struct Session::Impl {
                         const auto& now = state.data.tuning;
                         const std::string next_error = result.ok ? "" : (result.message.empty() ? "Owned control maintenance failed" : result.message);
                         if (next_error != maintenance_error) { maintenance_error = next_error; if (!next_error.empty()) log_locked(false, next_error); changed = true; }
+                        // Nobody pressed anything: say why the hold or its raised limits are gone.
+                        if (result.ok && !result.message.empty() && ((old.owned && !now.owned) || (old.headroom && !now.headroom))) log_locked(false, result.message);
                         if (old_uncertain != state.tuning_ownership_uncertain || old_timing != state.timing_exit_pending || old.owned != now.owned || old.confirmed != now.confirmed || old.headroom != now.headroom || old.recovery != now.recovery || old.tripped != now.tripped || old.domain != now.domain || old.voltage_uv != now.voltage_uv) changed = true;
                         if (changed) publish_locked();
                     }

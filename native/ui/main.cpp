@@ -2499,10 +2499,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     try { app.view.experts.accepted = druta::ui::expert_terms_accepted(druta::ui::expert_terms_path()); }
     catch (const std::exception&) { app.view.experts.accepted = false; }
     std::optional<druta::ui::StartupProfile> sign_in_binding;
+    std::string sign_in_refused;
     if (!options.preview) {
         try {
             auto binding = druta::ui::registered_startup_profile();
             app.show_startup_binding(binding);
+            if (binding) try { druta::ui::validate_startup_profile(*binding); }
+            catch (const std::exception& e) { sign_in_refused = "startup profile '" + binding->name + "' does not load at sign-in: " + e.what(); }
+            app.view.startup_profile_status = sign_in_refused;
             if (options.startup_profile) {
                 if (!binding) return 0;
                 options.slot = binding->slot;
@@ -2602,6 +2606,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             app.set_tray_icon(true);
             app.policy.set_explicit_pause(app.startup_hidden,now_seconds());
             try {
+                if (!sign_in_refused.empty()) throw std::runtime_error(sign_in_refused);
                 if (!startup_blocked.empty()) throw std::runtime_error("startup profile skipped: " + startup_blocked);
                 druta::ui::claim_profile_startup();
             }
