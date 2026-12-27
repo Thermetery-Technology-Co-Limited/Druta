@@ -55,7 +55,7 @@ void run(){
     check(draw_part(VoltageTablesPart::offsets).empty(),"drawing the offsets part dispatches nothing");
     const auto has=[&](const char* s){return text.find(s)!=std::string::npos;};
     // voltage_offsets_panel.py: explainer, Read offsets, one selected offset with "Offset (mV)" and Apply now.
-    check(has("Read offsets")&&has("Rail 0 REL offset")&&has("Offset (mV)")&&has("Apply now")&&has("Save offset profile")&&has("this build does not install them")
+    check(has("Read offsets")&&has("Rail 0 REL offset")&&has("Offset (mV)")&&has("Apply now")&&has("Save offset profile")&&has("installed once with a GPU restart")&&has("Install offset definitions...")
         &&!has("Policy scaffold offsets")&&!has("Read requests")&&!has("Save requests profile")&&!has("Include"),"offsets part shows only the installed offsets, in released wording");
     check(has("Rail 0 REL offset: 1 mV"),"offset inventory shows Python's mV text");
     draw_part(VoltageTablesPart::requests);
@@ -153,6 +153,38 @@ void run(){
         VoltageTablesData unread;VoltageTablesViewState none;std::swap(unread,data);std::swap(none,part);draw_part(VoltageTablesPart::requests);
         check(has("Read requests for the selected adapter.")&&!has("Request gate read unavailable"),"before any read the requests status asks for one");
         std::swap(unread,data);std::swap(none,part);
+    }
+    {   // The offset definitions: installing and removing need the confirmation, and are refused with a reason.
+        using Operation=VoltageTablesIntent::Operation;using State=VoltageDefinitions::State;
+        const auto press_part=[&](const char* label,bool busy=false,bool unlocked=true){
+            ImGui::ActivateItemByID(part_id(VoltageTablesPart::offsets,label));return draw_part(VoltageTablesPart::offsets,busy,unlocked);};
+        const auto dialog=[]{auto* found=ImGui::FindWindowByName("###offset-definitions");return found&&found->Active?found:nullptr;};
+        const auto answer=[&](const char* label,bool busy=false,bool unlocked=true){auto* asked=dialog();check(asked!=nullptr,"the confirmation is open");
+            if(asked)ImGui::ActivateItemByID(asked->GetID(label));return draw_part(VoltageTablesPart::offsets,busy,unlocked);};
+        const auto closed=[&]{draw_part(VoltageTablesPart::offsets);return !dialog();};
+        constexpr const char *install="Install offset definitions...",*remove="Remove offset definitions...";
+        check(press_part(install,true).empty()&&closed()&&press_part(install,false,false).empty()&&closed(),"busy or locked controls ask nothing");
+        check(press_part(install).empty()&&dialog(),"Install only asks");
+        check(draw_part(VoltageTablesPart::offsets).empty()&&has("Druta closes and the selected GPU restarts.")&&has("Windows is not restarted.")
+            &&has("A failed change is undone automatically.")&&has("--registry-recover 0000:af:02.0"),"the confirmation says what happens and how to recover");
+        check(answer("Cancel").empty()&&closed(),"Cancel changes nothing");
+        press_part(install);check(answer("Install and restart GPU",true).empty()&&closed(),"a confirmation does not outlive another operation");
+        press_part(install);check(answer("Install and restart GPU",false,false).empty()&&closed(),"nor locking the controls");
+        press_part(install);out=answer("Install and restart GPU");
+        check(out.size()==1&&out[0].operation==Operation::install_definitions&&out[0].requests.empty()&&closed(),"a confirmed installation is sent once");
+        part.definitions={State::unavailable,false,"This BIOS has no spare voltage equations"};
+        check(press_part(install).empty()&&closed()&&has("This BIOS has no spare voltage equations"),"an impossible installation is refused with its reason");
+        part.definitions={State::installed,false,"Later registry or BIOS changes are active. Restore them before removing the offset definitions."};
+        draw_part(VoltageTablesPart::offsets);
+        check(!has("offset definitions...")&&has("Later registry or BIOS changes are active."),"definitions that cannot be removed now offer nothing");
+        part.definitions={State::installed,true,""};draw_part(VoltageTablesPart::offsets);check(!has(install)&&has(remove),"installed definitions can be removed");
+        press_part(remove);draw_part(VoltageTablesPart::offsets);check(has("The running BIOS returns to its original values."),"removal has its own confirmation");
+        out=answer("Remove and restart GPU");check(out.size()==1&&out[0].operation==Operation::remove_definitions&&closed(),"a confirmed removal is sent once");
+        // Focused has the same button beside its Read.
+        VoltageTablesViewState focused;ImGui::GetIO().DisplaySize={1500,1200};ImGui::NewFrame();ImGui::SetNextWindowSize({1400,1100});ImGui::Begin("Focused definitions");
+        ImGui::GetStateStorage()->SetInt(ImHashStr("Policy scaffold offsets",0,ImHashStr("voltage-tables",0,ImGui::GetCurrentWindow()->ID)),1);ImGui::LogToBuffer();
+        draw_voltage_tables_controls(focused,&data,9,false,true);text=ImGui::GetCurrentContext()->LogBuffer.c_str();ImGui::LogFinish();ImGui::End();ImGui::Render();
+        check(has(install),"Focused offers the installation too");part.definitions={};
     }
     std::string shared_text;
     // Classic "Undo, recovery and profiles": tree_label opens one folded tree (logging expands

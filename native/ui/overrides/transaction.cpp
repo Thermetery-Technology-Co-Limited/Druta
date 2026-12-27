@@ -15,12 +15,14 @@
 #include "idle_power.h"
 #include "model_inputs.h"
 #include "power.h"
+#include "power_weight_receipt.h"
 #include "profile_io.h"
 #include "public_limits.h"
 #include "registry.h"
 #include "voltage_limits.h"
 #include "voltage_policy.h"
 #include "voltage_requests.h"
+#include "voltage_scaffold.h"
 
 namespace druta::ui::overrides {
 namespace {
@@ -36,6 +38,7 @@ const Entry kFamilies[] = {
     {&factory_clock_family, 1},   {&rated_clock_family, 1},  {&voltage_ceiling_family, 1}, {&voltage_rel_family, 1},
     {&linked_current_family, 1},  {&power_weight_family, 1}, {&difr_family, 1},         {&gr_family, 1},
     {&ms_family, 1},              {&nvdec_family, 1},        {&media_family, 1},
+    {&voltage_scaffold_family, 1},
 };
 const Family* const kIdleFamilies[] = {&difr_family, &gr_family, &ms_family, &nvdec_family, &media_family};
 const RegistryFlagGroup* const kFlagGroups[] = {&perf_limit_flags, &all_pstate_flags, &clock_vf_flags};
@@ -52,6 +55,9 @@ const Json& group(const Json& receipt, const char* name) {
     return changes.is_object() ? changes : none;
 }
 bool empty(const Json& value) { return value.is_null() || value.empty(); }
+const Json& changes_of(const Json& receipt, const Family& family) {
+    return group(receipt, &family == &voltage_scaffold_family ? kScaffoldChanges : "changes");
+}
 bool any_key(const Json& changes, const char* prefix) {
     for (const auto& change : changes.items())
         if (change.key().rfind(prefix, 0) == 0) return true;
@@ -74,11 +80,12 @@ bool registry_controls(const Json& receipt) {
 void check_selection(const Json& receipt) {
     const Json& changes = group(receipt, "changes");
     require(!changes.empty() || registry_controls(receipt), "No changes selected");
-    require(group(receipt, "startup_changes").empty() ||
-                (changes.empty() &&
-                 std::all_of(std::begin(kChangeGroups), std::end(kChangeGroups) - 1,
-                             [&](const char* name) { return group(receipt, name).empty(); })),
+    const auto groups = std::count_if(std::begin(kChangeGroups), std::end(kChangeGroups),
+                                      [&](const char* name) { return !group(receipt, name).empty(); });
+    require(group(receipt, "startup_changes").empty() || groups == 1,
             "Apply startup voltage adjustment separately from other controls");
+    require(group(receipt, kScaffoldChanges).empty() || groups == 1,
+            "Install the voltage offset definitions separately from other changes");
     if (!any_key(changes, "clock.")) return;
     require(group(receipt, "pstate_changes").empty(),
             "Apply all-P-state editability and BIOS clock-range changes in separate transactions");
@@ -159,7 +166,8 @@ Contracts check_contracts(const Json& receipt, const Target& target, bool restor
         if (&family == &clock_table_family) {
             validate_clock_bios_receipt(receipt, target.slot);
         } else if (!restore || &family != &power_policy_family) {  // undoing, a power limit is judged by its readback
-            family.validate(fan_curves && restore && !versioned ? legacy_fan_changes(changes, saved) : changes, saved);
+            const Json& selected = changes_of(receipt, family);
+            family.validate(fan_curves && restore && !versioned ? legacy_fan_changes(selected, saved) : selected, saved);
         }
         if (empty(saved)) continue;
         check_slots(saved, target.slot);
@@ -193,7 +201,9 @@ Contracts check_contracts(const Json& receipt, const Target& target, bool restor
     }
 
     out.startup = validate_startup_receipt(receipt, target.slot);
-    const Json &ceiling = out.of(voltage_ceiling_family), &rel = out.of(voltage_rel_family);
+    // The definitions stand alone, so they take the place of the other edit that captures the limits.
+    const Json &scaffold = out.of(voltage_scaffold_family), &rel = out.of(voltage_rel_family),
+               &ceiling = scaffold.empty() ? out.of(voltage_ceiling_family) : scaffold;
     const Json replay = validate_replay(receipt, target.slot, ceiling, rel);
     if (!empty(out.startup)) out.requests = out.startup["before"]["requests"];
     else if (!empty(replay)) out.requests = replay.at("before");
@@ -312,8 +322,44 @@ double now() {
     return std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count();
 }
 std::filesystem::path active_path(Host& host, const Target& target) {
-    const std::string id = fold(target.instance_id);
-    return host.directory() / ("active-" + sha256(Bytes(id.begin(), id.end())).substr(0, 24) + ".json");
+    return registry_override_pointer_path(host.directory().wstring(), target.instance_id);
+}
+
+// ---- one writer of override records at a time ------------------------------------------------------------
+
+// Names the active weight, power or clock override of this GPU; empty when there is none.
+std::string other_override(Host& host, const Target& target) {
+    const auto store = host.directory().parent_path() / "power-weights";
+    for (const PowerWeightReceipt& one : active_weight_receipts(store.wstring(), target.slot))
+        if (one.phase != "removed" && fold(one.windows.instance_id) == fold(target.instance_id))
+            return weight_override_name(one);
+    return "";
+}
+bool has_record(const Json& state, int number) {
+    char name[16];
+    std::snprintf(name, sizeof(name), "romOverride%02X", static_cast<unsigned>(number) & 0xFF);
+    return !entry_of(state, name).is_null();
+}
+int loaded_records(const Json& state) {  // the driver stops at the first missing number
+    int count = 0;
+    while (count < 256 && has_record(state, count)) ++count;
+    return count;
+}
+// Taking our records away in front of later ones would switch those off. Records
+// that are behind a gap already do nothing, so they never block a removal.
+std::string gap_conflict(Host& host, const Target& target, const Json& current, const Json& desired) {
+    const int before = loaded_records(current);
+    for (int number = loaded_records(desired); number < before; ++number) {
+        if (!has_record(desired, number)) continue;
+        std::string other;
+        try {
+            other = other_override(host, target);
+        } catch (const std::exception&) {
+            // Only its name is unknown.
+        }
+        return override_conflict(other, true);
+    }
+    return "";
 }
 
 // ---- execution -------------------------------------------------------------------------------------------
@@ -324,6 +370,9 @@ public:
         : receipt_(std::move(receipt)), target_(target_of(receipt_)), restore_(restore), host_(host) {
         if (!receipt_.contains("verify_bios"))  // an older receipt
             receipt_["verify_bios"] = !empty(member(member(receipt_, "plan"), "patches"));
+        receipt_["reboot_required"] = false;  // of an earlier run
+        const Json& state = member(receipt_, "state");
+        if (state.is_string() && state != "prepared") used_as_ = state;
     }
 
     Json run() {
@@ -361,6 +410,28 @@ private:
     void activate(const Json& receipt_path) { host_.save(active_path(host_, target_), {{"receipt", receipt_path}}); }
     bool requires_image() const { return member(receipt_, "verify_bios") == true || !contracts_.requests.is_null(); }
     Json parent() const { return member(receipt_, "parent"); }
+    bool installs_offsets() const { return !contracts_.of(voltage_scaffold_family).empty(); }
+    // The definitions are not loaded any more: drop the file, before the pointer to this receipt.
+    std::string forget_offsets() {
+        const std::string problem = installs_offsets() ? remove_scaffold_profile(host_, receipt_) : "";
+        return problem.empty() ? "" : "; " + problem;
+    }
+
+    // What runs is neither the edit nor the image saved before it, although the registry is original
+    // again. The saved image contained an override that is gone since, for example clocks that were
+    // loaded for one start only. Nothing of this edit is left, and that image does not come back.
+    bool runs_other_image(const Snapshot& snapshot, const Json& desired) {
+        if (!requires_image()) return false;
+        const std::string running = sha256(snapshot.image);
+        if (running == receipt_.at("before_image_sha256") || running == receipt_.at("after_image_sha256")) return false;
+        require(host_.registry(target_) == desired, "Registry settings changed during the GPU restart");
+        return true;
+    }
+    std::string other_image_note() const {
+        return "; the running BIOS image differs from the one saved before this change, so the driver settings were not "
+               "compared" +
+               std::string(contracts_.requests.is_null() ? "" : " and the saved voltage requests were not sent again");
+    }
 
     // Bounded recovery for reads alone; never repeats a restart or a SET.
     Snapshot observe(const std::vector<std::string>& names) {
@@ -383,7 +454,8 @@ private:
     // Everything the preview was based on still holds.
     void preflight() {
         check_selection(receipt_);
-        const Json &changes = group(receipt_, "changes"), &before = receipt_.at("before");
+        const Json &changes = group(receipt_, "changes"), &before = receipt_.at("before"),
+                   &scaffold = contracts_.of(voltage_scaffold_family);
         std::vector<std::string> names = contract_names(receipt_, contracts_);
         for (const std::string& name : compose_names(receipt_, before)) want(names, name.c_str());
         if (!contracts_.requests.is_null()) want(names, kRequests);
@@ -393,7 +465,9 @@ private:
                     "The running BIOS changed after the preview");
             base.image = {base.current.image, inspect_bios(base.current.image)};
             const Json& plan = receipt_.at("plan");
-            require(plan.at("patches").empty() || same_bios_plan(plan_bios_edit(base.image.bytes, changes), plan),
+            require(!scaffold.empty() ? same(scaffold_patches(scaffold), plan)
+                                      : plan.at("patches").empty() ||
+                                            same_bios_plan(plan_bios_edit(base.image.bytes, changes), plan),
                     "Saved changes no longer match the typed BIOS plan");
             require(plan.at("expected_sha256") == receipt_.at("after_image_sha256"),
                     "Saved image digest differs from the typed BIOS plan");
@@ -425,9 +499,15 @@ private:
             require(same(seen(base.current, kRequests), contracts_.requests),
                     "Voltage requests changed after the preview");
         verify(receipt_, contracts_, base.current, true);
+        if (scaffold.empty()) return;
+        require(same(member(seen(base.current, voltage_scaffold_family.observation), "voltage"), scaffold["before"]),
+                "Voltage limits or requests changed after the preview");
+        require_no_profile(host_, target_);
+        offset_profile_ = scaffold_profile(receipt_);
     }
 
     Snapshot restart_and_observe(bool critical) {
+        restarted_ = true;
         const Restart outcome = host_.restart(target_);
         receipt_["reboot_required"] = outcome.reboot_required;
         journal("restart",
@@ -464,17 +544,29 @@ private:
         require(restore_ || current == receipt_.at("before"), "Registry settings differ from the saved transaction");
         const Json& after = receipt_.at("after");
         const Json desired = restore_ ? undo(receipt_.at("before"), after, current) : after;
+        const std::string conflict =
+            restore_ ? gap_conflict(host_, target_, current, desired) : writer_conflict(host_, target_);
+        if (!conflict.empty()) fail(conflict);
         receipt_["state"] = restore_ ? "restoring" : "staging";
         journal("begin", {{"action", restore_ ? "restore" : "apply"}});
         // Whatever stops this process from here on, Druta can find the undo.
         activate(path());
         attempted_ = true;
+        if (!offset_profile_.is_null()) host_.save(scaffold_profile_path(host_, target_.slot), offset_profile_);
         host_.write_registry(target_, current, desired);
         receipt_["state"] = "restarting";
         journal("registry-verified");
 
         const char* image = restore_ ? "before_image_sha256" : "after_image_sha256";
         Snapshot fresh = restart_and_observe(true);
+        if (restore_ && runs_other_image(fresh, desired)) {
+            receipt_["state"] = "restored";
+            receipt_["ok"] = true;
+            receipt_["message"] = "Transaction registry settings restored" + other_image_note() + forget_offsets();
+            activate(parent());
+            journal("restored-with-other-image", {{"observed_image_sha256", sha256(fresh.image)}});
+            return;
+        }
         check_image(fresh, image, "The driver did not load exactly the expected BIOS image");
         const bool starting = !empty(contracts_.startup) && !restore_;
         if (starting) verify_startup_activation(seen(fresh, kStartup), contracts_.startup);
@@ -487,7 +579,7 @@ private:
         std::string message = restore_ ? "Transaction registry settings restored" : "Registry overrides active";
         if (requires_image()) message += "; exact running BIOS image verified";
         if (!receipt_["runtime_verified_fields"].empty()) message += "; selected driver readbacks verified";
-        receipt_["message"] = message;
+        receipt_["message"] = message + (restore_ ? forget_offsets() : "");
         activate(restore_ ? parent() : Json(path()));
         journal("verified", {{"observed_image_sha256", requires_image() ? Json(sha256(fresh.image)) : Json()}});
     }
@@ -499,23 +591,39 @@ private:
             receipt_["message"] = message;
         };
         receipt_["ok"] = false;
-        settle("failed");
+        // Nothing was written: a receipt that was in use before stays what it was.
+        settle(attempted_ || used_as_.empty() ? "failed" : used_as_.c_str());
         journal("failure", {{"error", reason}}, false);
         if (!attempted_) return;
         try {
-            const Json actual = host_.registry(target_);
-            host_.write_registry(target_, actual, undo(receipt_.at("before"), receipt_.at("after"), actual));
+            const Json actual = host_.registry(target_),
+                       original_registry = undo(receipt_.at("before"), receipt_.at("after"), actual);
+            const std::string conflict = gap_conflict(host_, target_, actual, original_registry);
+            if (!conflict.empty()) fail(conflict);
+            host_.write_registry(target_, actual, original_registry);
             journal("registry-rollback-verified", Json::object(), false);
             require(member(receipt_, "reboot_required") != true,
                     "Registry restored; Windows requested reboot, which was not performed");
             // The user wanted the original settings; never bring the override back.
             require(!restore_, "Previous registry settings restored; GPU activation still needs recovery");
+            if (!restarted_) {  // the driver never saw the edit
+                message += "; previous registry restored, the GPU was not restarted" + forget_offsets();
+                settle("rolled-back");
+                activate(parent());
+                journal("rollback-verified", Json::object(), false);
+                return;
+            }
             Snapshot original = restart_and_observe(false);
-            check_image(original, "before_image_sha256", "Rollback image differs from the captured original");
-            if (!contracts_.requests.is_null())
-                original = replay(contracts_.requests, "rollback", "before_image_sha256");
-            verify(receipt_, contracts_, original, true);
-            message += "; previous registry and running image restored";
+            if (runs_other_image(original, original_registry)) {
+                message += "; previous registry restored" + other_image_note();
+            } else {
+                check_image(original, "before_image_sha256", "Rollback image differs from the captured original");
+                if (!contracts_.requests.is_null())
+                    original = replay(contracts_.requests, "rollback", "before_image_sha256");
+                verify(receipt_, contracts_, original, true);
+                message += "; previous registry and running image restored";
+            }
+            message += forget_offsets();
             settle("rolled-back");
             activate(parent());
             journal("rollback-verified", Json::object(), false);
@@ -537,10 +645,15 @@ private:
     const bool restore_;
     Host& host_;
     Contracts contracts_;
+    Json offset_profile_;     // to save before the registry can load the definitions; null for any other edit
     bool attempted_ = false;  // to write the registry
+    bool restarted_ = false;  // the GPU, or tried to
+    std::string used_as_;     // the state this run found, when the receipt was used before
 };
 
 }  // namespace
+
+void Host::remove(const std::filesystem::path& path) { std::filesystem::remove(path); }
 
 Target target_of(const Json& receipt) {
     const Json& target = member(receipt, "target");
@@ -590,28 +703,43 @@ Json prepare(dc_gpu* gpu, const Json& edit, Host& host) {
     identity.size = sizeof(identity);
     if (dc_gpu_identity_get(gpu, &identity) == DC_OK && identity.uuid[0]) receipt["uuid"] = identity.uuid;
     for (const char* name : kChangeGroups) receipt[name] = group(edit, name);
+    const Json& definitions = member(edit, kScaffoldChanges);
+    receipt[kScaffoldChanges] = scaffold_selected(definitions);
     check_selection(receipt);
     const Json& changes = receipt["changes"];
+    const bool offsets = !receipt[kScaffoldChanges].empty();
 
+    const std::string conflict = writer_conflict(host, target);
+    if (!conflict.empty()) fail(conflict);
     const Json before = host.registry(target);
+    if (offsets) {
+        require(active_receipt(host, target).is_null(), "An existing registry transaction is active");
+        require_no_profile(host, target);
+    }
     Baseline base{before, {}, {target, {}, Json::object()}};
-    const bool verify_bios = !changes.empty() || !receipt["startup_changes"].empty() || has_image_records(before);
+    const bool verify_bios =
+        !changes.empty() || offsets || !receipt["startup_changes"].empty() || has_image_records(before);
     Json digest;
     if (verify_bios) {
         base.image.bytes = read_image(gpu);
         base.image.inspection = inspect_bios(base.image.bytes);
         digest = sha256(base.image.bytes);
     }
+    const Json scaffold = offsets ? plan_scaffold(gpu, base.image.bytes, definitions) : Json::object();
+    if (offsets) receipt[kScaffoldChanges] = scaffold_changes(scaffold);
     receipt["plan"] =
-        changes.empty() ? Json{{"baseline_sha256", digest}, {"expected_sha256", digest}, {"patches", Json::array()}}
-                        : plan_bios_edit(base.image.bytes, changes);
+        offsets           ? scaffold_patches(scaffold)
+        : changes.empty() ? Json{{"baseline_sha256", digest}, {"expected_sha256", digest}, {"patches", Json::array()}}
+                          : plan_bios_edit(base.image.bytes, changes);
     receipt["verify_bios"] = verify_bios;
     receipt["before_image_sha256"] = digest;
     receipt["after_image_sha256"] = receipt["plan"]["expected_sha256"];
 
     for (const Entry& entry : kFamilies) {
         const Family& family = *entry.family;
-        receipt[family.contracts] = changes.empty() ? Json::object() : family.plan(gpu, base.image, changes);
+        receipt[family.contracts] = &family == &voltage_scaffold_family ? scaffold
+                                    : changes.empty()                   ? Json::object()
+                                                                        : family.plan(gpu, base.image, changes);
         if (entry.version) receipt[version_member(family)] = entry.version;
         check_separate(receipt, family, receipt[family.contracts]);
     }
@@ -619,10 +747,17 @@ Json prepare(dc_gpu* gpu, const Json& edit, Host& host) {
     receipt["clock_bios_table_version"] = scope.table_version;
     receipt["clock_bios_changes"] = scope.changes;
     receipt["voltage_replay_contract_version"] = 1;
-    receipt["voltage_replay_contracts"] = prepare_replay(gpu, target.slot, receipt[voltage_ceiling_family.contracts],
-                                                         receipt[voltage_rel_family.contracts]);
+    receipt["voltage_replay_contracts"] =
+        prepare_replay(gpu, target.slot, offsets ? scaffold : receipt[voltage_ceiling_family.contracts],
+                       receipt[voltage_rel_family.contracts]);
     receipt["voltage_startup_contract_version"] = 1;
     receipt["voltage_startup_contracts"] = plan_startup(gpu, receipt["startup_changes"]);
+    for (const char* voltage : {voltage_ceiling_family.contracts, voltage_rel_family.contracts,
+                                voltage_floor_family.contracts, "voltage_startup_contracts"})
+        if (!empty(receipt[voltage])) {
+            require_zero_offsets(gpu, host, target);
+            break;
+        }
 
     for (const std::string& name : compose_names(receipt, before)) {
         try {
@@ -653,6 +788,7 @@ Json prepare(dc_gpu* gpu, const Json& edit, Host& host) {
             "Registry differs from Druta's last saved state; inspect and restore before composing changes");
     receipt["parent"] = member(parent, "path");
     check_contracts(receipt, target, false);
+    if (offsets) scaffold_profile(receipt);  // the live controls could read it
 
     host.save(path, receipt);
     if (verify_bios) {  // the exact original, beside the receipt
@@ -663,6 +799,17 @@ Json prepare(dc_gpu* gpu, const Json& edit, Host& host) {
         require(!backup.fail(), "The original BIOS image could not be saved");
     }
     return receipt;
+}
+
+std::string writer_conflict(Host& host, const Target& target) {
+    const std::string other = other_override(host, target);
+    return other.empty() ? "" : override_conflict(other, false);
+}
+std::string order_conflict(const Json& receipt, bool restore, Host& host) {
+    const Target target = target_of(receipt);
+    if (!restore) return writer_conflict(host, target);
+    const Json current = host.registry(target);
+    return gap_conflict(host, target, current, undo(receipt.at("before"), receipt.at("after"), current));
 }
 
 Json execute(Json receipt, bool restore, Host& host) { return Execution(std::move(receipt), restore, host).run(); }
@@ -710,17 +857,25 @@ Json active_receipt(Host& host, const Target& target) { return pointed(host, act
 
 Json recovery_receipt(Host& host, const std::string& slot) {
     Json found;
+    std::string unreadable;
     std::error_code error;
     for (const auto& file : std::filesystem::directory_iterator(host.directory(), error)) {
         const std::string name = file.path().filename().u8string();
         if (name.rfind("active-", 0) != 0 || file.path().extension() != ".json") continue;
-        Json receipt = pointed(host, file.path());
-        if (receipt.is_null() || target_of(receipt).slot != slot) continue;
+        Json receipt;
+        try {
+            receipt = pointed(host, file.path());
+            if (receipt.is_null() || target_of(receipt).slot != slot) continue;
+        } catch (const std::exception& problem) {  // perhaps of another GPU
+            if (unreadable.empty()) unreadable = readable(problem);
+            continue;
+        }
         host.registry(target_of(receipt));  // Windows still maps that device to that driver key
         require(found.is_null(), "Multiple saved targets share this PCI slot; inspect recovery receipts");
         found = std::move(receipt);
     }
     require(!error, "Druta's saved registry states could not be listed", Fault::transient);
+    if (found.is_null() && !unreadable.empty()) fail(unreadable);
     return found;
 }
 

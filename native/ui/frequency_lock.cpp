@@ -160,7 +160,7 @@ FrequencyLockResult FrequencyLock::apply(int64_t minimum,int64_t maximum) {
     FrequencyRange earlier{};learn_accepted(earlier);
     observe_clock(before);
     if(pending_dispatch_ || unexpected_acceptance_){out.message="Resolve/release the prior unqualified frequency SET before another request";return out;}
-    if(before.locked && data_.ownership.mode!=FrequencyLockMode::nvml){out.message="Another frequency request is present; it was left untouched";return out;}
+    if(before.locked && data_.ownership.mode!=FrequencyLockMode::nvml){out.message="Another frequency request is present; release it first";return out;}
     if(data_.legacy_known && data_.legacy_available && api_.legacy_owned) {
         int32_t legacy=0;if(!read_legacy_owned(legacy) || legacy){out.message="Untracked or unreadable legacy P0 ownership; complete handover first";return out;}
     }
@@ -230,7 +230,7 @@ FrequencyLockResult FrequencyLock::release_locked() {
     if(data_.ownership.mode==FrequencyLockMode::none){out.ok=true;out.message=before.locked?"Foreign replacement left untouched; tracked request is absent":"Owned frequency request already absent";return out;}
     if(data_.current && std::find(candidates_.begin(),candidates_.end(),*data_.current)==candidates_.end()){
         data_.ownership.confirmed=false;data_.ownership.recovery=true;
-        out.message="Pending SET readback is not an exact tracked request; no blind reset issued. Retry metadata or use the driver reset action.";return out;
+        out.message="Pending SET readback is not an exact tracked request; no blind reset issued. Use Release to end it.";return out;
     }
     if(!identity_ok()){data_.ownership.confirmed=false;data_.ownership.recovery=true;out.message="GPU changed during release preflight; no reset issued";return out;}
     dc_outcome result{};dc_status status=DC_E_FAILED;out.may_have_changed=true;
@@ -245,8 +245,27 @@ FrequencyLockResult FrequencyLock::release_locked() {
     if(!read_after)data_.current_known=false;
     data_.ownership.confirmed=false;data_.ownership.recovery=true;out.message="Frequency release unconfirmed; exact tracked ownership retained for recovery";return out;
 }
-FrequencyLockResult FrequencyLock::release() {
+FrequencyLockResult FrequencyLock::release_any() {
+    FrequencyLockResult out;dc_clk_lock_status status{};
+    if(!api_.clocks_reset || !identity_ok() || !read_clock(status)){out.message="Frequency status unreadable; no reset issued";return out;}
+    if(status.locked){
+        dc_outcome result{};dc_status done=DC_E_FAILED;out.may_have_changed=true;
+        try {done=api_.clocks_reset(gpu_,0,&result);}catch(...){}
+        if(!identity_ok() || !read_clock(status) || status.locked){
+            data_.current_known=false;
+            out.message="Frequency release was not confirmed. "+std::string(done==DC_OK && terminated(result.message)?result.message:"");return out;
+        }
+    }
+    data_.current.reset();data_.current_known=true;data_.ownership={};
+    candidates_.clear();pending_dispatch_=unexpected_acceptance_=false;dispatched_.reset();
+    out.ok=true;out.message=out.may_have_changed?"Frequency lock released":"No frequency lock is present";return out;
+}
+FrequencyLockResult FrequencyLock::release(bool any) {
     Guard guard(api_,gpu_);if(!guard.held)return {false,false,"GPU lock unavailable"};
-    auto out=release_locked();data_.message=out.message;return out;
+    auto out=release_locked();
+    // Nothing owned, or an own request that cannot be matched to its readback any more.
+    if(any && !out.may_have_changed && data_.ownership.mode!=FrequencyLockMode::legacy_p0 &&
+        (!out.ok || data_.ownership.mode==FrequencyLockMode::none))out=release_any();
+    data_.message=out.message;return out;
 }
 }

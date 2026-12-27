@@ -541,6 +541,24 @@ void monitor(bool verbose) {
     }
 }
 
+// The fans when they differ in duty or policy: the row then has no single
+// current value. Null in every other case.
+const dc_fan_state* differing_fans(const SessionSnapshot& snapshot) {
+    const auto& control = snapshot.data.controls[static_cast<size_t>(ControlId::fan)];
+    const auto& fans = snapshot.data.fan_requests;
+    return control.availability == Availability::available && !control.current && fans && fans->count ? &*fans : nullptr;
+}
+
+std::string differing_fans_text(const dc_fan_state& fans) {
+    std::string out = tr("The fans differ.");
+    for (uint32_t i = 0; i < std::min<uint32_t>(fans.count, 32); ++i) {
+        char line[96]{};
+        std::snprintf(line, sizeof(line), fans.fans[i].manual ? tr("\nFan %u: %u%% manual") : tr("\nFan %u: %u%% automatic"), i + 1, fans.fans[i].level);
+        out += line;
+    }
+    return out + tr("\nThe draft starts at fan 1. Apply sets every fan to one value.");
+}
+
 void sync_live_drafts(ViewState& state) {
     if (!state.live) return;
     const auto& snapshot = *state.live;
@@ -554,7 +572,9 @@ void sync_live_drafts(ViewState& state) {
     }
     for (size_t i = 0; i < state.drafts.size(); ++i) {
         auto& draft = state.drafts[i];
-        const auto& current = snapshot.data.controls[i].current;
+        auto current = snapshot.data.controls[i].current;
+        if (i == static_cast<size_t>(ControlId::fan))
+            if (const auto* fans = differing_fans(snapshot)) current = fans->fans[0].level;
         if (!current || !std::isfinite(*current)) continue;
         draft.baseline = current;
         if (!draft.initialized || (!draft.dirty && !draft.editing)) {
@@ -990,14 +1010,17 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     ImGui::AlignTextToFramePadding();
     // Python slider_row labels and a present live reading use its TEXT colour.
     const ImVec4 classic_text(230 / 255.0f, 232 / 255.0f, 236 / 255.0f, 1);
+    const auto* fans = id == ControlId::fan ? differing_fans(snapshot) : nullptr;
+    const std::string detail = fans ? differing_fans_text(*fans) : control.detail;
     if (classic) {
         ImGui::PushStyleColor(ImGuiCol_Text, classic_text);
-        ImGui::TextWrapped("%s%s%s", name, draft.dirty ? " *" : "", control.availability == Availability::transient ? tr(" (last read)") : "");
+        ImGui::TextWrapped("%s%s%s", name, draft.dirty ? " *" : "",
+            fans ? tr(" (fans differ)") : control.availability == Availability::transient ? tr(" (last read)") : "");
         ImGui::PopStyleColor();
     }
     else ImGui::TextWrapped("%s%s%s", name, draft.dirty ? " *" : "",
         control.availability == Availability::transient ? tr(" (last read)") : "");
-    hint(control.detail.c_str());
+    hint(detail.c_str());
     if(id==ControlId::power) {
         if(ImGui::Button(tr("Shunt mod...")))state.shunt.open=true;
         hint(tr("Correct displayed watts using your shunt resistances. The board-power slider stays in driver-reported watts."));
@@ -1014,9 +1037,9 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     if (!classic) {
         ImGui::AlignTextToFramePadding();
         ImGui::PushStyleColor(ImGuiCol_Text, control.availability == Availability::transient ? amber : secondary);
-        ImGui::TextWrapped("%s", number_text(control.current, control.unit.c_str()).c_str());
+        ImGui::TextWrapped("%s", fans ? tr("Fans differ") : number_text(control.current, control.unit.c_str()).c_str());
         ImGui::PopStyleColor();
-        hint(control.detail.empty() ? availability_text(control.availability) : control.detail.c_str());
+        hint(detail.empty() ? availability_text(control.availability) : detail.c_str());
         if (id == ControlId::power && state.shunt.correction.valid && state.shunt.correction.active) {
             auto watts = state.shunt.correction.apply(control.current);
             if (watts) *watts = std::round(*watts * 10) / 10;
@@ -1083,7 +1106,7 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
         if (missing) ImGui::TextDisabled("%s", reading.c_str());
         else { ImGui::PushStyleColor(ImGuiCol_Text, classic_text); ImGui::TextWrapped("%s", reading.c_str()); ImGui::PopStyleColor(); }
         ImGui::PopFont();
-        std::string readback_hint = tr("Configured request: ") + number_text(control.current, control.unit.c_str()) + tr(". Live reading is separate.");
+        std::string readback_hint = fans ? detail : tr("Configured request: ") + number_text(control.current, control.unit.c_str()) + tr(". Live reading is separate.");
         const auto& correction = state.shunt.correction;
         if (id == ControlId::power && correction.valid && correction.active) {
             const auto raw = telemetry_value(snapshot, DC_T_POWER_W, snapshot.data.telemetry.power_w);
@@ -1116,8 +1139,8 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
         power_request(draft.value);
     }
     ImGui::EndDisabled();
-    if (hold) hint((std::string(hold) + (control.detail.empty() ? "" : "\n") + control.detail).c_str());
-    else hint(control.detail.c_str());
+    if (hold) hint((std::string(hold) + (detail.empty() ? "" : "\n") + detail).c_str());
+    else hint(detail.c_str());
     ImGui::TableNextColumn();
     ImGui::BeginDisabled(!control.stock_writable || !snapshot.data.connected || snapshot.opening || snapshot.busy || !state.controls_unlocked || hold);
     if (ImGui::Button(id == ControlId::fan ? tr("Auto") : tr("Stock"), ImVec2(classic ? -1.0f : 0.0f, 0))) {
@@ -2634,6 +2657,24 @@ const char* advanced_clock_title(const SessionSnapshot& snapshot) {
     return arch && *arch < 4 ? tr("Firmware clock targets") : tr("Pascal clock ceilings and ratios");
 }
 
+// The steps Max it runs on this card, then each one that it leaves out and why.
+std::string max_it_text(const MaxItPlan& plan) {
+    std::string steps;
+    const auto add = [&](const std::string& text) { steps += (steps.empty() ? "" : ", ") + text; };
+    char value[96]{};
+    if (plan.fan_percent) { std::snprintf(value, sizeof(value), tr("fan %u%%"), plan.fan_percent); add(value); }
+    if (plan.board_mw) {
+        std::snprintf(value, sizeof(value), tr("board power %.7g W"), plan.board_mw / 1000.0);
+        add(value + (plan.board_note.empty() ? std::string() : " (" + plan.board_note + ")"));
+    }
+    if (plan.boost) add(tr("voltage boost 100%"));
+    add(tr("V/F curve"));
+    if (plan.hold) add(tr("V/F point hold"));
+    std::string out = tr("Max it sets: ") + steps;
+    for (const auto& row : plan.unavailable) out += std::string("\n") + tr("Left out: ") + tr(row.step.c_str()) + ". " + tr(row.why.c_str());
+    return out;
+}
+
 void tuning_support_panel(ViewState& state) {
     const auto& live = *state.live;
     ImGui::BeginDisabled(state.preview || !live.data.connected || live.opening || live.busy || state.select_slot.has_value());
@@ -2650,7 +2691,7 @@ void tuning_support_panel(ViewState& state) {
         return;
     }
     const auto& max = live.data.max_it;
-    if (max.ready()) ImGui::TextWrapped(tr("Max it targets %u%% fan, %.6g W board power, voltage boost and a V/F hold."), max.fan_percent, max.board_mw / 1000.0);
+    if (max.ready()) ImGui::TextWrapped("%s", max_it_text(max).c_str());
     else ImGui::TextWrapped(tr("Max it unavailable. %s"), max.reason.c_str());
     if (!max.fan_range_note.empty()) ImGui::TextWrapped("%s", max.fan_range_note.c_str());
     ImGui::TextWrapped("%s", live.data.inspected_xoc_note.c_str());
@@ -3036,9 +3077,9 @@ void classic_advanced_sections(ViewState& state) {
     }
     next(voltage||tables||limits);
     if (ClassicSection section{tr("Live voltage controls"), 0,
-        tr("This driver session only. A GPU restart returns these to the driver's values. Exception: voltage policy "
-        "offsets need offset definitions installed persistently beforehand, with a GPU restart; this build does not "
-        "install them.")}) {
+        tr("This driver session only. A GPU restart returns these to the driver's values. Exception: the offset "
+        "definitions behind the voltage policy offsets are installed with a GPU restart and stay until you remove "
+        "them.")}) {
         sub(tr("Runtime voltage-request control"), voltage, true, [&]{ voltage_policy_panel(state, true, VoltagePolicyPart::admission); });
         sub(tr("Runtime VF policy control"), voltage, false, [&]{ voltage_policy_panel(state, true, VoltagePolicyPart::vf_policies); });
         sub(tr("Voltage policy offsets"), tables, true, [&]{ voltage_tables_panel(state, true, VoltageTablesPart::offsets); });
@@ -4050,17 +4091,9 @@ void draw(ViewState& state) {
             }
             ImGui::EndDisabled();
             ImGui::PopStyleColor(classic ? 4 : 1);
-            // 1.9.1's Max it tooltip, with the undo, hold and step-order lines
-            // stated as this build does them: Undo releases the hold first and
-            // the steps stop at the first refusal.
-            std::string targets;
-            if (s.data.max_it.ready()) {
-                char board[48]{};
-                std::snprintf(board, sizeof(board), "%.7g W", s.data.max_it.board_mw / 1000.0);
-                targets = tr("Max it requests ") + std::to_string(s.data.max_it.fan_percent) + tr("% manual fan, ") + board + tr(" board power")
-                    + (s.data.max_it.board_note.empty() ? "" : " (" + s.data.max_it.board_note + ")") + tr(" and 100% voltage boost.\n");
-            }
-            const std::string plan_note = s.data.max_it.ready() ? targets + s.data.max_it.fan_range_note + "\n\n" :
+            // 1.9.1's Max it tooltip, with the undo and hold lines stated as
+            // this build does them: Undo releases the hold first.
+            const std::string plan_note = s.data.max_it.ready() ? max_it_text(s.data.max_it) + (s.data.max_it.fan_range_note.empty() ? "" : "\n") + s.data.max_it.fan_range_note + "\n\n" :
                 s.data.max_it.reason.empty() ? "" : s.data.max_it.reason + "\n\n";
             if (classic) classic_tooltip((plan_note +
                 tr("The four things done by hand at the start of every\n"
@@ -4075,7 +4108,9 @@ void draw(ViewState& state) {
                 "Headroom first, clocks last: cooling before the power\n"
                 "budget rises, budget before the extra voltage spends\n"
                 "it, and the curve last because it is the only step\n"
-                "that asks for more clock.\n\n"
+                "that asks for more clock. A step that this card refuses\n"
+                "is reported and the others still run; the hold needs\n"
+                "the curve step.\n\n"
                 "ONE undo point covers the four WRITES - Profile actions >\n"
                 "Undo last write puts them back.\n\n"
                 "UNDO RELEASES THE HOLD FIRST. A lock is driver state,\n"

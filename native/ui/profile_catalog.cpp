@@ -15,6 +15,7 @@
 #include "voltage_limits_service.h"
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <set>
 #include <stdexcept>
@@ -141,6 +142,21 @@ J compose_profiles(const std::vector<ProfileComponent>& components){std::vector<
  validate_components(flat);J children=J::array();for(const auto& c:flat)children.push_back({{"name",c.name},{"state",c.document}});J result={{"format","druta-native-combined"},{"version",1},{"components",std::move(children)}};if(result.dump().size()>profile_max_bytes)fail("combined profile exceeds 1 MiB");return result;
 }
 ProfileDescription inspect_profile(const J& d){try{if(!collection(d))return leaf(d);auto children=flatten_profile_collection(d);ProfileDescription out;out.scope=ProfileScope::combined;out.valid=true;for(const auto& c:children){const auto child=leaf(c.document);out.targets.insert(out.targets.end(),child.targets.begin(),child.targets.end());if(child.uuid)out.uuid=child.uuid;if(child.slot)out.slot=child.slot;}out.summary="Combined: "+std::to_string(children.size())+" components, "+std::to_string(out.targets.size())+" targets; fresh whole preflight required";return out;}catch(const std::exception& e){ProfileDescription out;out.error=e.what();out.summary=out.error;return out;}}
+bool same_card(const ProfileDescription& d, const std::string& uuid, const std::string& slot) {
+    if (d.uuid && !d.uuid->empty() && !uuid.empty()) return *d.uuid == uuid;
+    return !d.slot || *d.slot == slot;
+}
+ProfileJson follow_card(J document, const std::string& uuid, const std::string& slot) {
+    if (uuid.empty() || slot.empty()) return document;
+    const auto saved = inspect_profile(document);
+    if (!saved.valid || !saved.uuid || *saved.uuid != uuid || !saved.slot || *saved.slot == slot) return document;
+    const std::function<void(J&)> move = [&](J& node) {
+        if (node.is_object() && node.contains("slot") && node["slot"] == *saved.slot) node["slot"] = slot;
+        if (node.is_structured()) for (auto& child : node) move(child);
+    };
+    move(document);
+    return document;
+}
 J select_profile_targets(const J& d,const std::vector<std::string>& selection){const auto desc=inspect_profile(d);if(!desc.valid)fail(desc.error);if(selection.empty())fail("select at least one target");std::set<std::string> selected;
  for(const auto& t:selection)if(std::find(desc.targets.begin(),desc.targets.end(),t)==desc.targets.end()||!selected.insert(t).second)fail("unknown or duplicate target selection");
  if(collection(d)){std::vector<ProfileComponent> children;for(auto c:flatten_profile_collection(d)){auto detail=leaf(c.document);std::vector<std::string> sub;for(const auto& t:detail.targets)if(selected.count(t))sub.push_back(t);if(!sub.empty()){c.document=select_profile_targets(c.document,sub);children.push_back(std::move(c));}}return compose_profiles(children);}

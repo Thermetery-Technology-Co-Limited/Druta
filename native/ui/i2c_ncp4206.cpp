@@ -59,6 +59,12 @@ class Ncp final : public ControllerDriver {
         const auto final=profile_capture();require(selected(final)==selected(target),"NCP4206 final retained command/mode differs");
     }
     bool known(const State& state) const {return std::find(permitted.begin(),permitted.end(),state)!=permitted.end();}
+    // A controller that shows the captured original again (power loss, or
+    // another tool) has nothing left to restore, so ownership ends.
+    bool settle() {
+        State current; if(!initial || !capture_raw(current) || !(current==*initial)) return false;
+        initial.reset(); last.reset(); permitted.clear(); recovery=false; return true;
+    }
     bool set(const State& target) {
         State current; if(!capture_raw(current) || !known(current)) return false;
         auto dispatch=[&](uint8_t reg, uint8_t value, size_t width) {
@@ -159,6 +165,7 @@ public:
         if(profile)return {false,false,recovery,"Restore the owned exact NCP4206 profile before scalar edits"};
         if(!c.gate) return {false,false,recovery,"Unlock controls and enable I2C opt-in"};
         if(r.key!="voltage") return {false,false,recovery,"Unknown field"};
+        settle();
         if(recovery && !r.reset) return {false,false,true,"Restore uncertain state first"};
         State s; if(!capture(s)) return r.reset ? (initial ? restore() : recover_auto()) : I2cResult{false,false,recovery,"Controller state unavailable"};
         if(recovery && r.reset) return initial ? restore() : recover_auto();
@@ -172,6 +179,7 @@ public:
     I2cResult restore() override {
         if(profile)return restore_ncp4206({profile});
         if(!initial) {if(recovery) return recover_auto(); return {true,false,false,"No owned command"};}
+        if(settle()) return {true,false,false,"Controller already shows the captured original command and mode"};
         State current; if(!capture_raw(current) || !known(current)) {recovery=true; return {false,false,true,"Controller state unavailable or differs from known dispatch states"};}
         if(!set(*initial)) {recovery=true; last.reset(); return {false,true,true,"Restore failed; command may have changed"};}
         initial.reset(); last.reset(); permitted.clear(); recovery=false; return {true,true,false,"Entry command and mode restored"};

@@ -47,7 +47,7 @@ exceed the upper one. The effect under load has not been measured.
 | **Live voltage rail requests** | The stored signed offsets per rail: REL, ALT/OP, OV, VMIN, VCRIT low, VCRIT high. The effect of the two VCRIT values is not verified |
 | **Live REL equation bounds** | Upper bound, or both bounds, of the reliability equation. **Restore BIOS bounds** resets both |
 | **Live voltage constants** | OV constant, ALT addend and VMIN constant of each rail, in mV |
-| **Voltage policy offsets** | Works only if offset definitions from an earlier Druta version are installed; this version reads and changes them but does not install them |
+| **Voltage policy offsets** | Independent offsets for REL, ALT, OV and VMIN. They need offset definitions: **Install offset definitions** adds them, with an offset of 0 mV, to the BIOS copy the driver loads and restarts the GPU. They stay until **Remove offset definitions**. Definitions installed by an earlier Druta version can be used but not removed, because that version saved no undo |
 | **Voltage switch-delay requests** | Delay in microseconds before a voltage step |
 
 If the card rounds a voltage to another step, Druta takes the change back.

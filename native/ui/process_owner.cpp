@@ -5,7 +5,9 @@
 #include <shlobj.h>
 #include <tlhelp32.h>
 #include <atomic>
+#include <cwchar>
 #include <memory>
+#include <set>
 #include <stdexcept>
 
 namespace druta::ui {
@@ -41,21 +43,29 @@ ProcessQueries windows_processes() {
     }};
 }
 std::optional<unsigned> other_druta_windows() {
-    wchar_t path[MAX_PATH]{};
-    const auto length = GetModuleFileNameW(nullptr, path, MAX_PATH);
-    if (!length || length == MAX_PATH) return {};
-    const auto image = std::filesystem::path(path).filename().wstring();
+    std::set<DWORD> found;
+    const auto note = [](HWND window, LPARAM into) -> BOOL {
+        wchar_t name[64]{};
+        DWORD pid = 0;
+        if (GetClassNameW(window, name, 64) && !std::wcscmp(name, druta_window_class) &&
+            GetWindowThreadProcessId(window, &pid) && pid != GetCurrentProcessId())
+            reinterpret_cast<std::set<DWORD>*>(into)->insert(pid);
+        return TRUE;
+    };
+    if (!EnumWindows(note, reinterpret_cast<LPARAM>(&found))) return {};
+    std::vector<wchar_t> path(32768);
+    const auto length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (!length || length >= path.size()) return {};
+    if (!_wcsicmp(std::filesystem::path(path.data()).filename().c_str(), L"Druta.exe")) return static_cast<unsigned>(found.size());
     const HANDLE raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (raw == INVALID_HANDLE_VALUE) return {};
     const Handle snapshot(raw);
-    unsigned count = 0;
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
     for (BOOL more = Process32FirstW(raw, &entry); more; more = Process32NextW(raw, &entry))
-        count += entry.th32ProcessID != GetCurrentProcessId() &&
-            (!_wcsicmp(entry.szExeFile, image.c_str()) || !_wcsicmp(entry.szExeFile, L"Druta.exe"));
+        if (!_wcsicmp(entry.szExeFile, L"Druta.exe")) found.insert(entry.th32ProcessID);
     if (GetLastError() != ERROR_NO_MORE_FILES) return {};
-    return count;
+    return static_cast<unsigned>(found.size());
 }
 ProfileJson current_owner(const ProcessQueries& processes) {
     const auto start = processes.start(processes.self);

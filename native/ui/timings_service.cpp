@@ -203,7 +203,7 @@ TimingSnapshot capture_locked(TimingsApi& api,dc_gpu* gpu,const dc_gpu_identity&
     }
     s.ok=true;s.message=known_layout(s.codename)?"Selected-card raw timing registers captured":"Unknown layout; raw registers only";return s;
 }
-struct Contract {bool valid=false,preview=false,commit=false;};
+struct Contract {bool valid=false,preview=false,commit=false,force=false;};
 Contract contract(const std::string& h) {
     const bool legacy=h.find("Everything defaults to a dry run")!=std::string::npos && h.find("--commit is required to touch hardware")!=std::string::npos;
     const bool direct=h.find("nvtune - NVIDIA FBPA memory timing tool")!=std::string::npos &&
@@ -211,9 +211,22 @@ Contract contract(const std::string& h) {
       h.find("A first write snapshots stock values")!=std::string::npos && h.find("--commit")==std::string::npos;
     const bool dry=std::regex_search(h,std::regex("(^|\\n)\\s*(?:-\\w,\\s*)?--dry-run\\b"));
     const bool commit=std::regex_search(h,std::regex("(^|\\n)\\s*(?:-\\w,\\s*)?--commit\\b"));
-    return {legacy||direct||(dry&&commit),dry,legacy||commit};
+    const bool force=std::regex_search(h,std::regex("(^|\\n)\\s*(?:-\\w,\\s*)?--force\\b"));
+    return {legacy||direct||(dry&&commit),dry,legacy||commit,force};
 }
-bool preview_matches(const std::string& text,const TimingPlan& plan) {
+// The helper's two warnings about the size of a value. They count only when
+// they name exactly this plan's field and values.
+bool range_warning(const std::string& text,const TimingPlan& plan) {
+    static const std::regex typical("^(?:!\\s*)?([A-Za-z0-9_]+)=([0-9]{1,10}) is outside the typical range [0-9]+\\.\\.[0-9]+\\.?\\s*$");
+    static const std::regex halved("^(?:!\\s*)?([A-Za-z0-9_]+) more than halved \\(([0-9]{1,10}) -> ([0-9]{1,10})\\); step in small increments instead\\.?\\s*$");
+    std::smatch m;
+    if(std::regex_match(text,m,typical))return m[1]==plan.field&&std::stoull(m[2])==plan.value;
+    if(std::regex_match(text,m,halved))return m[1]==plan.field&&std::stoull(m[2])==plan.prior&&std::stoull(m[3])==plan.value;
+    return false;
+}
+// `range` collects the range warnings; the caller decides whether they stop
+// the write. Anything else unexpected refuses the preview.
+bool preview_matches(const std::string& text,const TimingPlan& plan,std::vector<std::string>& range) {
     static const std::regex operation("^\\s*([A-Za-z0-9_]+)\\s+@(0x[0-9a-fA-F]+)\\s+(0x[0-9a-fA-F]+)\\s*->\\s*(0x[0-9a-fA-F]+)\\s*\\[would write\\]\\s*$");
     static const std::regex change("^\\s+([A-Za-z0-9_]+)\\s+([0-9]+)\\s*->\\s*([0-9]+)\\s*$");
     static const std::regex device("^(\\S+)\\s+(\\S+)\\s+\\([^\\n]*\\)\\s*$");
@@ -234,11 +247,24 @@ bool preview_matches(const std::string& text,const TimingPlan& plan) {
         if(std::regex_match(trimmed,m,device)){if(++devices!=1 || !same_slot(m[1],plan.slot))return false;continue;}
         if(trimmed=="[broadcast]"){if(++scopes!=1)return false;continue;}
         if(trimmed=="dry run complete: no registers written"||trimmed.rfind("reminder:",0)==0)continue;
-        return false; // warnings or unknown output cannot authorize a write
+        if(changes==1&&range_warning(trimmed,plan)){range.push_back(trimmed[0]=='!'?trimmed.substr(trimmed.find_first_not_of("! ")):trimmed);continue;}
+        return false; // other warnings or unknown output cannot authorize a write
     }} catch(...) {return false;}
     return ops==1 && changes==1;
-}TimingPlan make_plan(const TimingSnapshot& s,const std::string& field,uint32_t value,const std::string& token) {
-    TimingPlan p;p.slot=s.slot;p.field=field;p.value=value;p.helper_token=token;
+}
+std::string joined(const std::vector<std::string>& lines) {
+    std::string out;for(const auto& line:lines)out+=(out.empty()?"":" ")+line;return out;
+}
+std::string range_refusal(const std::vector<std::string>& warnings) {
+    return "The helper warns: "+joined(warnings)+" 'Write despite range warnings' in Memory timings allows exactly this value.";
+}
+// --force is only for a helper that lists it. A captured value takes it only
+// when the preview showed range warnings and nothing else.
+bool wants_force(const Contract& c,TimingRange range,bool warned) {
+    return c.force&&(range==TimingRange::captured?warned:range==TimingRange::user_override&&(warned||!(c.preview||c.commit)));
+}
+TimingPlan make_plan(const TimingSnapshot& s,const std::string& field,uint32_t value,const std::string& token) {
+    TimingPlan p;p.slot=s.slot;p.codename=s.codename;p.field=field;p.value=value;p.helper_token=token;
     if(!s.ok||!s.top_band||!known_layout(s.codename)){p.message="Fresh top-band capture and known layout required";return p;}
     auto f=std::find_if(s.fields.begin(),s.fields.end(),[&](const auto& x){return x.name==field;});
     if(f==s.fields.end()||f->structural||f->inferred||f->overlapping||value>f->maximum){p.message="Field is unavailable, structural, inferred, overlapping, or outside its range";return p;}
@@ -280,7 +306,7 @@ TimingPlan TimingsService::preview(const std::string& field,uint32_t value) {
     auto h=transport_.run(TimingCommand::help,"","",0,false,false);if(!run_ok(h)||!contract(h.output).valid){p.message="Unrecognized helper command contract";return p;}
     auto snap=capture_locked(api_,gpu_,target_,transport_);remember_initial(snap,transport_.token());return make_plan(snap,field,value,transport_.token());
 }
-TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<void(const TimingPlan&)>& before_write) {
+TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<void(const TimingPlan&)>& before_write,TimingRange range) {
     TimingResult result;if(!plan.ok){result.message="Preview is invalid";return result;}
     Guard g(api_,gpu_);if(!g.held){result.message="GPU lock unavailable";return result;}
     Pin pin(transport_);std::string error;if(!(pin.held=transport_.pin(error)) || transport_.token()!=plan.helper_token){result.message="Helper changed since preview";return result;}
@@ -290,13 +316,16 @@ TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<vo
     if(!fresh.ok||!same_slot(plan.slot,fresh.slot)||fresh.reg!=plan.reg||fresh.offset!=plan.offset||fresh.mask!=plan.mask||fresh.prior_word!=plan.prior_word||fresh.target_word!=plan.target_word){result.message="Timing baseline, target or operating band changed; no write issued";return result;}
     if(fresh.no_change){result.ok=true;result.message="Timing already matches";return result;}
     // Where supported, run the helper's own preview as well as our selected-field plan.
+    std::vector<std::string> warnings;
     if(c.preview||c.commit){auto pre=transport_.run(TimingCommand::preview,target_.slot,plan.field,plan.value,false,c.preview);
-        if(!run_ok(pre)||!preview_matches(pre.output,plan)){result.message="Helper preview failed or has warnings; no write issued";return result;}}
+        if(!run_ok(pre)||!preview_matches(pre.output,fresh,warnings)){result.message="Helper preview failed or has warnings; no write issued";return result;}
+        if(!warnings.empty()&&range==TimingRange::enforce){result.message=range_refusal(warnings)+" No write issued.";return result;}}
     auto guarded=capture_locked(api_,gpu_,target_,transport_);auto again=make_plan(guarded,plan.field,plan.value,transport_.token());
     if(!again.ok||again.reg!=fresh.reg||again.offset!=fresh.offset||again.prior_word!=fresh.prior_word||
        again.mask!=fresh.mask||again.target_word!=fresh.target_word||!identity(api_,gpu_,target_)||!transport_.unchanged(error)){result.message="Pre-commit read or helper identity changed; no write issued";return result;}
     TimingPlan undo=fresh;undo.value=fresh.prior;undo.prior=fresh.value;undo.prior_word=fresh.target_word;undo.target_word=fresh.prior_word;undo.no_change=false;
     if(before_write)before_write(undo);result.undo=undo;
+    if(wants_force(c,range,!warnings.empty()))transport_.force_next_commit(plan.field,plan.value);
     const auto write=transport_.run(TimingCommand::commit,target_.slot,plan.field,plan.value,c.commit,false);
     result.may_have_changed=write.launched; if(!write.launched)result.undo.reset();
     auto after=capture_locked(api_,gpu_,target_,transport_);
@@ -308,19 +337,28 @@ TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<vo
     result.message=result.ok?"Selected timing request and preserved register bits read back exactly":"Timing write failed or readback is uncertain; retain Undo";
     return result;
 }
-TimingResult TimingsService::restore(const TimingPlan& undo,const std::function<void(const TimingPlan&)>& before_write) {
-    const auto current=preview(undo.field,undo.value);
-    if(current.ok && current.no_change && current.helper_token==undo.helper_token && same_slot(current.slot,undo.slot) &&
-       current.reg==undo.reg && current.offset==undo.offset && current.mask==undo.mask && current.target_word==undo.target_word) {
-        TimingResult result; result.ok=true; result.message="Captured timing already reads back exactly"; return result;
-    }
-    return apply(undo,before_write);
+TimingResult TimingsService::restore(const TimingPlan& undo) {
+    TimingResult result;if(!undo.ok){result.message="Captured timing restore is invalid";return result;}
+    const auto batch=restore(timing_undo_record(undo));
+    result.ok=batch.ok;result.may_have_changed=batch.may_have_changed;result.message=batch.message;return result;
 }
 namespace {
+// A write and its readback need this exact clock, P-state and offset.
 bool same_band(const TimingSnapshot& a,const TimingSnapshot& b){
     return a.ok&&b.ok&&a.top_band&&b.top_band&&a.codename==b.codename&&same_slot(a.slot,b.slot)&&
         a.memory_before_mhz==b.memory_before_mhz&&a.memory_after_mhz==b.memory_after_mhz&&
         a.pstate_before==b.pstate_before&&a.pstate_after==b.pstate_after&&a.offset_before==b.offset_before&&a.offset_after==b.offset_after;
+}
+// A captured value belongs to a card, a layout and the top memory band. The
+// memory offset and P0 versus P2 may have changed since; top_band has removed
+// the offset already.
+bool same_target(const TimingPlan& saved,const TimingSnapshot& now){
+    return now.ok&&now.top_band&&saved.codename==now.codename&&same_slot(saved.slot,now.slot);
+}
+uint32_t field_of(uint32_t word,uint32_t mask){
+    if(!mask)return 0;
+    while(!(mask&1)){mask>>=1;word>>=1;}
+    return word&mask;
 }
 bool same_field_plan(const TimingPlan& a,const TimingPlan& b,bool words=true){
     return a.ok&&b.ok&&a.field==b.field&&a.reg==b.reg&&a.offset==b.offset&&a.mask==b.mask&&
@@ -360,6 +398,28 @@ bool preserved(const TimingSnapshot& before,const TimingSnapshot& after,const Ti
     return true;
 }
 }
+TimingBatchPlan timing_undo_record(const TimingPlan& undo){
+    TimingBatchPlan record;record.ok=undo.ok;record.slot=undo.slot;record.codename=undo.codename;record.helper_token=undo.helper_token;
+    // A batch record keeps the replaced value and the word the edit asked for.
+    TimingPlan field=undo;field.prior=undo.value;std::swap(field.prior_word,field.target_word);
+    record.fields.push_back(std::move(field));return record;
+}
+void merge_timing_undo(std::optional<TimingBatchPlan>& record,const TimingBatchPlan& next){
+    if(!record){record=next;return;}
+    auto fields=std::move(record->fields);record=next;
+    for(const auto& field:next.fields){
+        const auto old=std::find_if(fields.begin(),fields.end(),[&](const auto& x){return x.field==field.field;});
+        if(old==fields.end()){fields.push_back(field);continue;}
+        if(!same_field_plan(*old,field,false)){*old=field;continue;}
+        old->written.push_back(field_of(old->target_word,old->mask));
+        old->target_word=field.target_word;
+    }
+    record->fields=std::move(fields);
+}
+void note_timing_writes(TimingBatchPlan& record,const TimingBatchPlan& issued){
+    for(auto& field:record.fields)for(const auto& write:issued.fields)if(same_field_plan(field,write,false))
+        field.written.push_back(field_of(write.target_word,write.mask));
+}
 void TimingsService::remember_initial(const TimingSnapshot& s,const std::string& token){
     if(initial_&&token!=initial_token_){initial_.reset();initial_token_.clear();}
     if(!initial_&&s.ok&&s.top_band&&known_layout(s.codename)){initial_=s;initial_token_=token;}
@@ -372,7 +432,7 @@ TimingBatchPlan TimingsService::preview(const std::vector<TimingRequest>& select
     const auto s=capture_locked(api_,gpu_,target_,transport_);remember_initial(s,transport_.token());
     p=make_batch(s,selected,transport_.token());if(!s.ok)p.message=s.message;return p;
 }
-TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write){
+TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write,TimingRange range){
     TimingBatchResult result;if(!plan.ok){result.message="Whole timing preview is invalid";return result;}
     const auto stopped=[&](const std::string& why){return why+(result.may_have_changed?"; issued selected restore retained":"; no writes issued");};
     try {
@@ -385,11 +445,15 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
     if(!same_batch(plan,fresh)){result.message="Timing baseline, geometry or operating band changed; no writes issued";return result;}
     // Check every helper preview before the first write. Same-register fields
     // are previewed independently against the current physical word here.
+    std::vector<std::string> outside;
     if(c.preview||c.commit)for(const auto& field:fresh.fields){
         const auto single=make_plan(current,field.field,field.value,transport_.token());if(single.no_change)continue;
         const auto dry=transport_.run(TimingCommand::preview,target_.slot,single.field,single.value,false,c.preview);
-        if(!run_ok(dry)||!preview_matches(dry.output,single)){result.message="A selected helper preview failed; no writes issued";return result;}
+        std::vector<std::string> warnings;
+        if(!run_ok(dry)||!preview_matches(dry.output,single,warnings)){result.message="A selected helper preview failed; no writes issued";return result;}
+        outside.insert(outside.end(),warnings.begin(),warnings.end());
     }
+    if(!outside.empty()&&range==TimingRange::enforce){result.message=range_refusal(outside)+" No writes issued.";return result;}
     const auto before_dry=current;current=capture_locked(api_,gpu_,target_,transport_);
     if(!preserved(before_dry,current,TimingPlan{})){result.message="Register state changed during whole-profile dry run; no writes issued";return result;}
     if(!same_batch(fresh,make_batch(current,requests(plan),transport_.token()))){result.message="Selected timing baseline changed during preflight; no writes issued";return result;}
@@ -399,8 +463,9 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
         if(!same_field_plan(expected,step)||!transport_.unchanged(error)||!identity(api_,gpu_,target_)){
             result.message=stopped("Timing request/geometry changed during transaction");return result;}
         if(step.no_change)continue;
+        std::vector<std::string> warnings;
         if(c.preview||c.commit){const auto dry=transport_.run(TimingCommand::preview,target_.slot,step.field,step.value,false,c.preview);
-            if(!run_ok(dry)||!preview_matches(dry.output,step)){result.message=stopped("Helper preview failed during transaction");return result;}}
+            if(!run_ok(dry)||!preview_matches(dry.output,step,warnings)||(!warnings.empty()&&range==TimingRange::enforce)){result.message=stopped("Helper preview failed during transaction");return result;}}
         const auto guarded=capture_locked(api_,gpu_,target_,transport_);const auto again=make_plan(guarded,step.field,step.value,transport_.token());
         if(!same_field_plan(step,again)||!preserved(current,guarded,TimingPlan{})||!transport_.unchanged(error)||!identity(api_,gpu_,target_)){
             result.message=stopped("Pre-commit timing baseline or helper changed");return result;}
@@ -409,6 +474,7 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
         // Entering commit is a dispatched attempt even if the transport
         // throws before it can report launch status. No later field enters Undo.
         result.may_have_changed=true;result.launched_fields.push_back(step.field);
+        if(wants_force(c,range,!warnings.empty()))transport_.force_next_commit(step.field,step.value);
         const auto write=transport_.run(TimingCommand::commit,target_.slot,step.field,step.value,c.commit,false);
         if(!write.launched){result.launched_fields.pop_back();result.may_have_changed=!result.launched_fields.empty();}
         if(transport_.pending()){result.message="Timing helper exit is unconfirmed; wait before selected restore";return result;}
@@ -424,8 +490,8 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
     }catch(const std::exception& error){result.message=stopped(std::string("Timing transaction interrupted: ")+error.what());return result;}
     catch(...){result.message=stopped("Timing transaction interrupted");return result;}
 }
-TimingBatchResult TimingsService::apply(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write){
-    auto result=apply_batch(plan,before_write);
+TimingBatchResult TimingsService::apply(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write,TimingRange range){
+    auto result=apply_batch(plan,before_write,range);
     if(result.undo){auto& fields=result.undo->fields;
         fields.erase(std::remove_if(fields.begin(),fields.end(),[&](const auto& f){return std::find(result.launched_fields.begin(),result.launched_fields.end(),f.field)==result.launched_fields.end();}),fields.end());
         if(fields.empty())result.undo.reset();}
@@ -434,17 +500,17 @@ TimingBatchResult TimingsService::apply(const TimingBatchPlan& plan,const std::f
 TimingBatchResult TimingsService::restore(const TimingBatchPlan& undo,const std::function<void(const TimingBatchPlan&)>& before_write){
     TimingBatchResult result;
     auto fresh=preview(requests(undo));
-    if(!fresh.ok||fresh.helper_token!=undo.helper_token||!same_band(undo.baseline,fresh.baseline)||fresh.fields.size()!=undo.fields.size()){
-        result.message="Captured timing restore target, helper or band changed";return result;}
-    for(size_t i=0;i<fresh.fields.size();++i)if(!same_field_plan(fresh.fields[i],undo.fields[i],false)){
-        result.message="Captured timing restore field geometry changed";return result;}
-    for(size_t i=0;i<fresh.fields.size();++i){const auto& saved=undo.fields[i];uint32_t shift=0;
-        if(!saved.mask){result.message="Captured timing mask is invalid";return result;}
-        while(!(saved.mask&(uint32_t{1}<<shift)))++shift;
-        const uint32_t attempted=(saved.target_word&saved.mask)>>shift;
-        if(fresh.fields[i].prior!=saved.value&&fresh.fields[i].prior!=attempted){result.message="Selected timing changed outside the recorded attempt; restore refused";return result;}}
+    if(!fresh.ok||fresh.helper_token!=undo.helper_token||fresh.fields.size()!=undo.fields.size()){
+        result.message="Captured timing restore target, helper or band changed"+(fresh.ok?std::string():": "+fresh.message);return result;}
+    for(const auto& now:fresh.fields){
+        const auto old=std::find_if(undo.fields.begin(),undo.fields.end(),[&](const auto& x){return x.field==now.field;});
+        if(old==undo.fields.end()||!same_target(*old,fresh.baseline)){result.message="Captured timing restore target, helper or band changed";return result;}
+        if(!old->mask||!same_field_plan(now,*old,false)){result.message="Captured timing restore field geometry changed";return result;}
+        if(now.prior!=old->value&&now.prior!=field_of(old->target_word,old->mask)&&
+            std::find(old->written.begin(),old->written.end(),now.prior)==old->written.end()){
+            result.message="Selected timing changed outside the recorded attempt; restore refused";return result;}}
     // Rebase only the selected values onto current unknown/unselected bits.
-    return apply(fresh,before_write);
+    return apply(fresh,before_write,TimingRange::captured);
 }
 TimingBatchPlan TimingsService::preview_initial(){
     TimingBatchPlan invalid;if(!initial_){invalid.message="No qualified captured initial timings in this connection";return invalid;}
@@ -456,11 +522,11 @@ TimingBatchPlan TimingsService::preview_initial(){
             (w->confidence.empty()||w->confidence=="DOCUMENTED")&&f.hi<32&&f.lo<=f.hi)
             values.push_back({f.name,(w->value>>f.lo)&f.maximum});}
     auto p=preview(values);
-    if(!p.ok||p.helper_token!=token||initial_token_!=token||!same_band(captured,p.baseline)){invalid.message="Captured initial timing helper or operating band changed";return invalid;}
+    if(!p.ok||p.helper_token!=token||initial_token_!=token||!p.baseline.top_band||captured.codename!=p.baseline.codename||!same_slot(captured.slot,p.baseline.slot)){invalid.message="Captured initial timing helper or operating band changed";return invalid;}
     const auto original=make_batch(captured,values,token);
     if(!original.ok||original.fields.size()!=p.fields.size()){invalid.message="Captured initial timing fields unavailable";return invalid;}
     for(size_t i=0;i<p.fields.size();++i)if(!same_field_plan(original.fields[i],p.fields[i],false)){invalid.message="Captured initial timing geometry changed";return invalid;}
     p.message="Captured initial selected values ready; these are not factory defaults";return p;
 }
-TimingBatchResult TimingsService::restore_initial(const std::function<void(const TimingBatchPlan&)>& before_write){return apply(preview_initial(),before_write);}
+TimingBatchResult TimingsService::restore_initial(const std::function<void(const TimingBatchPlan&)>& before_write){return apply(preview_initial(),before_write,TimingRange::captured);}
 }

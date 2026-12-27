@@ -54,4 +54,40 @@ int main() {
     assert(!uncertain->apply({"voltage",0,true},{true,false}).ok && uncertain->owned());
     q.regs[0x21][0]=0x45; count=q.writes; assert(!uncertain->restore().ok && q.writes==count);
     q.regs[0x21][0]=0x44; assert(uncertain->restore().ok && q.regs[0xd2][0]==0xad && q.regs[0xd3][0]==0x5a);
+
+    // The controller returns to its captured original by itself (power loss, or
+    // another tool). Release, reset and a new apply all have to work, without a write for Release.
+    const std::map<int,std::vector<uint8_t>> dac_stock={{0x5d,{0x39}},{0x5e,{0x33}},{5,{0xa1}},{1,{0x81}},{2,{0x02}},{3,{0x83}}};
+    const ControllerContext open{true,false};
+    Mock r; r.regs=dac_stock; auto lost=make_nct3933(r,{4,0x12});
+    assert(lost->apply({"out1",40,false},open).ok && lost->apply({"out2",30,false},open).ok);
+    r.regs=dac_stock; count=r.writes; auto back=lost->restore();
+    assert(back.ok && !back.may_have_changed && !lost->owned() && r.writes==count);
+    assert(lost->apply({"out1",40,false},open).ok); r.regs=dac_stock;
+    assert(lost->apply({"out1",60,false},open).ok && r.regs[1][0]==0x83 && lost->restore().ok && r.regs[1][0]==0x81);
+    assert(lost->apply({"out1",40,false},open).ok); r.regs=dac_stock;
+    assert(lost->apply({"out1",0,true},open).ok && r.regs[1][0]==0 && lost->restore().ok && r.regs[1][0]==0x81);
+    // An uncertain write that is back at the original no longer blocks the next request.
+    r.fail_write=2; assert(!lost->apply({"out3",40,false},open).ok && lost->read(false).recovery);
+    r.regs=dac_stock; assert(lost->apply({"out3",40,false},open).ok && !lost->read(false).recovery);
+    // One output reverted, the other replaced by a foreign value: the foreign one is still refused.
+    assert(lost->apply({"out1",40,false},open).ok); r.regs[3]=dac_stock.at(3); r.regs[1][0]=0x99; count=r.writes;
+    assert(!lost->restore().ok && lost->owned() && r.writes==count && r.regs[1][0]==0x99);
+    assert(!lost->apply({"out1",60,false},open).ok && r.writes==count);
+    // A changed configuration rescales the outputs, so equal bytes are not the original there.
+    r.regs=dac_stock; r.regs[5][0]^=1; assert(!lost->restore().ok && lost->owned() && r.writes==count);
+    r.regs=dac_stock; assert(lost->restore().ok && !lost->owned() && r.writes==count);
+
+    const std::map<int,std::vector<uint8_t>> vid_stock={{0x99,{0x41}},{0x9a,{0x98,0x32}},{0x9b,{0x55}},{0x20,{32}},{0x21,{0x44,0}},{0xd2,{0xa5}},{0xd3,{0x52}}};
+    Mock v; v.vmon=true; v.regs=vid_stock; auto target=make_ncp4206(v,{2,0x20});
+    assert(target->probe() && target->verify(open).ok);
+    assert(target->apply({"voltage",1000,false},open).ok); v.regs=vid_stock; count=v.writes; back=target->restore();
+    assert(back.ok && !back.may_have_changed && !target->owned() && v.writes==count);
+    assert(target->apply({"voltage",1000,false},open).ok); v.regs=vid_stock;
+    assert(target->apply({"voltage",1050,false},open).ok && (v.regs[0xd2][0]&8)); v.regs=vid_stock;
+    assert(target->apply({"voltage",0,true},open).ok && v.regs[0x21][0]==0 && v.regs[0xd2][0]==0xa5);
+    assert(target->restore().ok && v.regs[0x21][0]==0x44 && !target->owned());
+    assert(target->apply({"voltage",1000,false},open).ok); v.regs[0x21][0]=0x55; count=v.writes;
+    assert(!target->apply({"voltage",1050,false},open).ok && !target->restore().ok && target->owned() && v.writes==count);
+    v.regs=vid_stock; assert(target->restore().ok && v.writes==count);
 }

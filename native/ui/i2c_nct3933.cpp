@@ -35,6 +35,13 @@ class Nct final : public ControllerDriver {
     bool identity() { uint8_t a,b; return io.controller_bound() && route.port<8 && route.addr7>=0x10 && route.addr7<=0x15 && byte(0x5d,a) && a==0x39 && byte(0x5e,b) && b==0x33; }
     bool capture(State& s) { uint8_t c; return identity() && byte(5,s.config) && byte(1,s.out[0]) && byte(2,s.out[1]) && byte(3,s.out[2]) && byte(5,c) && c==s.config && identity(); }
     bool has_owned() const { for(auto& x:initial) if(x) return true; return false; }
+    // An output that shows its captured original again (power loss, or another
+    // tool) has nothing left to restore, so its ownership ends.
+    void settle() {
+        State s; if(!has_owned() || !capture(s) || !owned_config || s.config!=*owned_config) return;
+        for(int i=0;i<3;++i) if(initial[i] && s.out[i]==*initial[i]) {initial[i].reset(); last[i].reset(); permitted[i].clear();}
+        if(!has_owned()) {owned_config.reset(); recovery=false;}
+    }
     static void require(bool condition,const char* message) { if(!condition)throw std::runtime_error(message); }
     Nct3933State profile_capture() { State a,b; require(capture(a)&&capture(b)&&a==b,"Stable NCT3933 identity/configuration/output readback unavailable");return {a.out,a.config}; }
     static bool selected_equal(const Nct3933State& a,const Nct3933State& b,uint8_t mask) { if(a.configuration!=b.configuration)return false;for(size_t i=0;i<3;++i)if((mask&(1u<<i))&&a.outputs[i]!=b.outputs[i])return false;return true; }
@@ -79,6 +86,7 @@ public:
     I2cResult apply(const ControllerRequest& r,const ControllerContext& c) override {
         if(profile)return {false,false,recovery,"Restore the owned exact NCT3933 profile before scalar edits"};
         if(!c.gate) return {false,false,recovery,"Unlock controls and enable I2C opt-in"};
+        settle();
         if(recovery) return {false,false,true,"Restore uncertain state first"};
         int i=r.key=="out1"?0:r.key=="out2"?1:r.key=="out3"?2:-1;
         if(i<0) return {false,false,recovery,"Unknown output"}; State s; if(!capture(s)) return {false,false,recovery,"Controller state unavailable"};
@@ -88,6 +96,7 @@ public:
     }
     I2cResult restore() override {
         if(profile)return restore_nct3933({profile});
+        if(has_owned()) {settle(); if(!has_owned()) return {true,false,false,"Owned outputs already show their captured originals"};}
         bool changed=false; for(int i=0;i<3;++i) if(initial[i]) {
             State s; if(!capture(s) || !owned_config || s.config!=*owned_config || std::find(permitted[i].begin(),permitted[i].end(),s.out[i])==permitted[i].end()) return {false,changed,true,"Owned output cannot be safely restored"};
             if(s.out[i]!=*initial[i]) { auto target=*initial[i]; permitted[i].push_back(target); ++epoch;if(!io.write_bytes(I2cFamily::nct3933,route,uint8_t(i+1),{target})) {recovery=true; return {false,true,true,"Restore write uncertain"};} changed=true; State expected=s; expected.out[i]=target; if(!capture(s) || !(s==expected)) {recovery=true; return {false,true,true,"Restore readback mismatch"};} }

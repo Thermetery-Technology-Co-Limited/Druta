@@ -300,4 +300,60 @@ void original_range_receipt_tests() {
  current.image.back()^=1;
  receipt_reject([&]{original_power_range_image(current);},"Changed running image suppresses saved original");
 }
-int main(){original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}
+// The BIOS field editor keeps its receipts in a folder beside this store.
+void registry_override_tests() {
+ Temp dir;
+ const auto store=(std::filesystem::path(dir.path)/L"power-weights").wstring();
+ const auto overrides=std::filesystem::path(dir.path)/L"registry-overrides";
+ const auto capture=test::maxwell_power_receipt_capture();
+ const auto receipt=make_maxwell_power_receipt(capture,{5,330000,350000});
+ auto shouting=capture.windows->instance_id;
+ for(auto& c:shouting)if(c>='a'&&c<='z')c=static_cast<char>(c-'a'+'A');
+ const auto pointer=registry_override_pointer_path(overrides.wstring(),shouting);
+ const auto publish=[&](const std::wstring& path,const ProfileJson& value){write_profile(path,ProfileJson{{"receipt",value}});};
+ const auto refusal=[&](const auto& action){try{action();}catch(const std::exception& e){return std::string(e.what());}return std::string();};
+ receipt_check(active_registry_override(store,receipt).empty(),"No editor folder means no editor override");
+ std::filesystem::create_directories(overrides);
+ const auto saved=overrides/L"0123456789abcdef0123456789abcdef.json";
+ write_profile(saved.wstring(),ProfileJson{{"schema",1},{"scaffold_changes",ProfileJson::object()}});
+ publish(pointer,saved.u8string());
+ auto message=refusal([&]{create_weight_receipt(store,receipt);});
+ receipt_check(message.find("an override of the BIOS fields and driver settings")!=std::string::npos,"The refusal names the editor");
+ receipt_check(!std::filesystem::exists(power_weight_receipt_path(store,receipt.id)) && active_weight_receipts(store).empty(),
+               "A refused receipt leaves no journal and no pointer");
+ write_profile(saved.wstring(),ProfileJson{{"schema",1},{"scaffold_changes",{{"voltage.0.REL.offset",0}}}});
+ message=refusal([&]{create_weight_receipt(store,receipt);});
+ receipt_check(message.find("the voltage offset definitions")!=std::string::npos,"The refusal names the offset definitions");
+ std::filesystem::remove(saved); // the pointer alone still means that something is active
+ receipt_check(!refusal([&]{create_weight_receipt(store,receipt);}).empty(),"An override whose receipt is missing still counts");
+
+ publish(pointer,nullptr); // restored
+ publish(registry_override_pointer_path(overrides.wstring(),shouting+"2"),"other.json");
+ create_weight_receipt(store,receipt);
+ receipt_check(active_weight_receipts(store,receipt.identity.slot).size()==1 && active_clock_receipts(store).empty(),
+               "A restored override and the one of another device do not refuse; the receipt is listed with its kind");
+
+ // A clock revision is a new receipt as well.
+ Temp clock_dir;
+ const auto clock_store=(std::filesystem::path(clock_dir.path)/L"power-weights").wstring();
+ WeightFake fake;auto& c=fake.current;
+ c.adapter.nvapi_devid=c.adapter.nvml_devid=c.target.device_id=c.identity.device_id=0x1bbc;
+ c.target.architecture=c.identity.architecture=4;
+ c.windows->instance_id="PCI\\VEN_10DE&DEV_1BBC&SUBSYS_12345678\\CLOCK";
+ c.image=test::pascal_clock_fixture();
+ c.registry=PowerWeightRegistrySnapshot{};
+ auto active=make_pascal_clock_receipt(c,{{PascalClockDomain::gpc,0,3800,3300}});
+ active.phase="active";
+ create_weight_receipt(clock_store,active);
+ c.image=derive_weight_receipt(active).clock_plan.image;
+ const auto next=revise_pascal_clock_receipt(c,active,{{PascalClockDomain::gpc,0,3300,3200}});
+ const auto folder=std::filesystem::path(clock_dir.path)/L"registry-overrides";
+ std::filesystem::create_directories(folder);
+ const auto clock_pointer=registry_override_pointer_path(folder.wstring(),c.windows->instance_id);
+ publish(clock_pointer,"some.json");
+ receipt_check(!refusal([&]{replace_pascal_clock_receipt(clock_store,active,next);}).empty() &&
+               discover_weight_receipt(clock_store,active.identity.slot,active.uuid)->id==active.id,"A clock revision waits as well");
+ publish(clock_pointer,nullptr);
+ replace_pascal_clock_receipt(clock_store,active,next);
+}
+int main(){registry_override_tests();original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}

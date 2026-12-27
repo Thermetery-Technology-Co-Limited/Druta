@@ -193,15 +193,17 @@ void preserve_on_failure(const TestDirectory& directory) {
     check(read_profile(path) == original, "failure after temporary write preserves the original");
     check(temporary_count(directory) == 0, "failed replacement cleans its owned temporary file");
 
-    // A sidecar already owned by another caller must survive a failed save.
+    // A lock that another writer holds is respected; one that a power loss left behind is not.
     const auto foreign_lock = path + L".druta-write-lock";
-    raw_write(foreign_lock, original.dump());
+    const HANDLE writer = CreateFileW(foreign_lock.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    must(writer != INVALID_HANDLE_VALUE, "cannot create the test lock");
     expect_failure([&] { write_profile(path, ProfileJson{{"replacement", 3}}); },
-        "Lock profile", "existing publication lock rejects the competing writer");
-    check(read_profile(foreign_lock) == original, "competing writer preserves the foreign lock file");
+        "Lock profile", "a held publication lock rejects the competing writer");
     check(read_profile(path) == original && temporary_count(directory) == 0,
         "competing writer preserves destination and cleans its own temp");
-    must(DeleteFileW(foreign_lock.c_str()) != FALSE, "cannot remove owned test lock");
+    CloseHandle(writer);
+    write_profile(path, original);
+    check(GetFileAttributesW(foreign_lock.c_str()) == INVALID_FILE_ATTRIBUTES, "an abandoned lock does not block saving");
 
     // The ordinary destination fits MAX_PATH even though both writer sidecars exceed it.
     const auto parent_chars = directory.path.size() + 1;

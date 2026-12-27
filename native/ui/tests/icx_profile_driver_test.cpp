@@ -77,6 +77,11 @@ int main(){
         io.packets[0x19][7]^=1;CHECK(!d->restore_icx(receipt).ok&&io.writes==writes);io.packets[0x19][7]^=1;io.packets[0x19][4]^=1;CHECK(!d->restore_icx(receipt).ok&&io.writes==writes);io.packets[0x19][4]^=1;
         CHECK(d->restore_icx(receipt).ok);CHECK(d->apply({"nvvdd",950,false},{true,false}).ok);const auto scalar=io.writes;CHECK(!d->restore_icx(receipt).ok&&io.writes==scalar&&d->owned());CHECK(d->restore().ok);
     }
+    // The controller returned to its captured original by itself, FBVDD byte 7 included.
+    {IcxIo io;auto d=driver(io);const auto stock=io.packets;auto receipt=apply(*d,preview(*d),io);CHECK(io.packets[0x19][7]!=stock.at(0x19)[7]);
+        const auto writes=io.writes;io.packets=stock;io.packets[0x19][7]=0x55;CHECK(!d->restore_icx(receipt).ok&&d->owned()&&io.writes==writes);
+        io.packets=stock;CHECK(d->restore_icx(receipt).ok&&!d->owned()&&io.writes==writes);CHECK(d->restore_icx(apply(*d,preview(*d),io)).ok);
+    }
     {IcxIo io,other;auto d=driver(io),foreign=driver(other);const auto p=preview(*d);CHECK(!foreign->apply_icx(p,{true,false},{}).ok&&other.writes==0);auto receipt=apply(*d,p,io);CHECK(!foreign->restore_icx(receipt).ok&&other.writes==0);
         io.packets[0xb1][5]^=1;const auto writes=io.writes;CHECK(!d->restore_icx(receipt).ok&&io.writes==writes);io.packets[0xb1][5]^=1;io.transient=1;CHECK(d->restore_icx(receipt).ok);
     }

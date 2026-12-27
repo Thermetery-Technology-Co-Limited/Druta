@@ -277,7 +277,107 @@ void feedback_transaction_checks(){
               f.weights.current.info==receipt.info && f.weights.current.feedback_control==receipt.feedback_control,
               "Undo restores original ROM, INFO and all ordinary requests through the existing owned registry path");
 }
-int main(){feedback_transaction_checks();transaction_tests();maxwell_transaction_tests();
+// The records of these overrides and of the BIOS field editor share one numbering, in which the driver stops at a gap.
+void single_writer_checks(){
+ const std::string editor="an override of the BIOS fields and driver settings";
+ const auto count=[](const PowerWeightRegistrySnapshot& values,const wchar_t* name){
+  return std::count_if(values.begin(),values.end(),[&](const auto& v){return v.name==name;});
+ };
+ const auto record=[](const TransactionFake& f,const wchar_t* name){ // changes the last byte of the image
+  const auto& image=f.weights.current.image;const auto last=static_cast<uint32_t>(image.size()-1);
+  std::vector<uint8_t> bytes(5);
+  for(unsigned i=0;i<4;++i)bytes.push_back(static_cast<uint8_t>(last>>(8*i)));
+  bytes.push_back(1);bytes.push_back(image.back()^1);
+  return PowerWeightRegistryValue{name,3,bytes};
+ };
+ {
+  TransactionFake f;auto api=f.api();std::string other=editor;
+  api.other_override=[&](const PowerWeightReceipt&){return other;};
+  PowerWeightTransaction txn(api,nullptr,f.weights.current.adapter);
+  const auto saved=f.receipt();
+  const auto refused=txn.run(PowerWeightOperation::apply,saved);
+  weight_check(!refused.ok && !refused.recovery_required && refused.message.find(editor)!=std::string::npos &&
+               !f.active && !f.persists && !f.writes && !f.restarts,"Apply waits for the editor's override before any effect");
+  other.clear();
+  const auto applied=txn.run(PowerWeightOperation::apply,saved);
+  weight_check(applied.ok,"Apply works once the editor's override is gone");
+
+  // The editor's records came later. Removing ours first would switch them off.
+  other=editor;
+  auto& values=*f.weights.current.registry;
+  values.push_back(record(f,L"romOverride02"));
+  const auto both=values.size();
+  const auto writes=f.writes,restarts=f.restarts;
+  auto held=txn.run(PowerWeightOperation::remove,*applied.receipt);
+  weight_check(!held.ok && held.message.find(editor)!=std::string::npos && held.message.find("Remove it first")!=std::string::npos &&
+               f.writes==writes && f.restarts==restarts && values.size()==both && f.active,"The last written override goes first");
+  weight_check(held.receipt->phase=="active" && !held.receipt->restoring && !held.receipt->uncertain,
+               "A removal that waits leaves the override active");
+  other.clear();
+  held=txn.run(PowerWeightOperation::remove,*applied.receipt);
+  weight_check(!held.ok && held.message.find("that Druta did not write")!=std::string::npos && f.writes==writes,
+               "Foreign later records are protected too");
+  values.pop_back();
+  weight_check(txn.run(PowerWeightOperation::remove,*held.receipt).ok && !f.active,"The removal is possible afterwards");
+ }
+ {
+  // An older version took the first record away. Ours are behind the gap already and leave without conditions, although
+  // the image saved before them, which had the other override, does not come back.
+  TransactionFake f;auto api=f.api();
+  const auto card=f.weights.current.image;
+  f.weights.current.registry->push_back(record(f,L"romOverride00"));
+  f.weights.current.image.back()^=1;
+  const auto applied=PowerWeightTransaction(api,nullptr,f.weights.current.adapter).run(PowerWeightOperation::apply,f.receipt());
+  weight_check(applied.ok && count(*f.weights.current.registry,L"romOverride01")==1,"Ours follow the existing record");
+  auto& values=*f.weights.current.registry;
+  values.erase(std::find_if(values.begin(),values.end(),[](const auto& v){return v.name==L"romOverride00";}));
+  const auto refresh=api.restart;
+  api.restart=[&](const VoltageScaffoldWindowsTarget& t){auto v=refresh(t);f.weights.current.image=card;return v;};
+  api.fresh_verify=[&](const PowerWeightReceipt& r,bool original){
+   PowerWeightBoundaryResult proof;proof.message="Complete image differs";
+   proof.other_image=original && power_weight_other_image(r,derive_weight_receipt(r),f.weights.current);
+   return proof;
+  };
+  const auto removed=PowerWeightTransaction(api,nullptr,f.weights.current.adapter).run(PowerWeightOperation::remove,*applied.receipt);
+  weight_check(removed.ok && !f.active && removed.receipt->phase=="removed" && values.size()==1 &&
+               removed.message.find("differs from the one saved before")!=std::string::npos,"The removal ends and says what runs");
+
+  const auto derived=derive_weight_receipt(*applied.receipt);
+  auto c=f.weights.current;
+  weight_check(power_weight_other_image(*applied.receipt,derived,c),"Neither the edited nor the saved image runs");
+  for(const auto& image:{*derived.plan.expected_image,applied.receipt->image}){
+   c.image=image;weight_check(!power_weight_other_image(*applied.receipt,derived,c),"The edited and the saved image are known");
+  }
+  c=f.weights.current;c.registry=derived.after;
+  weight_check(!power_weight_other_image(*applied.receipt,derived,c),"Records that are still there keep the override open");
+  c=f.weights.current;c.image_availability=VoltagePolicyAvailability::transient;
+  weight_check(!power_weight_other_image(*applied.receipt,derived,c),"An image that cannot be read proves nothing");
+ }
+ {
+  // The same for a feedback default, whose undo is otherwise held to the exact registry from before.
+  TransactionFake f;f.weights.current=feedback_fixture();auto api=f.api();
+  f.weights.current.registry->push_back(record(f,L"romOverride00"));
+  f.weights.current.image.back()^=1;
+  auto receipt=make_feedback_receipt(f.weights.current,{3,4608,4607,false});
+  receipt.phase="active";
+  const auto derived=derive_weight_receipt(receipt);
+  weight_check(count(derived.after,L"romOverride01")==1,"The feedback records follow the existing one");
+  for(const auto& v:derived.after)if(!count(receipt.before,v.name.c_str()))receipt.issued_names.push_back(v.name);
+  const auto rest=receipt.before.size()-1;
+  f.durable=receipt;f.active=true;
+  auto values=derived.after;
+  values.erase(std::find_if(values.begin(),values.end(),[](const auto& v){return v.name==L"romOverride00";}));
+  f.weights.current.registry=values;
+  api.fresh_verify=[&](const PowerWeightReceipt& r,bool original){
+   PowerWeightBoundaryResult proof;
+   proof.ok=original && power_weight_verify_registry(r,*f.weights.current.registry,original);
+   proof.message=proof.ok?"Original feedback":"Registry differs";return proof;
+  };
+  const auto undone=PowerWeightTransaction(api,nullptr,f.weights.current.adapter).run(PowerWeightOperation::remove,receipt);
+  weight_check(undone.ok && !f.active && f.weights.current.registry->size()==rest,"A vanished foreign record does not hold the feedback Undo");
+ }
+}
+int main(){feedback_transaction_checks();single_writer_checks();transaction_tests();maxwell_transaction_tests();
  legacy_transaction_test(6,0x2c,0x42,14);
  legacy_transaction_test(7,0x2c,0x47,14);
  legacy_transaction_test(4,0x25,0x2e,10);

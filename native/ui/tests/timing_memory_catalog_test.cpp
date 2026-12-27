@@ -12,7 +12,7 @@
 #include <string>
 namespace {
 constexpr wchar_t state_variable[]=L"DRUTA_TIMING_MEMORY_TEST_STATE";
-struct Disk {uint32_t word=0xA5A50014,geometry=0,commits=0,count=0,fail_dump=0;char events[256]{};};
+struct Disk {uint32_t word=0xA5A50014,geometry=0,commits=0,count=0,fail_dump=0,low=0;char events[256]{};};
 std::wstring state_path;
 bool bad_band=false,corrupt_timing=false,change_geometry=false,fail_memory=false,ignore_memory=false;
 bool race_memory=false,race_domain=false,boost_changes_memory=false;
@@ -41,8 +41,35 @@ ProfileJson memory_document(bool additional,int value){ProfileJson p={{"format",
     else p["controls"]["memory"]={{"value",value},{"unit","MHz eff"},{"scale",2}};return p;}
 std::unique_ptr<IBackend> client(const wchar_t* executable){auto b=create_core_backend_for_test(test_api());std::string why;CHECK(b->open("0000:02:00.0",why));confirm_offset(*b,2);clear_events();Command c;c.operation=Command::Operation::timings_select_helper;c.timing_helper_path=executable;auto selected=b->execute(c);if(!selected.ok)std::fprintf(stderr,"select: %s\n",selected.message.c_str());CHECK(selected.ok);c.operation=Command::Operation::timings_read;const auto read=b->execute(c);if(!read.ok)std::fprintf(stderr,"read: %s\n",read.message.c_str());CHECK(read.ok);return b;}
 ProfileJson timing_document(IBackend& b,bool legacy=false){if(legacy)return {{"fields",{{"RC",25}}}};const auto data=b.read(false);CHECK(data.timings&&data.timings->snapshot.ok);dc_gpu_identity id{};id.size=sizeof(id);identity(handle,&id);return capture_timing_profile(id,data.timings->snapshot,{{"RC",25}});}
-void result_ok(const ActionResult& r,const char* label){if(!r.ok)std::fprintf(stderr,"%s: %s\n",label,r.message.c_str());CHECK(r.ok);}
 Command undo(){Command c;c.operation=Command::Operation::undo;return c;}
+void result_ok(const ActionResult& r,const char* label){if(!r.ok)std::fprintf(stderr,"%s: %s\n",label,r.message.c_str());CHECK(r.ok);}
+Command timing_command(Command::Operation op,uint32_t value=0,bool allow_range=false){Command c;c.operation=op;c.timing_field="RC";c.timing_value=value;c.enabled=allow_range;
+    auto staged=std::make_shared<TimingEditorRequest>();staged->fields={{"RC",value}};c.timing_editor=staged;return c;}
+// Preview then Apply, as the Timings tab does, for one field or a staged set.
+ActionResult edit(IBackend& b,uint32_t value,bool batch,bool allow_range=false){using O=Command::Operation;
+    result_ok(b.execute(timing_command(batch?O::timings_preview_batch:O::timings_preview,value)),"timing preview");return b.execute(timing_command(batch?O::timings_apply_batch:O::timings_apply,value,allow_range));}
+void timing_undo_cases(const wchar_t* executable){using O=Command::Operation;
+    const auto rc=[]{return disk().word&255u;};const auto undo_ready=[](IBackend& b){const auto t=b.read(false).timings;return t&&t->undo_available;};
+    // Several edits, one Undo back to the first original, also after the memory offset moved.
+    {reset();auto b=client(executable);result_ok(edit(*b,25,false),"first edit");result_ok(edit(*b,30,false),"second edit");result_ok(edit(*b,31,true),"third edit");CHECK(events()=="TTT"&&rc()==31);
+        current=120;result_ok(b->execute(timing_command(O::timings_undo)),"Undo of all edits");CHECK(disk().word==0xA5A50014&&!undo_ready(*b));CHECK(!b->execute(timing_command(O::timings_undo)).ok);b->close();}
+    // Restore captured initial works with an Undo waiting and replaces it.
+    {reset();auto b=client(executable);result_ok(edit(*b,25,false),"edit");result_ok(edit(*b,30,true),"next edit");current=120;
+        result_ok(b->execute(timing_command(O::timings_restore_initial)),"Restore captured initial");CHECK(disk().word==0xA5A50014&&undo_ready(*b));
+        result_ok(b->execute(timing_command(O::timings_undo)),"Undo of the restore");CHECK(rc()==30&&!undo_ready(*b));b->close();}
+    // An edit that never starts leaves the earlier Undo alone.
+    {reset();auto b=client(executable);result_ok(edit(*b,25,false),"edit");auto s=disk();s.low=15;CHECK(store_disk(s));clear_events();
+        for(bool batch:{false,true}){const auto refused=edit(*b,14,batch);CHECK(!refused.ok&&!refused.may_have_changed&&refused.message.find("outside the typical range")!=std::string::npos&&events().empty()&&undo_ready(*b));}
+        result_ok(edit(*b,14,false,true),"allowed value");result_ok(edit(*b,13,true,true),"allowed staged value");CHECK(events()=="FF"&&rc()==13);
+        CHECK(!edit(*b,12,false).ok&&events()=="FF"); // the permission belongs to one Apply
+        result_ok(b->execute(timing_command(O::timings_undo)),"Undo of allowed values");CHECK(events()=="FFT"&&disk().word==0xA5A50014);b->close();}
+    // The way back is allowed by itself, even when the original is outside the helper's range.
+    {reset();auto s=disk();s.low=22;CHECK(store_disk(s));auto b=client(executable);result_ok(edit(*b,25,true),"edit");result_ok(b->execute(timing_command(O::timings_undo)),"Undo to an unusual original");CHECK(events()=="TF"&&disk().word==0xA5A50014);b->close();}
+    // A profile loads while an Undo waits. Either Undo then still works.
+    for(bool tab_first:{false,true}){reset();auto b=client(executable);auto t=timing_document(*b);t["fields"][0]["value"]=40;result_ok(edit(*b,25,false),"edit before a profile");result_ok(b->execute(catalog(t)),"profile load over an edit");CHECK(rc()==40&&undo_ready(*b));
+        if(tab_first){result_ok(b->execute(timing_command(O::timings_undo)),"tab Undo first");CHECK(rc()==20);result_ok(b->execute(undo()),"profile Undo second");CHECK(rc()==25);}
+        else{result_ok(b->execute(undo()),"profile Undo first");CHECK(rc()==25);result_ok(b->execute(timing_command(O::timings_undo)),"tab Undo second");CHECK(rc()==20);}b->close();}
+}
 void run_cases(const wchar_t* executable){
     for(bool additional:{false,true})for(bool reverse:{false,true})for(bool legacy:{false,true}){reset();auto b=client(executable);auto t=timing_document(*b,legacy),m=memory_document(additional,additional?10000:80);
         auto combined=compose_profiles(reverse?std::vector<ProfileComponent>{{"Memory",m},{"Timing",t}}:std::vector<ProfileComponent>{{"Timing",t},{"Memory",m}});
@@ -70,18 +97,19 @@ void run_cases(const wchar_t* executable){
     {reset();auto b=client(executable);const auto p=compose_profiles({{"Timing",timing_document(*b)},{"Memory",memory_document(false,80)}});change_geometry=true;CHECK(!b->execute(catalog(p)).ok&&b->read(false).undo_available);change_geometry=false;
         CHECK(!b->execute(undo()).ok&&current==40);auto s=disk();s.geometry=0;CHECK(store_disk(s));result_ok(b->execute(undo()),"original helper geometry restored");b->close();}
 }
-int helper(int argc,wchar_t** argv){const std::wstring op=argv[1];if(op==L"--help"){std::printf("Everything defaults to a dry run\n--commit is required to touch hardware\n");return 0;}if(op==L"fields"){std::printf("RC REG0 [7:0] 255 Cycles\n");return 0;}
+int helper(int argc,wchar_t** argv){const std::wstring op=argv[1];if(op==L"--help"){std::printf("Everything defaults to a dry run\n--commit is required to touch hardware\n  --force  write despite warnings\n");return 0;}if(op==L"fields"){std::printf("RC REG0 [7:0] 255 Cycles\n");return 0;}
     wchar_t path[32768]{};const auto n=GetEnvironmentVariableW(state_variable,path,32768);if(!n||n>=32768)return 2;state_path=path;Disk s;if(!load_disk(s))return 3;
     if(argc<4||std::wstring(argv[2])!=L"-d"||std::wstring(argv[3])!=L"0000:02:00.0")return 4;
     if(op==L"dump"){if(s.fail_dump)return 5;std::printf("0000:02:00.0 GP102 (Pascal)\n [broadcast] base 0x001000\n REG0 @0x%06X = 0x%08X (DOCUMENTED)\n",0x1000+4*s.geometry,s.word);return 0;}
     if(op==L"save"&&argc==6){HANDLE f=CreateFileW(argv[5],GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(f==INVALID_HANDLE_VALUE)return 6;char text[256]{};const auto count=std::snprintf(text,sizeof(text),"{\"slot\":\"0000:02:00.0\",\"codename\":\"GP102\",\"registers\":{\"broadcast\":{\"REG0\":\"0x%08X\"}}}",s.word);DWORD written=0;const bool ok=count>0&&WriteFile(f,text,static_cast<DWORD>(count),&written,nullptr)!=0&&written==static_cast<DWORD>(count);CloseHandle(f);return ok?0:7;}
     if(op==L"set"&&argc>=5&&std::wcsncmp(argv[4],L"RC=",3)==0){const auto value=std::wcstoul(argv[4]+3,nullptr,10);if(value>255)return 8;const auto target=(s.word&~255u)|static_cast<uint32_t>(value);
-        if(argc==6&&std::wstring(argv[5])==L"--commit"){s.word=target;++s.commits;if(s.count>=sizeof(s.events))return 9;s.events[s.count++]='T';return store_disk(s)?0:10;}
-        std::printf("REG0 @0x%06X 0x%08X -> 0x%08X [would write]\n  RC %u -> %lu\n",0x1000+4*s.geometry,s.word,target,s.word&255u,value);return 0;}
+        const bool force=argc==7&&std::wstring(argv[6])==L"--force";
+        if((argc==6||force)&&std::wstring(argv[5])==L"--commit"){if(value<s.low&&!force)return 12;s.word=target;++s.commits;if(s.count>=sizeof(s.events))return 9;s.events[s.count++]=force?'F':'T';return store_disk(s)?0:10;}
+        std::printf("REG0 @0x%06X 0x%08X -> 0x%08X [would write]\n  RC %u -> %lu\n",0x1000+4*s.geometry,s.word,target,s.word&255u,value);if(value<s.low)std::printf("      ! RC=%lu is outside the typical range %u..90.\n",value,s.low);return 0;}
     return 11;
 }
 }
 int wmain(int argc,wchar_t** argv){if(argc>1)return helper(argc,argv);wchar_t path[32768]{},temp[MAX_PATH]{},file[MAX_PATH]{};
     const auto n=GetModuleFileNameW(nullptr,path,32768);CHECK(n&&n<32768);CHECK(GetTempPathW(MAX_PATH,temp)&&GetTempFileNameW(temp,L"tmm",0,file));state_path=file;
-    wchar_t previous[32768]{};const auto previous_size=GetEnvironmentVariableW(state_variable,previous,32768);CHECK(previous_size<32768);CHECK(SetEnvironmentVariableW(state_variable,state_path.c_str()));run_cases(path);
+    wchar_t previous[32768]{};const auto previous_size=GetEnvironmentVariableW(state_variable,previous,32768);CHECK(previous_size<32768);CHECK(SetEnvironmentVariableW(state_variable,state_path.c_str()));run_cases(path);timing_undo_cases(path);
     CHECK(SetEnvironmentVariableW(state_variable,previous_size?previous:nullptr));CHECK(DeleteFileW(state_path.c_str()));std::printf("Timing/memory catalog: %d checks, %d failures\n",checks,failures);return failures?1:0;}

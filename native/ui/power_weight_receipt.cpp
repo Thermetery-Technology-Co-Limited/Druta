@@ -636,7 +636,42 @@ std::wstring power_weight_operation_lock_path(const std::wstring& dir,const std:
  return child(directory(dir,true),L"operation-"+wide(id)+L".lock");
 }
 PowerWeightReceipt read_weight_receipt(const std::wstring& dir,const std::string& id){auto bytes=read_bytes(power_weight_receipt_path(dir,id));require(bytes.has_value(),"Weight receipt not found");auto r=decode_weight_receipt(*bytes);require(r.id==id,"Weight receipt filename/id mismatch");return r;}
-void create_weight_receipt(const std::wstring& dir,const PowerWeightReceipt& r){require(r.previous_clocks.empty(),"Clock revisions must replace their verified active receipt");const auto bytes=encode_weight_receipt(r);const auto root=directory(dir,true);StoreLock lock(root);const auto active=active_path(root,r.identity.slot,r.uuid);require(!pointer_id(active,r.identity.slot,r.uuid),"An active weight receipt already exists for this adapter");atomic_write(power_weight_receipt_path(root,r.id),bytes,false);atomic_write(active,pointer(r).dump(),false);}
+std::wstring registry_override_pointer_path(const std::wstring& dir,const std::string& instance_id) {
+ const auto id=fold(instance_id);
+ return child(dir,L"active-"+wide(druta::sha256_hex(reinterpret_cast<const uint8_t*>(id.data()),id.size()).substr(0,24))+L".json");
+}
+std::string active_registry_override(const std::wstring& dir,const PowerWeightReceipt& r) {
+ const auto store=std::filesystem::path(directory(dir,false)).parent_path()/L"registry-overrides";
+ const auto bytes=read_bytes(registry_override_pointer_path(store.wstring(),r.windows.instance_id));
+ if(!bytes)return {};
+ const auto pointer=parse(*bytes);
+ require(pointer.is_object()&&pointer.contains("receipt"),"Druta's saved registry state is malformed");
+ if(pointer["receipt"].is_null())return {};
+ try {
+  const auto saved=read_profile(wide(pointer["receipt"].get<std::string>()),16u*1024u*1024u);
+  const auto definitions=saved.find("scaffold_changes");
+  if(definitions!=saved.end()&&!definitions->empty())return "the voltage offset definitions";
+ } catch(const std::exception&) {} // only its name is unknown
+ return "an override of the BIOS fields and driver settings";
+}
+std::string weight_override_name(const PowerWeightReceipt& r) {
+ return r.is_pascal_clocks()?"an override of the firmware clocks or memory timings":
+        r.feedback_edit?"an override of the firmware feedback default":
+        r.is_maxwell_power()?"an override of the board power maximum":"an override of the power relationship weights";
+}
+std::string override_conflict(const std::string& name,bool removing) {
+ if(!removing)return "This GPU already has "+name+". Remove it before you apply this change";
+ if(name.empty())return "BIOS override records that Druta did not write follow the ones to remove. Remove those first: the driver "
+                        "ignores every record behind a missing number";
+ return "This GPU also has "+name+", which was written later. Remove it first, then this override";
+}
+namespace {
+void require_no_registry_override(const std::wstring& root,const PowerWeightReceipt& r) {
+ const auto name=active_registry_override(root,r);
+ if(!name.empty())throw std::runtime_error(override_conflict(name,false));
+}
+}
+void create_weight_receipt(const std::wstring& dir,const PowerWeightReceipt& r){require(r.previous_clocks.empty(),"Clock revisions must replace their verified active receipt");const auto bytes=encode_weight_receipt(r);const auto root=directory(dir,true);StoreLock lock(root);const auto active=active_path(root,r.identity.slot,r.uuid);require(!pointer_id(active,r.identity.slot,r.uuid),"An active weight receipt already exists for this adapter");require_no_registry_override(root,r);atomic_write(power_weight_receipt_path(root,r.id),bytes,false);atomic_write(active,pointer(r).dump(),false);}
 void replace_pascal_clock_receipt(const std::wstring& dir,const PowerWeightReceipt& active,
                                   const PowerWeightReceipt& replacement) {
  require(revisable(active)&&replacement.is_pascal_clocks()&&replacement.phase=="prepared"&&
@@ -659,6 +694,7 @@ void replace_pascal_clock_receipt(const std::wstring& dir,const PowerWeightRecei
  require(pointer_id(path,active.identity.slot,active.uuid)==std::optional<std::string>(active.id)&&
          encode_weight_receipt(read_weight_receipt(root,active.id))==previous_bytes,
          "The active clock override changed. Read it again before applying changes");
+ require_no_registry_override(root,replacement);
  atomic_write(power_weight_receipt_path(root,replacement.id),bytes,false);
  auto next=pointer(replacement);
  next["version"]=2;next["predecessor"]=active.id;
@@ -692,7 +728,7 @@ void abandon_prepared_clock_receipt(const std::wstring& dir,const PowerWeightRec
 }
 void save_weight_receipt(const std::wstring& dir,const PowerWeightReceipt& r){const auto bytes=encode_weight_receipt(r);const auto root=directory(dir,true);StoreLock lock(root);require(pointer_id(active_path(root,r.identity.slot,r.uuid),r.identity.slot,r.uuid)==std::optional<std::string>(r.id),"Weight journal is not the active receipt");const auto previous=read_weight_receipt(root,r.id);require(previous.identity.slot==r.identity.slot&&previous.uuid==r.uuid,"Weight journal identity changed");auto original=previous,updated=r;original.phase=updated.phase;original.message=updated.message;original.issued_names=updated.issued_names;original.refresh_requested=updated.refresh_requested;original.uncertain=updated.uncertain;original.restoring=updated.restoring;require(encode_weight_receipt(original)==bytes,"Weight journal immutable evidence changed");atomic_write(power_weight_receipt_path(root,r.id),bytes,true);}
 std::optional<PowerWeightReceipt> discover_weight_receipt(const std::wstring& dir,const std::string& slot,const std::string& uuid){const auto root=directory(dir,false);if(GetFileAttributesW(root.c_str())==INVALID_FILE_ATTRIBUTES){const auto e=GetLastError();if(e==ERROR_FILE_NOT_FOUND||e==ERROR_PATH_NOT_FOUND)return {};win(false,"Inspect weight store");}StoreLock lock(root);const auto id=pointer_id(active_path(root,slot,uuid),slot,uuid);if(!id)return {};auto r=read_weight_receipt(root,*id);require(r.identity.slot==slot&&r.uuid==uuid,"Active weight receipt target mismatch");return r;}
-std::vector<PowerWeightReceipt> active_clock_receipts(const std::wstring& dir,const std::string& slot) {
+std::vector<PowerWeightReceipt> active_weight_receipts(const std::wstring& dir,const std::string& slot) {
  const auto root=directory(dir,false);
  std::vector<PowerWeightReceipt> found;
  if (!std::filesystem::exists(root)) return found;
@@ -708,8 +744,13 @@ std::vector<PowerWeightReceipt> active_clock_receipts(const std::wstring& dir,co
   const auto uuid=string(pointer.at("uuid"),160);
   require(active_path(root,stored_slot,uuid)==entry.path().wstring(),"Clock recovery pointer filename differs from identity");
   auto receipt=discover_weight_receipt(root,stored_slot,uuid);
-  if (receipt && receipt->is_pascal_clocks()) found.push_back(std::move(*receipt));
+  if (receipt) found.push_back(std::move(*receipt));
  }
+ return found;
+}
+std::vector<PowerWeightReceipt> active_clock_receipts(const std::wstring& dir,const std::string& slot) {
+ auto found=active_weight_receipts(dir,slot);
+ found.erase(std::remove_if(found.begin(),found.end(),[](const auto& r){return !r.is_pascal_clocks();}),found.end());
  return found;
 }
 bool clear_active_weight_receipt(const std::wstring& dir,const PowerWeightReceipt& r){derive_weight_receipt(r);require(r.phase=="removed"&&!r.uncertain,"Only verified removal may clear active weight receipt");const auto root=directory(dir,false);StoreLock lock(root);const auto path=active_path(root,r.identity.slot,r.uuid);const auto id=pointer_id(path,r.identity.slot,r.uuid);if(!id)return false;require(*id==r.id,"Refusing to clear another active weight receipt");const auto saved=read_weight_receipt(root,r.id);require(encode_weight_receipt(saved)==encode_weight_receipt(r),"Persist completed removal before clearing active pointer");win(DeleteFileW(path.c_str())!=0,"Clear active weight pointer");return true;}

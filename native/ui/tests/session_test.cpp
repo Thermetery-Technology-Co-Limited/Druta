@@ -498,6 +498,8 @@ int main() {
     EnterCriticalSection(&second_backend->lock); auto failed_close=second_backend->calls; LeaveCriticalSection(&second_backend->lock);
     CHECK(std::count(failed_close.begin(),failed_close.end(),"close")==close_count);
     second_backend->fail_cleanup=false; protected_session.begin_shutdown();
+    // The host leaves its closing state when it still sees the earlier refusal.
+    CHECK(!protected_session.snapshot()->close_refused);
     CHECK(until([&] { return protected_session.finished(); }));
     EnterCriticalSection(&second_backend->lock); auto completed_close=second_backend->calls; LeaveCriticalSection(&second_backend->lock);
     CHECK(std::count(completed_close.begin(),completed_close.end(),"close")==close_count+1);    auto third_owned=std::make_unique<Fake>(); auto* third=third_owned.get();

@@ -890,9 +890,13 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     const auto steps_in_message = [](const ActionResult& r) { size_t at = 0;
         for (const auto& s : r.steps) { at = r.message.find(s.message, at); if (s.message.empty() || at == std::string::npos) return false; at += s.message.size(); }
         return !r.steps.empty(); };
-    fan_refuse = true; auto partial_max = action_client->execute(max_cmd); CHECK(!partial_max.ok && power_writes == before_max_power && action_client->read(false).undo_available); fan_refuse = false;
-    CHECK(partial_max.steps.size() == 1 && partial_max.steps[0].name == "fan" && !partial_max.steps[0].ok && steps_in_message(partial_max));
-    CHECK(action_client->execute(undo).ok && fan_level == 40);
+    fan_refuse = true; auto partial_max = action_client->execute(max_cmd); CHECK(!partial_max.ok && action_client->read(false).undo_available); fan_refuse = false;
+    // A refused step is reported and the rest still run, as released; one Undo covers what was written.
+    CHECK(fan_level == 40 && board == 500000 && boost_value == 100 && test_vf_held && partial_max.message.rfind("Max it incomplete", 0) == 0);
+    CHECK(partial_max.steps.size() == 4 && partial_max.steps[0].name == "fan" && !partial_max.steps[0].ok && partial_max.steps[1].ok && partial_max.steps[2].ok
+        && partial_max.steps[3].name == "V/F point hold" && partial_max.steps[3].ok && steps_in_message(partial_max));
+    CHECK(action_client->execute(undo).ok && fan_level == 40 && board == 200000 && boost_value == 10 && !test_vf_held);
+    CHECK(!action_client->read(false).undo_available);
     // With XOC on and an extended route, Max it requests the XOC limit; Undo returns the configured request.
     board = 1000000; xoc_flag = 1; xoc_live = true; auto max_result = action_client->execute(max_cmd); CHECK(max_result.ok && board == 1999000 && boost_value == 100 && test_vf_held);
     CHECK(max_result.steps.size() == 4 && max_result.steps[0].name == "fan" && max_result.steps[1].name == "board power" && max_result.steps[2].name == "voltage boost"
@@ -911,13 +915,16 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
         max_move_request=true; const int writes_before_rejection=curve_writes;
         const auto rejected=client->execute(command);
         CHECK(!rejected.ok && curve_writes==writes_before_rejection && rejected.message.find("signed requests changed")!=std::string::npos);
+        // The hold follows only a complete curve step.
+        CHECK(!test_vf_held && rejected.steps.back().name=="V/F point hold" && !rejected.steps.back().ok);
         max_move_request=false; delta=old_delta; CHECK(client->execute(undo).ok && base_shift==0);
         client->close();
     }
     adaptive_max_tests(actions, max_cmd, undo);
     power_throw = true; bool caught_max = false; try { action_client->execute(max_cmd); } catch (const std::exception&) { caught_max = true; } power_throw = false;
     CHECK(caught_max && board == 1999000 && action_client->read(false).undo_available); CHECK(action_client->execute(undo).ok && board == 1000000 && fan_level == 40);
-    Command reset_command{}; reset_command.operation = Command::Operation::reset_controls; test_foreign_clock = true; int old_reset_calls = reset_calls; CHECK(!action_client->execute(reset_command).ok && reset_calls == old_reset_calls); test_foreign_clock = false;
+    Command reset_command{}; reset_command.operation = Command::Operation::reset_controls; // Reset ends clock locks itself, so one left by another process does not stop it. Nor does an unreadable status.
+    test_foreign_clock = true; int old_reset_calls = reset_calls; CHECK(action_client->execute(reset_command).ok && reset_calls == old_reset_calls + 1); test_foreign_clock = false; action_client->execute(undo);
     nonlinear_curve = true; reset_step_failure = true; core_value = 30; delta = 123; delta2 = 456; auto reset_failed = action_client->execute(reset_command); CHECK(!reset_failed.ok && reset_failed.may_have_changed && action_client->read(false).undo_available); reset_step_failure = false;
     CHECK(reset_failed.steps.size() == 2 && reset_failed.steps[0].name == "core offset" && reset_failed.steps[0].ok && reset_failed.steps[0].message == "fixture offset zeroed"
         && reset_failed.steps[1].name == "fan" && !reset_failed.steps[1].ok && reset_failed.steps[1].message == "fixture fan refusal"
@@ -1840,9 +1847,14 @@ TEST_NOINLINE void adaptive_max_tests(CoreApi actions, Command max_cmd, const Co
         auto manual_only=create_core_backend_for_test(partial); CHECK(manual_only->open("0000:02:00.0",error));
         fan_auto=true;
         auto blocked=manual_only->read(true);
-        CHECK(!blocked.max_it_available && blocked.max_it.reason.find("restored")!=std::string::npos);
-        const int writes=power_writes;
-        CHECK(!manual_only->execute(max_cmd).may_have_changed && power_writes==writes && fan_auto && board==saved_board);
+        CHECK(blocked.max_it_available && !blocked.max_it.fan_percent && blocked.max_it.unavailable.size()==1
+            && blocked.max_it.unavailable[0].step=="Fan" && blocked.max_it.unavailable[0].why.find("restored")!=std::string::npos);
+        // The fan is left alone and named; the other steps run.
+        const auto without_fan=manual_only->execute(max_cmd);
+        CHECK(without_fan.ok && fan_auto && fan_level==40 && board==1999000 && boost_value==100 && test_vf_held);
+        CHECK(!without_fan.steps.empty() && without_fan.steps[0].name=="Fan" && !without_fan.steps[0].ok
+            && without_fan.message.find("Fan skipped. The current fan policy cannot be restored")!=std::string::npos);
+        CHECK(manual_only->execute(undo).ok && fan_auto && board==saved_board && boost_value==10 && !test_vf_held);
         fan_auto=saved_auto;
         CHECK(manual_only->read(true).max_it_available);
         partial.capabilities=[](dc_gpu* gpu,dc_capabilities* caps)->dc_status {
@@ -1971,8 +1983,9 @@ TEST_NOINLINE void max_target_tests(const CoreApi& actions, Command max_cmd, con
     std::string error; auto client=create_core_backend_for_test(actions); CHECK(client->open("0000:02:00.0",error));
     const auto saved_board=board; const int saved_xoc=xoc_flag; const bool saved_live=xoc_live;
     peer=100; pin_present=false; fan_mode=0; fan_level=40; fan_auto=false; boost_value=10; test_vf_held=false; test_foreign_clock=false;
-    const auto run=[&](const LiveData& view){ Command request=max_cmd; request.expected_curve=view.curve; request.expected_curve_freq_div=view.curve_freq_div;
-        request.expected_max_it=view.max_it; return client->execute(request); };
+    const auto run_on=[&](IBackend& target, const LiveData& view){ Command request=max_cmd; request.expected_curve=view.curve; request.expected_curve_freq_div=view.curve_freq_div;
+        request.expected_max_it=view.max_it; return target.execute(request); };
+    const auto run=[&](const LiveData& view){ return run_on(*client,view); };
     const auto wrote_power=[](const ActionResult& r){ return std::any_of(r.steps.begin(),r.steps.end(),[](const ActionStep& s){ return s.name=="board power"; }); };
     // XOC with an extended route: the XOC limit, and Undo returns the configured request.
     board=1000000; xoc_flag=1; xoc_live=true; auto view=client->read(true);
@@ -1991,9 +2004,42 @@ TEST_NOINLINE void max_target_tests(const CoreApi& actions, Command max_cmd, con
     CHECK(view.max_it_available && view.max_it.board_mw==500000 && view.max_it.board_note=="normal maximum");
     // A starting request below the writable range cannot be restored; unread bounds name the maximum.
     board=50000; view=client->read(true);
-    CHECK(!view.max_it_available && view.max_it.reason=="The board power target or its starting request cannot be written and restored.");
+    CHECK(view.max_it_available && !view.max_it.board_mw && view.max_it.unavailable.size()==1
+        && view.max_it.unavailable[0].why=="The board power target or its starting request cannot be written and restored.");
     board=200000; power_bounds_failed=true; view=client->read(true); power_bounds_failed=false;
-    CHECK(!view.max_it_available && view.max_it.reason=="The board power maximum could not be read.");
+    CHECK(view.max_it_available && !view.max_it.board_mw && view.max_it.unavailable.size()==1
+        && view.max_it.unavailable[0].why=="The board power maximum could not be read.");
+    // A target that went away since it was shown is skipped and reported; one that appeared needs a new look.
+    const auto unread_bounds=view; view=client->read(true); CHECK(view.max_it.board_mw==500000);
+    CHECK(!run(unread_bounds).may_have_changed && board==200000);
+    power_bounds_failed=true; result=run(view); power_bounds_failed=false;
+    CHECK(result.ok && !wrote_power(result) && board==200000 && fan_level==100 && boost_value==100 && test_vf_held
+        && result.message.find("Board power skipped. The board power maximum could not be read.")!=std::string::npos);
+    CHECK(client->execute(undo).ok && board==200000 && !test_vf_held && fan_level==40 && boost_value==10);
+    // Boost, the hold interface and each lock status only cost their own step. The curve is required.
+    const auto variant=[&](const char* step, const char* why, auto change) {
+        auto partial=actions; change(partial); auto other=create_core_backend_for_test(partial); CHECK(other->open("0000:02:00.0",error));
+        const auto seen=other->read(true);
+        CHECK(seen.max_it_available && std::any_of(seen.max_it.unavailable.begin(),seen.max_it.unavailable.end(),[&](const auto& row){ return row.step==step; }));
+        const bool boost_step=std::string(step)=="Voltage boost"; const auto done=run_on(*other,seen);
+        CHECK(done.ok && board==500000 && fan_level==100 && boost_value==(boost_step?10:100) && test_vf_held==boost_step);
+        CHECK(std::any_of(done.steps.begin(),done.steps.end(),[&](const ActionStep& s){ return s.name==step && !s.ok && s.message.find(why)!=std::string::npos; }));
+        CHECK(other->execute(undo).ok && board==200000 && fan_level==40 && boost_value==10 && !test_vf_held); other->close();
+    };
+    variant("Voltage boost","needs a readable starting request",[](CoreApi& a){ a.boost_set=nullptr; });
+    variant("V/F point hold","interface to hold and release",[](CoreApi& a){ a.tuning.vf_set=nullptr; });
+    variant("V/F point hold","V/F hold status unavailable",[](CoreApi& a){ a.tuning.vf_status=[](dc_gpu*,int32_t,int64_t,dc_vf_lock_status*)->dc_status { return DC_E_FAILED; }; });
+    variant("V/F point hold","Frequency-lock status unavailable: fixture",[](CoreApi& a){ a.tuning.clock_status=[](dc_gpu*,dc_clk_lock_status* out)->dc_status { std::strcpy(out->error,"fixture"); return DC_OK; }; });
+    variant("V/F point hold","headroom record cannot be read",[](CoreApi& a){ a.tuning.headroom_record=[](dc_gpu*,dc_rails_hold_record*)->dc_status { return DC_E_FAILED; }; });
+    {
+        // An active foreign lock still stops everything, also when the other status cannot be read.
+        auto partial=actions; partial.tuning.vf_status=[](dc_gpu*,int32_t,int64_t,dc_vf_lock_status*)->dc_status { return DC_E_FAILED; };
+        auto other=create_core_backend_for_test(partial); CHECK(other->open("0000:02:00.0",error)); view=other->read(true);
+        test_foreign_clock=true; CHECK(!run_on(*other,view).may_have_changed && !other->read(true).max_it_available); test_foreign_clock=false; other->close();
+        partial=actions; partial.planner.ramp=nullptr; other=create_core_backend_for_test(partial); CHECK(other->open("0000:02:00.0",error)); view=other->read(true);
+        CHECK(!view.max_it_available && view.max_it.reason.find("complete writable V/F curve")!=std::string::npos);
+        CHECK(!run_on(*other,view).may_have_changed && board==200000 && fan_level==40); other->close();
+    }
     client->close(); board=saved_board; xoc_flag=saved_xoc; xoc_live=saved_live;
 }
 TEST_NOINLINE void own_frequency_max_tests(const CoreApi& actions, Command max_cmd, const Command& undo) {
@@ -2057,11 +2103,11 @@ TEST_NOINLINE void release_result_tests(const CoreApi& actions, Command max_cmd,
     CHECK(!rerun.ok && rerun.may_have_changed && !test_vf_held && power_writes==power_before && boost_writes==boost_before
         && rerun.message.find("Max it stopped before other writes")!=std::string::npos);
     test_foreign_clock=false; CHECK(restored());
-    // Reset after the same release.
+    // Reset releases the hold too and does not stop at the foreign lock.
     CHECK(client->execute(max_cmd).ok && test_vf_held);
     const int resets=reset_calls; test_foreign_clock=true; Command reset{}; reset.operation=Command::Operation::reset_controls;
     const auto stopped=client->execute(reset);
-    CHECK(!stopped.ok && stopped.may_have_changed && !test_vf_held && reset_calls==resets);
+    CHECK(stopped.may_have_changed && !test_vf_held && reset_calls==resets+1);
     test_foreign_clock=false; CHECK(restored());
     // The Max it group releases its hold first; a step refused after that keeps the rest of the group.
     CHECK(client->execute(max_cmd).ok && test_vf_held && boost_value==100);
@@ -2337,7 +2383,8 @@ int main() {
     range_fail = 4; auto transient = b->read(false); CHECK(transient.controls[1].availability == Availability::transient && transient.controls[1].current == 20.0);
     changed_id = true; CHECK(!b->execute(command(Command::Operation::apply, 30)).ok && writes == 0); changed_id = false;
     CHECK(!b->execute(command(Command::Operation::apply, 20.5)).ok && writes == 0);
-    current = 41; CHECK(!b->execute(command(Command::Operation::apply, 30)).ok && writes == 0); current = 40;
+    // Another tool left a request between two steps: it can be replaced, and Undo goes to the step below.
+    current = 41; CHECK(b->execute(command(Command::Operation::apply, 30)).ok && current == 60); CHECK(b->execute(command(Command::Operation::undo)).ok && current == 40); writes = 0;
     auto success = b->execute(command(Command::Operation::apply, 30)); CHECK(success.ok && success.readback == 30 && writes == 1);
     mode = 1; auto quantized = b->execute(command(Command::Operation::apply, 35)); CHECK(!quantized.ok && quantized.readback == 34 && writes == 2);
     mode = 2; auto refused = b->execute(command(Command::Operation::apply, 36)); CHECK(!refused.ok && refused.may_have_changed && writes == 3);
@@ -2350,6 +2397,16 @@ int main() {
     Command undo{Command::Operation::undo, ControlId::core, 0}; curve_failure = 1;
     CHECK(!b->execute(undo).ok && core_value == 30 && b->read(false).undo_available);
     curve_failure = 0; CHECK(b->execute(undo).ok && delta == 123 && !b->read(false).undo_available);
+    {   // A 15 MHz grid: a request may lose a bin but never gain one, except at the lower end.
+        auto bins = create_core_backend_for_test(api()); CHECK(bins->open("0000:02:00.0", error));
+        test_clock_step = 15000; core_value = 0;
+        const auto asked = [&](double mhz) { return bins->execute({Command::Operation::apply, ControlId::core, mhz}).ok ? core_value : INT32_MIN; };
+        CHECK(asked(8) == 0 && asked(203) == 195 && asked(1000) == 990 && asked(-8) == -15 && asked(-1000) == -990);
+        core_value = 100;   // left between two bins by another tool
+        CHECK(asked(45) == 45); CHECK(bins->execute(undo).ok && core_value == 90);
+        core_value = 100; CHECK(bins->execute({Command::Operation::stock, ControlId::core, 0}).ok && core_value == 0);
+        test_clock_step = 1000; core_value = 30; delta = 123;
+    }
     fan_auto = false; fan_mode = 1; auto mixed = b->read(false).controls[3]; CHECK(!mixed.current && mixed.detail.find("Mixed") != std::string::npos);
     Command fan{Command::Operation::apply, ControlId::fan, 50}; CHECK(b->execute(fan).ok); CHECK(b->execute(undo).ok && fan_level == 40);
     fan_mode = 2; CHECK(b->read(false).controls[3].stock_writable); fan.operation = Command::Operation::stock; auto auto_result = b->execute(fan); CHECK(auto_result.ok && auto_result.message.find("cannot be undone") != std::string::npos);
@@ -2501,7 +2558,10 @@ int main() {
     dc.advanced = AdvancedId{AdvancedKind::nvvdd, 0}; dc.value = 12.5; CHECK(ab->execute(dc).ok && rail_raw[0] == 12500); CHECK(ab->execute(undo).ok && rail_raw[0] == 0);
     has_msvdd = true; CHECK(ab->read(true).advanced_controls.size() == 5); dc.advanced = AdvancedId{AdvancedKind::msvdd, 5}; CHECK(ab->execute(dc).ok && rail_raw[1] == 12500); gate.enabled = false; CHECK(ab->execute(gate).ok); CHECK(!ab->execute(undo).ok); dc.operation = Command::Operation::stock; CHECK(ab->execute(dc).ok && rail_raw[1] == 0);
     gate.enabled = true; CHECK(ab->execute(gate).ok); domain_raw[1] = 30000; CHECK(ab->execute(save).ok); auto v2 = read_profile(path); CHECK(v2["version"] == 2 && v2["advanced"].is_array());
-    gate.enabled = false; CHECK(ab->execute(gate).ok); int saved_adv_writes = advanced_writes, saved_mem_writes = writes; domain_raw[1] = 0; CHECK(!ab->execute(load).ok && advanced_writes == saved_adv_writes && writes == saved_mem_writes); gate.enabled = true; CHECK(ab->execute(gate).ok);
+    gate.enabled = false; CHECK(ab->execute(gate).ok); int saved_adv_writes = advanced_writes, saved_mem_writes = writes; domain_raw[1] = 0;
+    // The saved zeros of the XOC-only offsets already hold, so they do not need XOC; a changed one does.
+    CHECK(ab->execute(load).ok && domain_raw[1] == 30000); CHECK(ab->execute(undo).ok && domain_raw[1] == 0);
+    saved_adv_writes = advanced_writes; domain_raw[2] = 10000; CHECK(!ab->execute(load).ok && advanced_writes == saved_adv_writes && writes == saved_mem_writes); domain_raw[2] = 0; gate.enabled = true; CHECK(ab->execute(gate).ok);
     domain_raw[1] = 0; CHECK(ab->execute(load).ok && domain_raw[1] == 30000); CHECK(ab->execute(undo).ok && domain_raw[1] == 0);
     py["tuning_action"] = {{"kind", "domain"}, {"index", 5}, {"value", 25000}}; write_profile(path, py); CHECK(ab->execute(load).ok && domain_raw[5] == 25000); CHECK(ab->execute(undo).ok && domain_raw[5] == 0);
     py["tuning_action"] = {{"kind", "rail_offset"}, {"index", nullptr}, {"value", 12500}}; write_profile(path, py); CHECK(ab->execute(load).ok && rail_raw[0] == 12500); CHECK(ab->execute(undo).ok && rail_raw[0] == 0);

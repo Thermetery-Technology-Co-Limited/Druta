@@ -102,7 +102,7 @@ void sync_timings_view(TimingsViewState& state,const TimingViewData* data,std::u
     if(data){
         if((!state.observed_helper.empty()&&state.observed_helper!=data->helper_path)||
             (!state.observed_token.empty()&&!data->helper_token.empty()&&state.observed_token!=data->helper_token)){
-            state.staged.clear();state.field.clear();state.message=tr("Timing helper changed; staged fields cleared.");
+            state.staged.clear();state.field.clear();state.range_allowed.clear();state.range_allowed_field.clear();state.message=tr("Timing helper changed; staged fields cleared.");
             state.captures.clear();state.filed_signature.clear();
         }
         state.observed_helper=data->helper_path;state.observed_token=data->helper_token;
@@ -421,6 +421,20 @@ void draw_header_box(const TimingSnapshot& snapshot,float height){
     }
     ImGui::EndChild();
 }
+// The permission holds for one exact target; a changed target takes it back.
+bool range_allowed(std::vector<TimingRequest>& allowed,const std::vector<TimingRequest>& target){
+    if(!std::equal(allowed.begin(),allowed.end(),target.begin(),target.end(),[](const auto& a,const auto& b){return a.field==b.field&&a.value==b.value;}))allowed.clear();
+    return !allowed.empty();
+}
+// Released 1.9.1 tw_force.
+void draw_range_box(std::vector<TimingRequest>& allowed,const std::vector<TimingRequest>& target,const char* label){
+    bool on=range_allowed(allowed,target);
+    ImGui::BeginDisabled(target.empty());
+    if(ImGui::Checkbox(tr_label(label),&on)){if(on)allowed=target;else allowed.clear();}
+    ImGui::EndDisabled();
+    tip(tr("The helper warns about a value outside its usual range, or below half of the current one, and Apply then writes nothing. "
+        "Tick this to write exactly these values anyway; it turns off when they change. Any other warning still stops the write."));
+}
 void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool busy,bool unlocked,TimingsViewOutput& out){
     // Released 1.9.1 add_text items: frame-height lines.
     ImGui::Dummy(ImVec2(0,classic_px(6)));
@@ -444,8 +458,8 @@ void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool bus
     }
     ImGui::Dummy(ImVec2(0,classic_px(4)));
     // Released 1.9.1 rows: Apply (260) with its modifier beside it, then the
-    // two ways back (150 each), then the profile pair. This build's modifier
-    // slot holds the explicit batch preview Apply requires (no force box).
+    // two ways back (150 each), then the profile pair. The explicit batch
+    // preview that Apply requires here sits between Apply and tw_force.
     const float gap=ImGui::GetStyle().ItemSpacing.x*2+classic_px(10);
     // Released 1.9.1 tw_button: red, and counting, exactly while it would
     // write; neutral otherwise. The label keeps one ID as its count changes.
@@ -464,7 +478,7 @@ void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool bus
     if(ImGui::Button(apply_label.c_str(),ImVec2(classic_px(260),0))){
         if(idle){if(!unlocked)out.classic_log.push_back({tr("locked - tick 'Unlock controls' first"),false});}
         else{auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
-            Command c{};c.operation=Command::Operation::timings_apply_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}}
+            Command c{};c.operation=Command::Operation::timings_apply_batch;c.timing_editor=std::move(request);c.enabled=range_allowed(state.range_allowed,state.staged);out.commands.push_back(std::move(c));}}
     ImGui::EndDisabled();
     if(changes)ImGui::PopStyleColor(4);
     tip(tr("Writes the staged (red) rows. Enabled once 'Preview all staged' has checked exactly these values; controls must be unlocked."));
@@ -472,6 +486,7 @@ void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool bus
     ImGui::BeginDisabled(!can_preview_timing_batch(state,&data,busy));
     if(ImGui::Button(tr_label("Preview all staged"))){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;state.previewed=state.staged;
         Command c{};c.operation=Command::Operation::timings_preview_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}ImGui::EndDisabled();
+    ImGui::SameLine(0,gap);draw_range_box(state.range_allowed,state.staged,"Write despite range warnings###tw_force");
     ImGui::Dummy(ImVec2(0,classic_px(2)));
     const auto way_back=[](const char* label){return ImVec2(std::max(classic_px(150),ImGui::CalcTextSize(label).x+ImGui::GetStyle().FramePadding.x*2),0);};
     // Released 1.9.1 tw_clear: the cells go back and tw_result empties.
@@ -704,7 +719,8 @@ void draw_single_field(TimingsViewState& state,const TimingViewData& data,bool b
         ImGui::BeginDisabled(!can_preview_timing(state,&data,busy,unlocked));
         if(ImGui::Button(tr_label("Preview timing"))){Command c{};c.operation=Command::Operation::timings_preview;c.timing_field=state.field;c.timing_value=state.value;out.commands.push_back(c);} ImGui::EndDisabled();
         ImGui::SameLine();ImGui::BeginDisabled(!can_apply_timing(state,&data,busy,unlocked));
-        if(ImGui::Button(tr_label("Apply timing"))){Command c{};c.operation=Command::Operation::timings_apply;c.timing_field=state.field;c.timing_value=state.value;out.commands.push_back(c);} ImGui::EndDisabled();
+        if(ImGui::Button(tr_label("Apply timing"))){Command c{};c.operation=Command::Operation::timings_apply;c.timing_field=state.field;c.timing_value=state.value;c.enabled=range_allowed(state.range_allowed_field,{{state.field,state.value}});out.commands.push_back(c);} ImGui::EndDisabled();
+        ImGui::SameLine();draw_range_box(state.range_allowed_field,{{state.field,state.value}},"Write despite range warnings###field_force");
     }
     if(data.preview && data.preview->ok) ImGui::TextWrapped(tr("Preview %s: %u -> %u; selected bits only"),data.preview->field.c_str(),data.preview->prior,data.preview->value);
 }
@@ -973,7 +989,8 @@ TimingsViewOutput draw_timings(TimingsViewState& state,const TimingViewData* dat
         Command c{};c.operation=Command::Operation::timings_preview_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}ImGui::EndDisabled();ImGui::SameLine();
     ImGui::BeginDisabled(!can_apply_timing_batch(state,data,busy,unlocked));
     if(ImGui::Button(tr_label("Apply all staged"))){auto request=std::make_shared<TimingEditorRequest>();request->fields=state.staged;
-        Command c{};c.operation=Command::Operation::timings_apply_batch;c.timing_editor=std::move(request);out.commands.push_back(std::move(c));}ImGui::EndDisabled();
+        Command c{};c.operation=Command::Operation::timings_apply_batch;c.timing_editor=std::move(request);c.enabled=range_allowed(state.range_allowed,state.staged);out.commands.push_back(std::move(c));}ImGui::EndDisabled();
+    ImGui::SameLine();draw_range_box(state.range_allowed,state.staged,"Write despite range warnings###staged_force");
     ImGui::BeginDisabled(busy||!data->snapshot.ok||!data->snapshot.top_band);if(ImGui::Button(tr_label("Save timing profile...")))out.save_profile=true;ImGui::EndDisabled();ImGui::SameLine();
     ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load timing profile...")))out.load_profile=true;ImGui::EndDisabled();
     if(data->batch_preview&&!data->batch_preview->message.empty())ImGui::TextWrapped("%s",data->batch_preview->message.c_str());

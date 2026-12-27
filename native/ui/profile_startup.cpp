@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "profile_startup.h"
 #include "profile_catalog.h"
+#include "python_full_profile.h"
 #include "session.h"
 #include "policy_workspace.h"
 #include <windows.h>
@@ -202,7 +203,7 @@ std::string active_claim;
 std::string startup_profile_reason(const ProfileDescription& d, const std::string& uuid, const std::string& slot) {
     if (!d.valid) return d.error.empty() ? "Invalid profile" : d.error;
     if (uuid.empty() || slot.empty()) return "A GPU with a known UUID and PCI slot is required";
-    if ((d.uuid && *d.uuid != uuid) || (d.slot && *d.slot != slot)) return "The selected profile belongs to another GPU";
+    if (!same_card(d,uuid,slot)) return "The selected profile belongs to another GPU";
     // Keep the released manual-only scopes manual, including their native
     // counterparts. Controller presets may require maintenance while hidden.
     bool manual = d.scope == ProfileScope::combined || d.scope == ProfileScope::fan ||
@@ -217,16 +218,68 @@ void validate_startup_profile(const StartupProfile& profile) {
     auto reason = startup_profile_reason(inspect_profile(profile.document),profile.uuid,profile.slot);
     if (!reason.empty()) throw std::runtime_error(reason);
 }
+bool startup_xoc(const ProfileJson& document, const SessionSnapshot& live) {
+    bool xoc = false, full = false;
+    const auto clock = [&](uint32_t domain, double value) {
+        if (value == 0) return;
+        xoc = xoc || domain == 2;
+        const auto& rows = live.data.advanced_controls;
+        if (std::none_of(rows.begin(),rows.end(),[&](const AdvancedControl& row){
+                return row.id.kind == AdvancedKind::clock_domain && row.id.domain == domain && row.tested_pattern; }))
+            throw std::runtime_error("Clock control " + std::to_string(domain) + " has to be tested in every session "
+                "on this GPU, so this profile cannot load at sign-in");
+    };
+    for (const auto& component : flatten_profile_collection(document)) {
+        const auto& part = component.document;
+        if (is_python_full_profile(part)) {
+            const auto& saved = python_full_source(part);
+            const auto each = [&](const char* name, const auto& use) {
+                if (saved.contains(name) && saved[name].is_object())
+                    for (const auto& item : saved[name].items()) use(static_cast<uint32_t>(std::stoul(item.key())), item.value().template get<double>());
+            };
+            full = true;
+            xoc = xoc || (saved.contains("xoc") && saved["xoc"] == true);
+            each("clock_domain_offsets_mhz",[&](uint32_t domain, double value){ if (domain) clock(domain,value); });
+            each("msvdd_offsets_mv",[&](uint32_t, double value){ xoc = xoc || value != 0; });
+        } else if (part.contains("advanced")) for (const auto& entry : part["advanced"]) {
+            const auto value = entry.at("value").get<double>();
+            if (entry.at("kind") == "clock_domain") clock(entry.at("domain").get<uint32_t>(),value);
+            else if (entry.at("kind") == "msvdd") xoc = xoc || value != 0;
+        }
+    }
+    // A full tune records the mode it needs. Other profiles do not, so the mode they were approved in counts.
+    return xoc || (!full && live.data.xoc_known && live.data.xoc_enabled);
+}
 void StartupProfileLaunch::start(Session& session, std::optional<StartupProfile> approved, bool hidden) {
     profile_ = std::move(approved);
     generation_ = session.snapshot()->generation;
     actions_.reset();
+    xoc_actions_.reset();
     held_ = false;
+    retried_ = retry_until_ = 0;
     if (hidden && !profile_) session.set_paused(true);
 }
 void StartupProfileLaunch::resume(Session& session) {
     session.set_paused(false);
     session.request_poll();
+}
+// Early in a boot the driver may not answer yet. True while another attempt is worth waiting for.
+bool StartupProfileLaunch::reopen(Session& session, const SessionSnapshot& current) {
+    if (current.data.connected || current.identity_mismatch) return false;
+    const auto& cards = current.devices;
+    const auto card = std::find_if(cards.begin(),cards.end(),[&](const Device& d){ return d.uuid == profile_->uuid; });
+    const auto other = std::find_if(cards.begin(),cards.end(),[&](const Device& d){ return d.slot == profile_->slot && !d.uuid.empty(); });
+    if (card == cards.end() && other != cards.end()) return false;
+    const auto now = GetTickCount64();
+    if (!retry_until_) retry_until_ = now + 60000;
+    if (now >= retry_until_) return false;
+    if (now - retried_ < 2000) return true;
+    retried_ = now;
+    const bool moved = card != cards.end() && card->slot != profile_->slot;
+    if (moved ? !session.select_device(card->slot) : !session.reconnect()) return false;
+    if (moved) profile_->slot = card->slot;
+    generation_ = session.snapshot()->generation;
+    return true;
 }
 std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool hidden, const PolicyAnnotations& annotations,
                                                         std::uint64_t annotation_action_log, bool annotation_ok) {
@@ -256,6 +309,7 @@ std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool h
         }
     }
     held_ = false;
+    if (current->generation == generation_ && !actions_ && !xoc_actions_ && reopen(session,*current)) return {};
     if (current->generation != generation_ || !current->data.connected ||
         current->data.identity.uuid != profile_->uuid || current->selected_slot != profile_->slot) {
         result.message = "Sign-in profile skipped. The selected GPU is unavailable or changed.";
@@ -268,6 +322,15 @@ std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool h
             : "startup profile held until a raised-voltage-limits marker left by an earlier session can be checked; "
               "load it by hand if the limits stay unreadable");
         return {};
+    } else if (!actions_ && profile_->xoc && !(current->data.xoc_known && current->data.xoc_enabled)) {
+        if (!xoc_actions_) {
+            Command command;
+            command.operation = Command::Operation::set_xoc;
+            command.enabled = true;
+            xoc_actions_ = current->completed_actions;
+            if (session.submit(std::move(command),current->generation,true)) return {};
+        } else if (current->completed_actions <= *xoc_actions_) return {};
+        result.message = "Sign-in profile skipped. XOC mode, which it needs, could not be turned on.";
     } else if (!actions_) {
         Command command;
         command.operation = Command::Operation::apply_catalog_profile;
@@ -311,14 +374,14 @@ std::optional<StartupProfile> registered_startup_profile() {
     std::transform(wide.begin(),wide.end(),bytes.begin(),[](wchar_t c){ return static_cast<char>(c); });
     auto json = ProfileJson::parse(bytes);
     require(json.at("version") == 1,"Unsupported sign-in profile version");
-    StartupProfile profile{json.at("id"),json.at("name"),json.at("uuid"),json.at("slot"),json.at("profile")};
+    StartupProfile profile{json.at("id"),json.at("name"),json.at("uuid"),json.at("slot"),json.at("profile"),json.value("xoc",false)};
     validate_startup_profile(profile);
     return profile;
 }
 std::wstring startup_task_xml(const StartupProfile& profile,const std::wstring& exe,const std::wstring& sid) {
     validate_startup_profile(profile);
     const auto json = ProfileJson{{"version",1},{"id",profile.id},{"name",profile.name},{"uuid",profile.uuid},
-        {"slot",profile.slot},{"profile",profile.document}}.dump(-1,' ',true);
+        {"slot",profile.slot},{"xoc",profile.xoc},{"profile",profile.document}}.dump(-1,' ',true);
     require(json.size() <= profile_max_bytes,"The selected profile exceeds the sign-in task size limit");
     return LR"(<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task"><RegistrationInfo><Description>Apply the selected Druta profile at sign-in</Description><Documentation>)" +
         xml_escape(std::wstring(json.begin(),json.end())) + L"</Documentation></RegistrationInfo><Triggers><LogonTrigger><UserId>" + sid +

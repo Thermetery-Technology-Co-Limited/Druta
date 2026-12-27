@@ -63,7 +63,7 @@ std::vector<FrequencyLockIntent> draw_frequency_lock_menu(FrequencyLockViewState
     ImGui::BeginDisabled(!capable || !range_ok(state,data));
     if(ImGui::Button(tr_label("Lock"),ImVec2(classic_px(90),0))){out.push_back({FrequencyLockAction::apply,state.minimum_mhz,state.maximum_mhz});state.dirty=false;ImGui::CloseCurrentPopup();}
     ImGui::EndDisabled();ImGui::SameLine();
-    ImGui::BeginDisabled(!unlocked || !data.ownership.needs_cleanup());
+    ImGui::BeginDisabled(!unlocked || !(data.ownership.needs_cleanup() || data.current));
     if(ImGui::Button(tr_label("Release"),ImVec2(classic_px(90),0))){out.push_back({FrequencyLockAction::release});ImGui::CloseCurrentPopup();}
     ImGui::EndDisabled();ImGui::SameLine();
     ImGui::BeginDisabled(!capable || !data.maximum_mhz);
@@ -180,8 +180,8 @@ std::vector<FrequencyLockIntent> draw_frequency_lock(FrequencyLockViewState& sta
         ImGui::BeginDisabled(!legacy_p0_capable(data,context));
         if(ImGui::Button(tr_label("Lock P0 and max fan")))out.push_back({FrequencyLockAction::legacy_p0_max_fan});
         ImGui::EndDisabled();
-        ImGui::BeginDisabled(context.busy || !data.ownership.needs_cleanup());
-        if(ImGui::Button(tr_label("Release owned clock / P0 request")))out.push_back({FrequencyLockAction::release});
+        ImGui::BeginDisabled(context.busy || !(data.ownership.needs_cleanup() || (context.unlocked && data.current)));
+        if(ImGui::Button(tr_label("Release clock / P0 request")))out.push_back({FrequencyLockAction::release});
         ImGui::EndDisabled();
         ImGui::TextWrapped(tr("Release checks the exact tracked request. P0 release leaves fan policy unchanged; use fan Undo / Auto."));
         if(ImGui::CollapsingHeader(tr_label("Clock request details"))) {

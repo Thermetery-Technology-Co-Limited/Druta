@@ -39,7 +39,8 @@ int wmain(int argc,wchar_t** argv){
      HANDLE file=CreateFileW(argv[5],GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(file==INVALID_HANDLE_VALUE)return 6;
      const char data[]="{\"slot\":\"0000:09:00.0\",\"registers\":{\"broadcast\":{}}}";DWORD written=0;
      const bool ok=WriteFile(file,data,sizeof(data)-1,&written,nullptr)!=0 && written==sizeof(data)-1;CloseHandle(file);return ok?0:7;
- } else if(std::wstring(argv[1])==L"--help")std::printf("mock helper help\n");else if(std::wstring(argv[1])==L"dump" && argc==5 && std::wstring(argv[2])==L"-d" && std::wstring(argv[4])==L"--raw")std::printf("mock selected dump\n");else return 3;return 0;}
+ } else if(std::wstring(argv[1])==L"--help")std::printf("mock helper help\n");else if(std::wstring(argv[1])==L"dump" && argc==5 && std::wstring(argv[2])==L"-d" && std::wstring(argv[4])==L"--raw")std::printf("mock selected dump\n");
+   else if(std::wstring(argv[1])==L"set"){for(int i=1;i<argc;++i)std::printf("%s%ls",i>1?" ":"",argv[i]);std::printf("\n");}else return 3;return 0;}
  dev.size=sizeof(dev);dev.nvapi_ok=dev.nvapi_selected=1;dev.nvapi_handle=42;std::memcpy(dev.slot,"0000:09:00.0",sizeof("0000:09:00.0"));
  TimingsApi api{};api.identity=id;api.telemetry=telemetry;api.capabilities=caps;api.lock=lock;api.unlock=unlock;Mock mock;
  TimingsService svc(api,reinterpret_cast<dc_gpu*>(1),dev,mock);
@@ -100,6 +101,24 @@ int wmain(int argc,wchar_t** argv){
  CHECK(realsave.launched && !realsave.exit_code && realsave.error.empty() && realsave.output.find("broadcast")!=std::string::npos);
  auto failedsave=native->run(TimingCommand::save,"0000:08:00.0","",0,false,false);CHECK(failedsave.launched && failedsave.exit_code==5);
  CHECK(!native->run(TimingCommand::save,"bad-slot","",0,false,false).launched);
+ // The exact command lines: --force belongs to one commit of one field and value.
+ const std::string card="0000:09:00.0";
+ const auto line=[&](TimingCommand op,const char* field,uint32_t value,bool commit,bool preview){
+     auto ran=native->run(op,card,field,value,commit,preview);CHECK(ran.launched&&!ran.exit_code&&ran.error.empty());
+     while(!ran.output.empty()&&(ran.output.back()=='\n'||ran.output.back()=='\r'))ran.output.pop_back();return ran.output;};
+ CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit");
+ native->force_next_commit("FAW",9);CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit --force");
+ CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit"); // spent
+ native->force_next_commit("FAW",9);CHECK(line(TimingCommand::commit,"FAW",9,false,false)=="set -d 0000:09:00.0 FAW=9 --force"); // 1.0.0 style commit
+ native->force_next_commit("FAW",9);CHECK(line(TimingCommand::commit,"FAW",8,true,false)=="set -d 0000:09:00.0 FAW=8 --commit"); // another value
+ CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit");
+ native->force_next_commit("FAW",9);CHECK(line(TimingCommand::commit,"RFC",9,true,false)=="set -d 0000:09:00.0 RFC=9 --commit"); // another field
+ native->force_next_commit("FAW",9);CHECK(line(TimingCommand::preview,"FAW",9,false,true)=="set -d 0000:09:00.0 FAW=9 --dry-run"); // a preview
+ CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit");
+ native->force_next_commit("FAW",9);CHECK(native->run(TimingCommand::dump,card,"",0,false,false).launched); // a read: the mock accepts only its exact arguments
+ CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit");
+ native->force_next_commit("FAW",9);native->unpin();CHECK(native->pin(transport_error)); // the next operation
+ CHECK(line(TimingCommand::commit,"FAW",9,true,false)=="set -d 0000:09:00.0 FAW=9 --commit");
  CHECK(!native->run(TimingCommand::dump,"bad-slot","",0,false,false).launched); native->unpin();
  std::printf("timings_service_test: %u checks passed\n",checks);
 }

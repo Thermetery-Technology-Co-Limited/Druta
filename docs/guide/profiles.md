@@ -37,8 +37,11 @@ Click its icon to open the window.
 - After a crash, a power loss or an unclean shutdown the profile is skipped for
   that start of Windows, so a bad overclock cannot lock you out. You can still
   load it by hand.
-- It is applied only to the card it was saved for. There is one startup profile
-  per Windows user.
+- It is applied only to the card it was saved for, also after that card moved to
+  another slot. There is one startup profile per Windows user.
+- XOC is turned on first when the profile needs it. A clock offset that this card
+  accepts only after a test in the same session cannot be loaded at startup.
+- If the driver does not answer yet, Druta tries again for a minute.
 - **Profile actions > Disable startup profile** removes the task even if the file
   or the card is gone.
 

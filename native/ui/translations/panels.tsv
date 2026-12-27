@@ -39,6 +39,8 @@ Staged fields	Campos preparados	暂存字段	暫存欄位
  change(s) to the memory controller	 mudança(s) ao controlador de memória	 项更改到显存控制器	 項變更至記憶體控制器
 Preview all staged	Prévia de tudo	预览所有暂存项	預覽所有暫存項目
 Restore captured initial	Restaurar captura inicial	恢复初次采集值	還原初始擷取值
+Write despite range warnings	Gravar apesar dos avisos de faixa	忽略范围警告并写入	忽略範圍警告並寫入
+The helper warns about a value outside its usual range, or below half of the current one, and Apply then writes nothing. Tick this to write exactly these values anyway; it turns off when they change. Any other warning still stops the write.	O auxiliar avisa quando um valor sai da faixa usual ou fica abaixo da metade do atual, e Aplicar não grava nada. Marque para gravar exatamente estes valores mesmo assim; a opção se desativa quando eles mudam. Qualquer outro aviso ainda impede a gravação.	当数值超出常用范围或低于当前值的一半时，辅助工具会发出警告，“应用”随即不写入。勾选后仍会写入这些确切的值；数值更改后自动取消勾选。其他任何警告仍会阻止写入。	當數值超出常用範圍或低於目前值的一半時，輔助工具會發出警告，「套用」隨即不寫入。勾選後仍會寫入這些確切的值；數值變更後自動取消勾選。其他任何警告仍會阻止寫入。
 Undo timing write	Desfazer gravação	撤销时序写入	復原時序寫入
 Save timing profile...	Salvar perfil de timings...	保存时序配置...	儲存時序設定檔...
 Load timing profile...	Carregar perfil de timings...	加载时序配置...	載入時序設定檔...
@@ -442,6 +444,18 @@ Load offsets profile	Carregar perfil de ajustes	加载偏移配置	載入偏移�
 Review staged offsets	Revisar ajustes preparados	检查暂存的偏移	檢查暫存的偏移
 Undo installed offsets	Desfazer ajustes instalados	撤销已安装的偏移	復原已安裝的偏移
 Recover installed offsets	Recuperar ajustes instalados	恢复已安装的偏移	還原已安裝的偏移
+Install offset definitions...	Instalar definições de ajuste...	安装偏移定义...	安裝偏移定義...
+Remove offset definitions...	Remover definições de ajuste...	移除偏移定义...	移除偏移定義...
+Install the offset definitions?	Instalar as definições de ajuste?	安装偏移定义？	安裝偏移定義？
+Remove the offset definitions?	Remover as definições de ajuste?	移除偏移定义？	移除偏移定義？
+Install and restart GPU	Instalar e reiniciar GPU	安装并重启 GPU	安裝並重新啟動 GPU
+Remove and restart GPU	Remover e reiniciar GPU	移除并重启 GPU	移除並重新啟動 GPU
+Each supported voltage policy gets a definition with an offset of 0 mV in the BIOS that the driver loads. The BIOS chip is not written. The definitions stay until you remove them.	Cada política de tensão compatível recebe uma definição com ajuste de 0 mV na BIOS que o driver carrega. O chip da BIOS não é gravado. As definições permanecem até você removê-las.	每个受支持的电压策略都会在驱动加载的 BIOS 中获得一个偏移为 0 mV 的定义。不会写入 BIOS 芯片。这些定义会一直保留，直到您将其移除。	每個受支援的電壓原則都會在驅動程式載入的 BIOS 中獲得一個偏移為 0 mV 的定義。不會寫入 BIOS 晶片。這些定義會一直保留，直到您將其移除。
+The running BIOS returns to its original values. Offsets set now end with the restart.	A BIOS em execução volta aos valores originais. Os ajustes definidos agora terminam com a reinicialização.	正在运行的 BIOS 会恢复原始值。当前设置的偏移会随重启失效。	正在執行的 BIOS 會還原為原始值。目前設定的偏移會隨重新啟動失效。
+The last installation or removal was not verified. Remove the definitions to finish.	A última instalação ou remoção não foi verificada. Remova as definições para concluir.	上次安装或移除未通过验证。请移除这些定义以完成操作。	上次安裝或移除未通過驗證。請移除這些定義以完成操作。
+Later registry or BIOS changes are active. Restore them before removing the offset definitions.	Há mudanças posteriores ativas no registro ou na BIOS. Restaure-as antes de remover as definições de ajuste.	之后所做的注册表或 BIOS 更改仍处于活动状态。移除偏移定义前请先恢复这些更改。	之後所做的登錄或 BIOS 變更仍在使用中。移除偏移定義前請先還原這些變更。
+Restore the active registry and BIOS changes before installing the offset definitions.	Restaure as mudanças ativas no registro e na BIOS antes de instalar as definições de ajuste.	安装偏移定义前，请先恢复活动的注册表和 BIOS 更改。	安裝偏移定義前，請先還原使用中的登錄和 BIOS 變更。
+The offset definitions were installed by an earlier Druta version, which saved no undo.	As definições de ajuste foram instaladas por uma versão anterior do Druta, que não salvou como desfazer.	偏移定义由早期版本的 Druta 安装，该版本未保存撤销数据。	偏移定義由較早版本的 Druta 安裝，該版本未儲存復原資料。
 Signed definition requests; reported policy is not measured voltage.	Pedidos de definição com sinal. A política informada não mede a tensão.	定义请求带符号。报告的策略不是实测电压。	定義請求帶正負號。回報的原則並非實測電壓。
 Voltage table details	Detalhes da tabela de tensão	电压表详情	電壓表詳情
 Signed whole-microvolt software requests, shown in mV. Readback is not measured voltage; VCRIT effective thresholds remain unverified. Every Apply preserves boost, the other five fields and every other active rail from a fresh complete capture. Admission is separate and is never enabled here. Initial means this session's first qualified read. Profiles load as drafts and require explicit Apply; no startup or post-reset replay occurs.	Pedidos de software em µV inteiros com sinal, exibidos em mV. A leitura não mede tensão. Os limiares efetivos de VCRIT não foram verificados. Cada aplicação preserva boost, os outros cinco campos e todas as demais linhas ativas de uma captura completa nova. A permissão é separada e nunca é ativada aqui. Inicial indica a primeira leitura válida da sessão. Perfis carregados exigem aplicação explícita e não são reaplicados ao iniciar ou após redefinir.	软件请求单位为有符号整数 µV，以 mV 显示。读回值不是实测电压，VCRIT 有效阈值未经验证。每次应用均从最新完整采集保留 boost、其余五个字段和所有其他活动供电轨。准入开关独立控制，此处不会启用。初始值为本次会话首次合格读数。配置仅作为草稿加载，需手动应用，启动或重置后不会重新应用。	軟體請求單位為有號整數 µV，以 mV 顯示。讀回值並非實測電壓，VCRIT 有效閾值未經驗證。每次套用均從最新完整擷取保留 boost、其餘五個欄位與所有其他作用中的電源軌。允許開關獨立控制，此處不會啟用。初始值為本次工作階段首次合格讀數。設定檔僅作為草稿載入，需手動套用，啟動或重設後不會重新套用。
@@ -520,7 +534,7 @@ Memory %u MHz: %zu graphics clocks	Memória %u MHz: %zu clocks gráficos	显存 
 Legacy P0 and maximum fan	P0 legado e ventoinha máxima	旧版 P0 和风扇最高转速	舊版 P0 與風扇最高轉速
 Verify P0 and its top memory band, then request 100%% fan. Not a maximum-core lock.	Verifica P0 e a faixa máxima de memória, depois solicita 100%% de ventoinha. Não fixa o núcleo no máximo.	验证 P0 和最高显存频段后请求风扇 100%%。不会锁定最高核心频率。	驗證 P0 和最高記憶體頻段後請求風扇 100%%。不會鎖定最高核心時脈。
 Manual fan policy is unavailable; P0 + fan will not start.	Sem política manual da ventoinha, P0 + ventoinha não inicia.	风扇手动策略不可用，无法启动 P0 + 风扇。	風扇手動原則無法使用，無法啟動 P0 + 風扇。
-Release owned clock / P0 request	Liberar pedido próprio de clock / P0	释放所持频率 / P0 请求	釋放所持時脈 / P0 請求
+Release clock / P0 request	Liberar pedido de clock / P0	释放频率 / P0 请求	釋放時脈 / P0 請求
 Release checks the exact tracked request. P0 release leaves fan policy unchanged; use fan Undo / Auto.	Liberar verifica o pedido exato registrado. Liberar P0 preserva a política da ventoinha. Use Desfazer / Auto na ventoinha.	释放时会精确核对跟踪的请求。释放 P0 不改变风扇策略，请使用风扇撤销 / 自动。	釋放時會精確核對追蹤的請求。釋放 P0 不改變風扇原則，請使用風扇復原 / 自動。
 Clock request details	Detalhes dos pedidos de clock	频率请求详情	時脈請求詳情
 NVML frequency locking and V/F point holding are different mechanisms. A failed or uncertain handover blocks acquisition. Ownership follows this session's unchanged exact request; NVML exposes no client-owner ID. Observed replacement requests are left untouched.	A trava NVML e a retenção de ponto V/F usam mecanismos diferentes. Uma troca com falha ou incerta impede adquirir a trava. A sessão só mantém o pedido exato enquanto ele permanecer igual. NVML não informa o ID do cliente responsável. Pedidos substituídos não são alterados.	NVML 频率锁定与 V/F 点保持是不同机制。切换失败或结果不确定时无法获取锁定。仅当请求与本次会话的精确记录一致时才视为持有。NVML 不提供客户端所有者 ID。已观测到的替代请求将保持不变。	NVML 時脈鎖定與 V/F 點維持是不同機制。切換失敗或結果不確定時無法取得鎖定。僅當請求與本次工作階段的精確記錄一致時才視為持有。NVML 不提供用戶端擁有者 ID。已觀測到的替代請求將保持不變。

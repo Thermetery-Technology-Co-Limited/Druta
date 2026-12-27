@@ -10,6 +10,9 @@ struct PowerWeightBoundaryResult {
  std::string message;
  bool retryable=false; // freshly opened clock driver is still initializing
  bool image_matches_timing_pending=false; // the image is correct but fresh physical P0 verification is unavailable
+ // Removal only: the registry is original again, and the running image is neither the edited nor the saved one.
+ // The saved one contained an override that is gone by now.
+ bool other_image=false;
 };
 struct PowerWeightRegistryRecovery {VoltageScaffoldWindowsTarget windows;PowerWeightRegistrySnapshot registry;};
 struct PowerWeightTransactionApi {
@@ -30,6 +33,8 @@ struct PowerWeightTransactionApi {
  // records are still present. Each call opens an independent process.
  std::function<PowerWeightBoundaryResult(const PowerWeightReceipt&)> fresh_verify_staged;
  std::function<void()> wait_clock_ready;
+ // Names the active override of this GPU that other Druta features wrote, see override_conflict(); empty when there is none.
+ std::function<std::string(const PowerWeightReceipt&)> other_override;
 };
 struct PowerWeightTransactionResult {
  bool ok=false,no_change=false,may_have_changed=false,reboot_required=false,timed_out=false,cleanup_pending=false,recovery_required=false;
@@ -39,6 +44,8 @@ struct PowerWeightTransactionResult {
 // holds the active receipt's operation lock. No live GPU API or restart is used.
 PowerWeightTransactionResult recover_staged_clocks(PowerWeightTransactionApi&, PowerWeightReceipt);
 bool power_weight_verify_registry(const PowerWeightReceipt&,const PowerWeightRegistrySnapshot& current,bool original,bool staged=false);
+// Decides PowerWeightBoundaryResult::other_image from one fresh capture.
+bool power_weight_other_image(const PowerWeightReceipt&,const PowerWeightReceiptDerived&,const PowerWeightCapture&);
 class PowerWeightTransaction {
 public:
  PowerWeightTransaction(PowerWeightTransactionApi,dc_gpu*,const dc_gpu_identity&);

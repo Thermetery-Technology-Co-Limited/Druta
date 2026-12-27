@@ -13,6 +13,7 @@ class NativeTransport final : public TimingTransport {
     std::wstring path_; HANDLE file_=INVALID_HANDLE_VALUE; std::string token_;
     mutable HANDLE pending_process_=nullptr;
     std::shared_ptr<const TimingCaptureControl> capture_control_;
+    std::string forced_field_; uint32_t forced_value_=0;
     bool stopped(TimingProcessResult& result) const {
         if(!capture_control_||!capture_control_->stopped())return false;
         result.timed_out=capture_control_->expired();
@@ -77,9 +78,12 @@ public:
         if (!ok) error="Helper path or file changed"; return ok;
     }
     std::string token() const override { return token_; }
-    void unpin() override { if (file_!=INVALID_HANDLE_VALUE) CloseHandle(file_); file_=INVALID_HANDLE_VALUE; token_.clear(); }
+    void unpin() override { if (file_!=INVALID_HANDLE_VALUE) CloseHandle(file_); file_=INVALID_HANDLE_VALUE; token_.clear(); forced_field_.clear(); }
+    void force_next_commit(const std::string& field,uint32_t value) override { forced_field_=field; forced_value_=value; }
     TimingProcessResult run(TimingCommand op,const std::string& slot,const std::string& field,uint32_t value,bool commit_flag,bool preview_flag) override {
         TimingProcessResult result; std::string error;
+        const bool force=op==TimingCommand::commit && !forced_field_.empty() && forced_field_==field && forced_value_==value;
+        forced_field_.clear();
         if(stopped(result))return result;
         if (pending()) { result.error="Previous helper process has not exited"; return result; }
         if (!unchanged(error)) { result.error=error; return result; }
@@ -103,7 +107,8 @@ public:
             else if(op==TimingCommand::save) args+=L" -o \""+temp.path+L"\"";
             else { args+=L" "+std::wstring(field.begin(),field.end())+L"="+std::to_wstring(value);
                    if (op==TimingCommand::preview && preview_flag) args+=L" --dry-run";
-                   if (op==TimingCommand::commit && commit_flag) args+=L" --commit"; }
+                   if (op==TimingCommand::commit && commit_flag) args+=L" --commit";
+                   if (force) args+=L" --force"; }
         }
         SECURITY_ATTRIBUTES sa{sizeof(sa),nullptr,TRUE}; HANDLE rd=nullptr,wr=nullptr;
         if (!CreatePipe(&rd,&wr,&sa,0)) { result.error="Could not create helper output pipe"; return result; }

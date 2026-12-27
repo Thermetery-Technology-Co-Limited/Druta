@@ -10,12 +10,18 @@
 
 namespace druta::ui {
 struct LiveData;
+// Only the V/F curve is required. Every other step stands alone: one that this
+// card does not offer has no target here and is listed in `unavailable`.
 struct MaxItPlan {
+    struct Unavailable { std::string step, why; };
     uint32_t fan_percent = 0, board_mw = 0;
+    bool curve = false, boost = false, hold = false;
+    std::vector<Unavailable> unavailable;
     // board_note names where board_mw came from: the XOC limit, the normal
     // maximum, or a configured request kept because it is already higher.
+    // reason refuses the whole action.
     std::string reason, fan_range_note, board_note;
-    bool ready() const { return fan_percent && board_mw && reason.empty(); }
+    bool ready() const { return curve && reason.empty(); }
 };
 MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const dc_fan_capabilities& fan_caps,
                           const dc_capabilities* static_caps, uint32_t board_target_mw, bool curve_planner_available);

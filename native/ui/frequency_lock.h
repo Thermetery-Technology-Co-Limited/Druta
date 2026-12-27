@@ -59,7 +59,9 @@ public:
     FrequencyLockResult apply(int64_t minimum_mhz,int64_t maximum_mhz);
     FrequencyLockResult lock_max();
     FrequencyLockResult hold_legacy_p0();
-    FrequencyLockResult release();
+    // any: the user's own Release also ends an NVML lock this window does not own, such as one
+    // left by a crash. V/F holds of other programs are not touched.
+    FrequencyLockResult release(bool any=false);
     const FrequencyLockData& data() const {return data_;}
     bool needs_cleanup() const {return data_.ownership.needs_cleanup();}
 private:
@@ -75,5 +77,6 @@ private:
     bool discover();
     void observe_clock(const dc_clk_lock_status& status);
     FrequencyLockResult release_locked();
+    FrequencyLockResult release_any();
 };
 }

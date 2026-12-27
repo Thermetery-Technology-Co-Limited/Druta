@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "device_recovery.h"
+#include "launch_options.cpp"  // compiled into the application, not into a library
 #include "overrides/registry.h"
 #include "overrides/voltage_requests.h"
 #include "profile_io.h"
@@ -152,14 +153,14 @@ LRESULT CALLBACK close_message(int code, WPARAM window, LPARAM data) {
     }
     return CallNextHookEx(nullptr, code, window, data);
 }
-int run(std::vector<std::wstring> arguments) {
+int run(std::vector<std::wstring> arguments, bool administrator = true) {
     arguments.insert(arguments.begin(), L"Druta.exe");
     std::vector<wchar_t*> given;
     for (std::wstring& argument : arguments) given.push_back(argument.data());
     shown.clear();
     const HHOOK hook = SetWindowsHookExW(WH_CBT, close_message, nullptr, GetCurrentThreadId());
     int code = -1;
-    const bool taken = dispatch(static_cast<int>(given.size()), given.data(), code);
+    const bool taken = dispatch(static_cast<int>(given.size()), given.data(), code, administrator);
     UnhookWindowsHookEx(hook);
     return taken ? code : -1;
 }
@@ -358,6 +359,13 @@ TEST(host_entry_points_refuse_what_they_do_not_understand) {
     told({L"--registry-recover", slot}, "No saved registry transaction");
     std::ofstream(folder / "active-0.json") << "{\"receipt\": ";
     told({L"--registry-recover", slot}, "Registry overrides: ");
+
+    // Without administrator rights it could only spoil the receipt that is to be restored.
+    std::ofstream(folder / "active-0.json") << Json{{"receipt", receipt["path"]}}.dump();
+    const auto present = files();
+    CHECK_EQ(run({L"--registry-recover", slot}, false), 1);
+    CHECK(contains(shown, "administrator rights") && contains(shown, "Nothing was changed"));
+    CHECK_EQ(files(), present);
     CHECK(!std::filesystem::exists(machine.folder / "child.json"));
     CHECK(load_receipt(machine.host, path) == receipt);
 }
@@ -412,6 +420,44 @@ TEST(host_helper_reopens_druta_with_the_result) {
     SetEvent(done);
     WaitForSingleObject(owner, 10000);
     for (const HANDLE handle : {owner, ready, done}) CloseHandle(handle);
+}
+
+TEST(host_reopens_druta_only_with_arguments_it_accepts) {
+    Private machine;
+    machine.child(L"record");
+    const std::wstring slot = L"0000:01:00.0";
+    Json receipt = saved_receipt(machine, "restored");  // refused as used, which is a result like any other
+    const auto reopened = [&](std::vector<std::wstring> relaunch) {
+        std::vector<std::wstring> arguments{L"--registry-overrides", path_of(receipt), L"apply", slot, dead_process(), L"--relaunch"};
+        arguments.insert(arguments.end(), relaunch.begin(), relaunch.end());
+        CHECK_EQ(run(arguments), 1);
+        std::vector<std::wstring> given{L"Druta.exe"};
+        for (const Json& one : machine.recorded()) given.push_back(std::filesystem::u8path(one.get<std::string>()).wstring());
+        LaunchOptions options;
+        if (!CHECK(parse_launch_options(given, options))) std::printf("  %s\n", utf8(given.back()).c_str());
+        CHECK_EQ(options.slot, kSlot);
+        read_device_recovery_receipt(options.recovery_receipt, device_recovery_directory(), options.slot, options.expected_uuid);
+        return options;
+    };
+    const std::vector<std::wstring> modes{L"--classic", L"--page", L"advanced", L"--restore-xoc", L"--restore-rail-limits",
+                                          L"--restore-i2c-rail"};
+    std::vector<std::wstring> identified = modes;
+    identified.insert(identified.end(), {L"--expect-uuid", L"GPU-now"});
+
+    LaunchOptions options = reopened(modes);  // the receipt knows its GPU
+    CHECK(options.expected_uuid == "GPU-aaaa" && options.restore_modes.xoc && options.restore_modes.i2c_rail);
+    options = reopened(identified);
+    CHECK(options.expected_uuid == "GPU-now" && options.restore_modes.rail_limits);
+
+    // Older receipts, and drivers that report no UUID.
+    receipt.erase("uuid");
+    receipt["state"] = "restored";
+    machine.host.save(path_of(receipt), receipt);
+    options = reopened(identified);
+    CHECK(options.expected_uuid == "GPU-now" && options.restore_modes.xoc);
+    options = reopened(modes);
+    CHECK(options.expected_uuid.empty() && !options.restore_modes.any());
+    CHECK(options.page == Page::advanced && options.presentation == Presentation::classic);
 }
 
 TEST(host_reads_answers_of_fresh_processes) {

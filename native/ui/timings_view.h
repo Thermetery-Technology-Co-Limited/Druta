@@ -45,6 +45,9 @@ struct TimingsViewState {
     std::string field;
     std::uint32_t value = 0;
     std::vector<TimingRequest> staged;
+    // 'Write despite range warnings': the exact edits the box was ticked for,
+    // the staged set and the single selected field. Any other target is off.
+    std::vector<TimingRequest> range_allowed, range_allowed_field;
     std::string message;
     // Released 1.9.1 tw_profile_status: the last timing profile Save / Load
     // result. Also kept in message, which is where Focused shows it; Classic

@@ -321,7 +321,43 @@ void settings() {
     CHECK((load_headroom_setting(path) == HeadroomSetting{false, classic_headroom_min_margin_mv}));
 }
 }
-int main() {
+// A helper of this program without a window must not count as another open window.
+void other_windows() {
+    const auto before = other_druta_windows();
+    CHECK(before);
+    for (const wchar_t* kind : {L"helper", L"window"}) {
+        wchar_t path[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, path, MAX_PATH);
+        std::wstring line = L"\"" + std::wstring(path) + L"\" " + kind;
+        const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, L"druta-window-count-test");
+        STARTUPINFOW startup{};
+        startup.cb = sizeof(startup);
+        PROCESS_INFORMATION child{};
+        CHECK(ready && CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &child));
+        CHECK(WaitForSingleObject(ready, 10000) == WAIT_OBJECT_0);
+        const auto now = other_druta_windows();
+        TerminateProcess(child.hProcess, 0);
+        WaitForSingleObject(child.hProcess, 10000);
+        CloseHandle(child.hThread); CloseHandle(child.hProcess); CloseHandle(ready);
+        CHECK(now && *now == *before + (kind[0] == L'w'));
+    }
+}
+int child(bool window) {
+    if (window) {
+        WNDCLASSW type{};
+        type.lpfnWndProc = DefWindowProcW;
+        type.lpszClassName = druta_window_class;
+        RegisterClassW(&type);
+        if (!CreateWindowExW(0, druta_window_class, L"", WS_OVERLAPPEDWINDOW, 0, 0, 10, 10, nullptr, nullptr, nullptr, nullptr)) return 1;
+    }
+    const HANDLE ready = OpenEventW(EVENT_MODIFY_STATE, FALSE, L"druta-window-count-test");
+    SetEvent(ready);
+    Sleep(10000);
+    return 0;
+}
+int main(int count, char** arguments) {
+    if (count > 1) return child(arguments[1][0] == 'w');
+    other_windows();
     owners(); marker_files(); two_windows_race(); comparisons(); previous_session(); running_window(); holds(); settings();
     std::puts("headroom state: ok");
 }

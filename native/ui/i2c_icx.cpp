@@ -166,7 +166,8 @@ class Icx final : public ControllerDriver {
     void candidates(const IcxControllerReceiptState& receipt,const Packets& current){const auto& plan=*receipt.plan;binding(plan);const auto canonical=canonical_original(plan);
         for(const auto& [reg,b]:current)for(size_t i=0;i<b.size();++i){bool known=false;for(const auto& s:specs)known=known||(s.state==reg&&selected(s,i));if(!known)require(b[i]==plan.before.at(reg)[i],"iCX unrelated/unknown packet byte changed");}
         for(const auto& s:specs){const auto n=index(s);const bool before=slice(s,current,plan.before,receipt.issued[n]),original=slice(s,current,canonical,receipt.issued[n]);if(!receipt.issued[n])require(before,"Unissued iCX field changed externally");else if(receipt.completed[n])require(before||original,"Completed iCX restoration changed externally");else require(before||original||slice(s,current,plan.target,true),"Issued iCX field changed outside its candidates");}
-        if(receipt.issued[1]&&receipt.fb_witness)require(current.at(0x19)[7]==*receipt.fb_witness,"Observed iCX FBVDD byte 7 changed outside an issued operation");
+        // A controller that returned to its captured original by itself shows the original byte 7 again.
+        if(receipt.issued[1]&&receipt.fb_witness)require(current.at(0x19)[7]==*receipt.fb_witness||current.at(0x19)[7]==plan.before.at(0x19)[7],"Observed iCX FBVDD byte 7 changed outside an issued operation");
     }
     std::shared_ptr<IcxControllerReceiptState> receipt(const IcxControllerReceipt& r){require(r.state&&r.state->plan&&r.state->journaled,"Missing/unissued iCX receipt");binding(*r.state->plan);require(r.state->epoch==epoch_&&(!profile_||profile_==r.state)&&(profile_||owned_.empty()),"iCX ownership lifecycle replaced");return r.state;}
 public:

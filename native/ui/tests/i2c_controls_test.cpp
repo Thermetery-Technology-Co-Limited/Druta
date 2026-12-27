@@ -68,6 +68,13 @@ int main() {
     CHECK(!result.ok && result.may_have_changed && result.recovery_pending && controls.has_owned_control());
     CHECK(t.regs[0x21]==144 && t.regs[0xe1]==0x4200); t.fail_after_write=false;
     CHECK(controls.restore(true).ok && t.regs[0x21]==120 && t.regs[0xe1]==0x4200);
+    // Back at the captured original by itself: Release needs neither a write nor the clock hold.
+    CHECK(controls.apply(900,true,{}).ok); auto reverted=t.regs; reverted[0x21]=120; reverted[0xe1]=0x4200;
+    t.regs[0xe1]=0x4200; const int held_writes=t.writes; // the command register still differs
+    CHECK(!controls.restore(false).ok && controls.has_owned_control() && t.writes==held_writes);
+    t.regs=reverted; result=controls.restore(false);
+    CHECK(result.ok && !result.may_have_changed && !controls.has_owned_control() && t.writes==held_writes);
+    CHECK(controls.apply(900,true,{}).ok && controls.restore(true).ok && t.regs[0x21]==120);
     Fake silent; silent.respond=false; I2cControls unverified(silent); CHECK(unverified.select({1,0x20}));
     unverified.set_gate(true); auto no_response=unverified.verify(true,cb,{});
     CHECK(!no_response.ok && !unverified.has_owned_control() && silent.regs[0x21]==120 && silent.regs[0xe1]==0x4200);

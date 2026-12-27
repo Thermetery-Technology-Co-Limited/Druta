@@ -53,6 +53,7 @@ public:
     virtual ~Host() = default;
     virtual std::filesystem::path directory() = 0;  // of the receipts
     virtual void save(const std::filesystem::path& path, const Json& document) = 0;  // atomic and flushed
+    virtual void remove(const std::filesystem::path& path);                          // a saved file
     virtual Target resolve(dc_gpu* gpu) = 0;
     virtual Json registry(const Target& target) = 0;  // the managed values
     // Writes the difference after checking the whole managed set still equals
@@ -67,16 +68,27 @@ public:
 };
 
 // The receipt members holding what the user selected: BIOS fields by key,
-// model inputs by registry name, driver flags by key and the startup setting.
-inline constexpr const char* kChangeGroups[] = {"changes",        "named_changes",    "flag_changes",
-                                                "pstate_changes", "clock_vf_changes", "startup_changes"};
+// model inputs by registry name, driver flags by key, the startup setting and
+// the voltage policy offset definitions.
+inline constexpr const char* kChangeGroups[] = {"changes",          "named_changes",   "flag_changes",    "pstate_changes",
+                                                "clock_vf_changes", "startup_changes", "scaffold_changes"};
 
-// edit holds the groups above; missing ones are empty. Returns the saved receipt.
+// edit holds the groups above; missing ones are empty. Its "scaffold_changes" is a list
+// of keys, or "all" for every definition the GPU supports. Returns the saved receipt.
 Json prepare(dc_gpu* gpu, const Json& edit, Host& host);
+
+// Why the receipt cannot be applied or restored now because of BIOS override records that others
+// wrote; empty when it can. The weight, power and clock overrides (power_weight_receipt.h) add such
+// records too: a GPU has either those or these, and where both exist the last written goes first.
+// execute() checks the same before its first write.
+std::string order_conflict(const Json& receipt, bool restore, Host& host);
+std::string writer_conflict(Host& host, const Target& target);  // the same for any new edit
 
 // Applies or restores the receipt and returns it with its final "state" ("active",
 // "restored", "rolled-back", "failed" or "recovery-required"), "ok" and "message".
-// The caller holds the adapter's transaction lock.
+// The caller holds the adapter's transaction lock. When the registry is original again but the image
+// saved before the edit is not what runs, because another override is gone since, the result is
+// "restored" or "rolled-back" too; the message says so.
 Json execute(Json receipt, bool restore, Host& host);
 
 // The message as valid UTF-8. Windows describes some errors in the ANSI code page, which JSON cannot hold.

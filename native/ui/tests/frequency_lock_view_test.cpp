@@ -34,12 +34,13 @@ void run() {
     v.minimum_mhz=600;v.dirty=true;d.tables_current=false;frame(v,d,c);
     check(v.minimum_mhz==600 && press(v,d,c,"Apply frequency range").empty(),"transient capability failure preserves unfinished edits and blocks stale SET");
     d.tables_current=true;c.unlocked=false;check(press(v,d,c,"Lock maximum reported clock").empty(),"lock-max requires explicit unlock");
-    check(press(v,d,c,"Release owned clock / P0 request").size()==1,"owned release remains available while edits are locked");
-    c.connected=false;check(press(v,d,c,"Release owned clock / P0 request").size()==1,"owned release can reach worker recovery when telemetry is disconnected");
-    c.busy=true;check(press(v,d,c,"Release owned clock / P0 request").empty(),"busy worker cannot queue overlapping release");
+    check(press(v,d,c,"Release clock / P0 request").size()==1,"owned release remains available while edits are locked");
+    c.connected=false;check(press(v,d,c,"Release clock / P0 request").size()==1,"owned release can reach worker recovery when telemetry is disconnected");
+    c.busy=true;check(press(v,d,c,"Release clock / P0 request").empty(),"busy worker cannot queue overlapping release");
     c.busy=false;c.connected=c.unlocked=true;out=press(v,d,c,"Lock maximum reported clock");
     check(out.size()==1 && out[0].action==FrequencyLockAction::lock_max,"lock-max is a distinct explicit worker intent");
     d.ownership={};d.current=FrequencyRange{600,900};check(press(v,d,c,"Apply frequency range").empty(),"foreign current request blocks acquisition in the view");
+    check(press(v,d,c,"Release clock / P0 request").size()==1,"a lock left by another process can be released");
     c.other_owned_clock=true;out=press(v,d,c,"Apply frequency range");
     check(out.size()==1 && out[0].action==FrequencyLockAction::apply,"coordinator-proven owned I2C clamp permits explicit handover intent");
     c.other_owned_clock=false;

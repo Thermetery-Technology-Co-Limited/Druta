@@ -116,24 +116,28 @@ inline Bytes applied(Bytes image, const Json& plan) {
     return image;
 }
 // One rail: REL is a polynomial (equation 0), ALT adds a constant to it, OV,
-// VMIN and an unclassified selector are constants of their own.
+// VMIN and an unclassified selector are constants of their own. unused adds
+// inactive equations behind them.
 inline constexpr std::size_t kVfe = 0x5000, kEquations = kVfe + 14 + 29 * 255;
 constexpr std::size_t equation_at(std::size_t index) { return kEquations + 25 * index; }
-inline Rom voltage_rom() {
+inline Rom voltage_rom(std::size_t unused = 0) {
     Bytes rail(5 + 65, 0xFF);
     const Bytes fixed = header(7, {0x30, 5, 65, 1, 0, 1, 1});
     std::copy(fixed.begin(), fixed.end(), rail.begin());
     const std::pair<std::size_t, unsigned> selectors[] = {{13, 0}, {15, 1}, {17, 2}, {33, 3}, {19, 4}};
     for (const auto& [at, equation] : selectors) put16(rail, 5 + at, equation);
-    constexpr std::size_t equations = 14 + 29 * 255, count = 5, terms = 8;
-    Bytes vfe = header(equations + 25 * count + 5 * terms, {0x30, 14, 29, 255, 25, count});
+    constexpr std::size_t equations = 14 + 29 * 255, active = 5, terms = 8;
+    const std::size_t count = active + unused;
+    Bytes vfe = header(equations + 25 * count + 5 * terms, {0x30, 14, 29, 255, 25, static_cast<std::uint8_t>(count)});
     vfe[11] = 5;
     vfe[12] = terms;
     const float volts[] = {0, 20000, 1200000, 900000, 750000};
     for (std::size_t i = 0; i < count; ++i) {
         const std::size_t at = equations + 25 * i;
-        vfe[at] = 1;
+        if (i >= active) vfe[at + 1] = 0xFF;
         vfe[at + 2] = vfe[at + 24] = 0xFF;
+        if (i >= active) continue;
+        vfe[at] = 1;
         for (const std::size_t delta : {3, 7, 11}) put_f32(vfe, at + delta, volts[i]);
         vfe[at + 23] = 2;
     }

@@ -25,11 +25,16 @@ inline constexpr int kCurve = 30;  // the constant every REL polynomial refers t
 struct VoltageRig {
     fake::Card card;
     fake::Transport transport{card};
-    Bytes info = Bytes(kInfoBytes), control = Bytes(kControlBytes), rail_info = Bytes(0x98C);
+    Bytes info = Bytes(kInfoBytes), control = Bytes(kControlBytes), rail_info = Bytes(0x98C), variables = Bytes(0xC364);
     std::array<std::array<fake::i32, 6>, 2> offsets{{{-12000, 5000, 1000, 2000, -7, 9}, {0, 0, 3000, -4000, 5, 6}}};
     std::array<int, 2> public_type{0, 3}, native_type{2, 5}, rail_type{1, 3};
     int rails = 3, boost = 0, boost_status = 0, control_get_status = 0, vmin = 700000;
     std::array<int, 2> limiting{ov_row(0), ov_row(1)};  // the equation each reported OV limit follows
+    // REL, ALT, OV and VMIN of a rail before its offsets and the boost.
+    std::function<std::array<fake::i32, 4>(int)> limits = [this](int rail) -> std::array<fake::i32, 4> {
+        return {std::min(value(control_at(rel_row(rail)) + 8), 1060000), 1000000 + value(control_at(alt_row(rail)) + 4),
+                value(control_at(limiting[static_cast<std::size_t>(rail)]) + 4), vmin};
+    };
     std::uint8_t opaque = 0xD2;
     std::vector<Bytes> sets;
     std::function<int(const std::uint8_t*)> on_set = [this](const std::uint8_t* packet) { return accept(packet); };
@@ -37,6 +42,7 @@ struct VoltageRig {
 
     VoltageRig() {
         control[0] = info[0] = 0xFF;
+        variables[4] = 1;
         info[0x300] = control[0x300] = 0xE1;  // mask bit of a row no edit understands: it must survive untouched
         for (int rail = 0; rail < 2; ++rail) {
             polynomial(rel_row(rail), 600000, 1100000);
@@ -71,16 +77,16 @@ struct VoltageRig {
             if (!(rails >> rail & 1)) return -8;
             words[2] = static_cast<fake::u32>(boost * 100);
             const auto& offset = offsets[static_cast<std::size_t>(rail)];
-            const fake::i32 rel = std::min(value(control_at(rel_row(rail)) + 8), 1060000) + offset[0] + boost * 100;
-            const fake::i32 alt = 1000000 + value(control_at(alt_row(rail)) + 4) + offset[1];
-            const fake::i32 ov = value(control_at(limiting[static_cast<std::size_t>(rail)]) + 4) + offset[2];
+            const auto limit = limits(rail);
+            const fake::i32 rel = limit[0] + offset[0] + boost * 100, alt = limit[1] + offset[1],
+                            ov = limit[2] + offset[2];
             const fake::i32 row[]{rail_type[static_cast<std::size_t>(rail)],
                             850000,
                             rel,
                             alt,
                             ov,
                             std::min({rel, alt, ov}),
-                            vmin + offset[3]};
+                            limit[3] + offset[3]};
             std::memcpy(words + (0x48 + rail * 0x54) / 4, row, sizeof(row));
             return 0;
         });
@@ -147,6 +153,10 @@ struct VoltageRig {
     }
     // What a restart with the edited image loads.
     void load(const Json& equations) { control = unhex(equations["control_hex"], kControlBytes); }
+    void forget_equations() {
+        for (Bytes* packet : {&info, &control}) std::fill(packet->begin() + 4, packet->end(), std::uint8_t{0});
+    }
+    fake::i32 value(std::size_t at) const { return static_cast<fake::i32>(f32(control, at)); }
 
 private:
     void define(int row, std::uint8_t type, int next) {
@@ -158,11 +168,11 @@ private:
         info[info_at(row) + 0x6E] = 2;
         control[control_at(row)] = control[control_at(row) + 0x7C] = type;
     }
-    fake::i32 value(std::size_t at) const { return static_cast<fake::i32>(f32(control, at)); }
     long answer(fake::u32* words) {
         auto* data = reinterpret_cast<std::uint8_t*>(words + 17);
         words[11] = 1;
         switch (words[14]) {
+            case 0x2080A0B1: std::memcpy(data, variables.data(), variables.size()); return 0;
             case 0x2080A0B5: std::memcpy(data, info.data(), info.size()); return 0;
             case 0x2080A0B6: {
                 const bool all_rows = std::memcmp(data + 4, &info[4], 1024) == 0;
@@ -188,7 +198,7 @@ inline void share_transport(VoltageRig& rails, fake::RmDriver& driver) {
     rails.describe_rails();
     driver.wire.escape = [&rails, policies = driver.wire.escape](fake::u32* words, std::size_t count,
                                                                  const druta::win::D3DKMT_ESCAPE& request) {
-        const bool voltage = words[14] >> 8 == 0x2080B2 || (words[14] & ~3u) == 0x2080A0B4;
+        const bool voltage = words[14] >> 8 == 0x2080B2 || (words[14] & ~7u) == 0x2080A0B0;
         return voltage ? rails.transport.escape(words, count, request) : policies(words, count, request);
     };
 }

@@ -7,7 +7,8 @@
 //   --registry-overrides RECEIPT apply|restore SLOT PARENT-PID [--relaunch ARGS...]
 //        waits for the application to close, executes the receipt and reopens it
 //   --registry-recover SLOT
-//        restores the active receipt of a slot without opening the GPU first
+//        restores the active receipt of a slot without opening the GPU first;
+//        needs administrator rights
 //   --registry-snapshot SLOT OUTPUT RECEIPT NAMES    one fresh read of the driver
 //   --registry-replay REQUEST RESULT                   one send of the saved voltage requests
 #pragma once
@@ -39,10 +40,13 @@ int snapshot_child(Host& host, const std::string& slot, const std::wstring& outp
 int replay_child(Host& host, const std::wstring& request, const std::wstring& result);
 
 // Starts the helper, which waits for this process to end. relaunch holds the
-// arguments the application is reopened with, besides the result to show.
+// arguments the application is reopened with, besides the result to show. An
+// --expect-uuid among them is the identity of the GPU as it is now; without one the
+// receipt's is used, and without any the --restore-... modes are left out, because
+// the application takes them only for an identified GPU. Throws order_conflict().
 void launch_helper(const Json& receipt, bool restore, const std::vector<std::wstring>& relaunch);
 
 // Call early in main. True when the command line named one of the modes above.
-bool dispatch(int argc, wchar_t** argv, int& exit_code);
+bool dispatch(int argc, wchar_t** argv, int& exit_code, bool administrator);
 
 }  // namespace druta::ui::overrides

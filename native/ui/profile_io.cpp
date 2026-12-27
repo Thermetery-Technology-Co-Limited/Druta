@@ -203,7 +203,7 @@ void write_profile(const std::wstring& path, const ProfileJson& document, Profil
     // the new bytes so a stale capture cannot overwrite a newer named profile.
     const auto lock_path = sidecar_path(full_path, L".druta-write-lock");
     File publication(CreateFileW(lock_path.c_str(), GENERIC_WRITE | DELETE, 0,
-        nullptr, CREATE_NEW, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));
+        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));  // one left by a power loss is reused
     if (publication.handle == INVALID_HANDLE_VALUE) failure("Lock profile for saving", full_path, GetLastError());
     if (mode == ProfileWriteMode::update_only) {
         if (!expected_document || read_profile(full_path) != *expected_document)

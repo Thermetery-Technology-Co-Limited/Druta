@@ -160,6 +160,12 @@ int main() {
     CHECK(s.execute(apply).ok && held==333); fail_restore=true; auto failed=s.execute(command(Command::Operation::i2c_release));
     CHECK(!failed.ok && s.owned() && held==333 && events.back()=="mode");
     fail_restore=false; CHECK(s.execute(command(Command::Operation::i2c_release)).ok && !s.owned());
+    // The controller is back at its captured original by itself: no write, and the clock clamp still goes.
+    for (const bool clamp_lost:{false,true}) {
+        const auto entry=regs; CHECK(s.execute(apply).ok && held==333 && s.owned()); regs=entry; if (clamp_lost) held=0;
+        const auto issued=writes; CHECK(s.execute(command(Command::Operation::i2c_release)).ok && !s.owned() && held==0 && writes==issued);
+        CHECK((events.back()=="release")==!clamp_lost);
+    }
     fail_clamp=true; auto failed_clamp=s.execute(apply); CHECK(!failed_clamp.ok && s.owned() && held==333);
     fail_clamp=false; CHECK(s.execute(command(Command::Operation::i2c_release)).ok && !s.owned());
     CHECK(s.execute(apply).ok && s.owned()); identity.nvapi_handle++;

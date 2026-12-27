@@ -297,7 +297,7 @@ ProfileScope capture_scope(const ProfileLibraryEntry& entry) {
 
 bool same_capture_gpu(const ProfileLibraryEntry& entry, const SessionSnapshot& live) {
     return entry.document && entry.error.empty() && entry.description.valid &&
-        entry.description.slot == live.selected_slot && entry.description.uuid == live.data.identity.uuid;
+        same_card(entry.description, live.data.identity.uuid, live.selected_slot);
 }
 
 void suggest_save_defaults(ViewState& state) {
@@ -635,8 +635,7 @@ void draw_classic_profile_bar(ViewState& state) {
     const bool has_identity = live && live->data.identity.uuid[0] && !live->selected_slot.empty();
     const auto* startup_entry = bar.selected ? find_profile(bar.selected->id) : nullptr;
     const bool startup_selected = has_identity && bar.selected && !state.startup_profile_id.empty()
-        && state.startup_profile_id == bar.selected->id && state.startup_profile_uuid == live->data.identity.uuid
-        && state.startup_profile_slot == live->selected_slot;
+        && state.startup_profile_id == bar.selected->id && state.startup_profile_uuid == live->data.identity.uuid;
     std::string startup_reason;
     if (!startup_selected) {
         if (!has_identity) startup_reason = tr("The selected GPU identity is unavailable");

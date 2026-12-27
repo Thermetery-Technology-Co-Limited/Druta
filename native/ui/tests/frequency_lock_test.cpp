@@ -70,7 +70,7 @@ void normal() {
     x.last_missing=false;service.read();check(service.data().ownership.confirmed && !service.data().ownership.recovery,"read-only exact metadata recovery reconfirms without another SET");
     check(service.lock_max().ok && x.range==std::optional<FrequencyRange>{{1500,1500}},"lock-max uses the selected adapter's reported ceiling");
     result=service.release();check(result.ok && x.resets==1 && !service.needs_cleanup() && !x.range,"owned release confirms unlocked before dropping lifecycle state");
-    check(service.release().ok && x.resets==1,"release without an owned request does not reset a device");check(x.depth==0,"GPU lock scope balances");
+    check(service.release().ok && service.release(true).ok && x.resets==1,"release without a request does not reset a device");check(x.depth==0,"GPU lock scope balances");
 }
 void foreign_and_uncertain() {
     Fake x;FrequencyLock service(api(x),x.gpu(),x.id);x.range=FrequencyRange{600,900};
@@ -85,6 +85,7 @@ void foreign_and_uncertain() {
     check(service.apply(300,1200).ok,"replacement fixture acquires owned range");x.range=FrequencyRange{600,900};
     const int prior=x.resets;check(service.release().ok && x.resets==prior && x.range==std::optional<FrequencyRange>{{600,900}},"foreign replacement is left intact and old ownership is reconciled");
     check(service.apply(600,900).ok==false && x.sets==2,"reconciled foreign request still blocks reacquisition");
+    check(service.release(true).ok && x.resets==prior+1 && !x.range && !service.data().current && service.apply(600,900).ok,"explicit release ends a lock left by another process");
 }
 void identity_and_capabilities() {
     Fake x;FrequencyLock service(api(x),x.gpu(),x.id);check(service.apply(300,1200).ok,"identity fixture establishes a request");
@@ -125,6 +126,8 @@ void changed_setter_table() {
     check(!pending.apply(300,1200).ok && pending.needs_cleanup(),"missing metadata plus unrecognized post-SET tuple remains a pending owned dispatch");
     pending.read();check(pending.needs_cleanup() && pending.data().ownership.recovery,"unknown pending dispatch is not discarded as an assumed foreign replacement");
     check(!pending.release().ok && unknown.resets==0 && pending.needs_cleanup(),"unknown tuple cannot authorize a blind cleanup reset");
+    Fake stuck;stuck.accepted_override=FrequencyRange{250,1100};stuck.last_missing=true;FrequencyLock held(api(stuck),stuck.gpu(),stuck.id);
+    check(!held.apply(300,1200).ok && held.release(true).ok && !stuck.range && !held.needs_cleanup(),"explicit release ends an unrecognised request");
     unknown.last_missing=false;
     check(pending.release().ok && unknown.resets==1 && !pending.needs_cleanup(),"later accepted metadata recovers precise ownership and permits one explicit release");
 }

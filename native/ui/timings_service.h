@@ -54,8 +54,18 @@ bool timing_layout_known(const std::string& codename);
 struct TimingRequest { std::string field; uint32_t value=0; };
 struct TimingPlan {
     bool ok=false, no_change=false;
-    std::string message, slot, field, reg, helper_token;
+    std::string message, slot, codename, field, reg, helper_token;
     uint32_t value=0, prior=0, offset=0, mask=0, prior_word=0, target_word=0;
+    // Undo records only: further values this session wrote to the field after
+    // the recorded original. Undo accepts them as its own.
+    std::vector<uint32_t> written;
+};
+// What to do when the helper's preview warns that a value is outside its usual
+// range. Any other warning always stops the write.
+enum class TimingRange {
+    enforce,       // stop
+    user_override, // the user allowed it for exactly this target
+    captured       // going back to a value this session read from this card
 };
 struct TimingResult { bool ok=false, may_have_changed=false; std::string message; std::optional<TimingPlan> undo; };
 struct TimingBatchPlan {
@@ -72,6 +82,13 @@ struct TimingBatchResult {
     // because transport threw. Never contains a later undispatched field.
     std::vector<std::string> launched_fields;
 };
+// The one-field batch form of a single edit's Undo.
+TimingBatchPlan timing_undo_record(const TimingPlan& undo);
+// Adds a later edit's Undo to a record: each field keeps the earliest original,
+// and what the session wrote since stays known as its own.
+void merge_timing_undo(std::optional<TimingBatchPlan>& record,const TimingBatchPlan& next);
+// Tells a record what another edit, given by its own Undo, wrote to its fields.
+void note_timing_writes(TimingBatchPlan& record,const TimingBatchPlan& issued);
 class TimingsService {
 public:
     TimingsService(TimingsApi api, dc_gpu* gpu, const dc_gpu_identity& target, TimingTransport& transport);
@@ -80,12 +97,12 @@ public:
     // Caller owns an already pinned transport throughout this call.
     TimingSnapshot capture_pinned();
     TimingPlan preview(const std::string& field, uint32_t value);
-    TimingResult apply(const TimingPlan& plan, const std::function<void(const TimingPlan&)>& before_write = {});
-    TimingResult restore(const TimingPlan& undo, const std::function<void(const TimingPlan&)>& before_write = {});
+    TimingResult apply(const TimingPlan& plan, const std::function<void(const TimingPlan&)>& before_write = {},TimingRange range=TimingRange::enforce);
+    TimingResult restore(const TimingPlan& undo);
     TimingBatchPlan preview(const std::vector<TimingRequest>& requests);
     // Callback is cumulative before each commit attempt; returned Undo narrows
     // it to the issued/possibly-launched subset when launch status is known.
-    TimingBatchResult apply(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write = {});
+    TimingBatchResult apply(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write = {},TimingRange range=TimingRange::enforce);
     TimingBatchResult restore(const TimingBatchPlan& undo,const std::function<void(const TimingBatchPlan&)>& before_write = {});
     TimingBatchPlan preview_initial();
     TimingBatchResult restore_initial(const std::function<void(const TimingBatchPlan&)>& before_write = {});
@@ -98,6 +115,6 @@ private:
     std::string initial_token_;
     TimingSnapshot capture_pinned_locked();
     void remember_initial(const TimingSnapshot& snapshot,const std::string& token);
-    TimingBatchResult apply_batch(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write);
+    TimingBatchResult apply_batch(const TimingBatchPlan& plan,const std::function<void(const TimingBatchPlan&)>& before_write,TimingRange range);
 };
 }

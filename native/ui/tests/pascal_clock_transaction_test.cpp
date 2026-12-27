@@ -448,6 +448,45 @@ void tests() {
   PowerWeightTransaction worker(b.api(),nullptr,b.current.adapter);
   check(!worker.run(PowerWeightOperation::apply,r).ok&&!b.active&&b.changes==0&&b.restarts==0,"stale clock image changed hardware");
  }
+ {
+  // An older version let the clocks follow a BIOS field override, which is gone by now: the image
+  // saved before the clocks cannot come back, but the clocks are out of the way all the same.
+  Bench b;const auto card=b.current.image;
+  b.current.image.back()^=1;
+  auto field=PowerWeightRegistryValue{L"romOverride00",3,{0,0,0,0,0,0,0,0,0,1,b.current.image.back()}};
+  const auto last=static_cast<uint32_t>(card.size()-1);
+  for(unsigned i=0;i<4;++i)field.bytes[5+i]=static_cast<uint8_t>(last>>(8*i));
+  b.current.registry->push_back(field);
+  auto api=b.api();
+  std::string other="an override of the BIOS fields and driver settings";
+  api.other_override=[&](const PowerWeightReceipt&){return other;};
+  const auto r=b.make();
+  auto run=[&](PowerWeightOperation op,const auto& receipt){return PowerWeightTransaction(api,nullptr,b.current.adapter).run(op,receipt);};
+  const auto refused=run(PowerWeightOperation::apply,r);
+  check(!refused.ok&&!refused.recovery_required&&refused.message.find(other)!=std::string::npos&&!b.active&&!b.changes&&!b.restarts,
+        "clocks were applied beside another override");
+  other.clear();
+  check(run(PowerWeightOperation::apply,r).ok&&b.current.registry->size()==2,"clock apply after the other override was closed");
+
+  b.current.registry->pop_back();
+  b.current.image=card;
+  const auto refresh=api.restart;
+  api.restart=[&](const auto& t){auto v=refresh(t);b.current.image=card;return v;};
+  const auto verify=api.fresh_verify;
+  check(!run(PowerWeightOperation::remove,b.durable).ok&&b.active,"an unexplained image closed the clock session");
+  api.fresh_verify=[&](const PowerWeightReceipt& receipt,bool original){
+   auto proof=verify(receipt,original);
+   proof.other_image=original&&!proof.ok&&power_weight_other_image(receipt,derive_weight_receipt(receipt),b.current);
+   return proof;
+  };
+  // While the edited clocks still run, nothing is closed.
+  const auto edited=derive_weight_receipt(b.durable).clock_plan.image;
+  check(!power_weight_other_image(b.durable,derive_weight_receipt(b.durable),[&]{auto c=b.current;c.image=edited;return c;}()),
+        "the edited clock image was taken for an unrelated one");
+  const auto removed=run(PowerWeightOperation::remove,b.durable);
+  check(removed.ok&&!b.active&&b.durable.phase=="removed"&&removed.message.find("differs from the one saved before")!=std::string::npos,
+        "the clock session could not be closed after the other override was gone");
+ }
 }
 }
 int main() { try { tests();return 0; } catch(const std::exception& e) { std::fprintf(stderr,"%s\n",e.what());return 1; } }

@@ -156,7 +156,7 @@ void classic_hierarchy(){
     check(text.find("This driver session only. A GPU restart returns these to the driver's values.")!=std::string::npos,"session-only scope note is shown");
     check(text.find("Read-only.")!=std::string::npos,"Diagnostics states it is read-only");
     check(text.find("Relationship weights and board maximum overrides persist until removed")!=std::string::npos&&text.find("Firmware clock settings last for the driver session")!=std::string::npos,"registry section describes the two override lifetimes");
-    check(text.find("does not install them")!=std::string::npos,"voltage section states its offset exception");
+    check(text.find("stay until you remove them.")!=std::string::npos,"voltage section states its offset exception");
     check(state.commands.empty()&&state.power_saving_intents.empty()&&state.clock_gating_intents.empty()&&state.voltage_tables_intents.empty()&&state.voltage_limits_intents.empty(),"opening sections dispatches nothing");
     // power_integral_panel.py: the feedback adjustment sits inline at the end of Power
     // policies under a separator and plain heading, not in a collapsed subsection.

@@ -19,17 +19,14 @@ bool same(const dc_gpu_identity& a, const dc_gpu_identity& b) {
         a.nvml_devid == b.nvml_devid && a.nvml_subsys == b.nvml_subsys;
 }
 }
-MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const dc_fan_capabilities& fan_caps,
-                          const dc_capabilities* static_caps, uint32_t board_target_mw, bool curve_planner_available) {
-    MaxItPlan plan;
-    if (board_target_mw != UINT32_MAX) plan.board_mw = board_target_mw;
+namespace {
+// The highest duty every fan accepts, or 0 with the reason.
+uint32_t max_it_fan(const LiveData& live, const dc_fan_state& fans, const dc_fan_capabilities& fan_caps, std::string& why) {
     const auto& fan = live.controls[static_cast<size_t>(ControlId::fan)];
-    const auto& power = live.controls[static_cast<size_t>(ControlId::power)];
-    const auto& boost = live.controls[static_cast<size_t>(ControlId::boost)];
     if (fan.availability != Availability::available || !fan.writable || !fans.count ||
         fans.count > std::size(fans.fans) || !fan_caps.manual) {
-        plan.reason = "Manual fan control and a readable starting fan policy are required.";
-        return plan;
+        why = "Manual fan control and a readable starting fan policy are required.";
+        return 0;
     }
     auto low = fan_caps.min, high = fan_caps.max;
     for (uint32_t i = 0; i < fans.count; ++i) {
@@ -38,41 +35,54 @@ MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const 
         if ((row.manual != 0 && row.manual != 1) || row.level > 100 ||
             (row.manual && (row.level < row.min || row.level > row.max)) ||
             (!row.manual && (!fan_caps.automatic || row.policy != row.default_policy))) {
-            plan.reason = "The current fan policy cannot be restored after Max it.";
-            return plan;
+            why = "The current fan policy cannot be restored after Max it.";
+            return 0;
         }
     }
     if (low > high || !high || high > 100) {
-        plan.reason = "The fans have no common, valid manual duty range.";
-        return plan;
+        why = "The fans have no common, valid manual duty range.";
+        return 0;
     }
-    plan.fan_percent = high;
-    const auto native_source = [](const char (&source)[16]) {
-        return std::strncmp(source, "nvapi_cooler", sizeof(source)) == 0 ||
-               std::strncmp(source, "nvapi_client", sizeof(source)) == 0;
-    };
-    const uint32_t range_flags = DC_C_FAN_MIN | DC_C_FAN_MAX;
-    if (native_source(fans.source) || (native_source(fan_caps.source) && fan_caps.max == high))
-        plan.fan_range_note = "The cooler reports per-fan duty limits.";
-    else if (static_caps && (static_caps->present & range_flags) == range_flags &&
-             static_caps->fan_min <= high && static_caps->fan_max == high)
-        plan.fan_range_note = "The adapter reports the manual duty range.";
-    else
-        plan.fan_range_note = "The hardware duty range is unconfirmed. The fan request may use the backend default.";
+    return high;
+}
+}
+MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const dc_fan_capabilities& fan_caps,
+                          const dc_capabilities* static_caps, uint32_t board_target_mw, bool curve_planner_available) {
+    MaxItPlan plan;
+    std::string why;
+    const auto& power = live.controls[static_cast<size_t>(ControlId::power)];
+    const auto& boost = live.controls[static_cast<size_t>(ControlId::boost)];
+    if (const auto high = max_it_fan(live, fans, fan_caps, why)) {
+        plan.fan_percent = high;
+        const auto native_source = [](const char (&source)[16]) {
+            return std::strncmp(source, "nvapi_cooler", sizeof(source)) == 0 ||
+                   std::strncmp(source, "nvapi_client", sizeof(source)) == 0;
+        };
+        const uint32_t range_flags = DC_C_FAN_MIN | DC_C_FAN_MAX;
+        if (native_source(fans.source) || (native_source(fan_caps.source) && fan_caps.max == high))
+            plan.fan_range_note = "The cooler reports per-fan duty limits.";
+        else if (static_caps && (static_caps->present & range_flags) == range_flags &&
+                 static_caps->fan_min <= high && static_caps->fan_max == high)
+            plan.fan_range_note = "The adapter reports the manual duty range.";
+        else
+            plan.fan_range_note = "The hardware duty range is unconfirmed. The fan request may use the backend default.";
+    } else plan.unavailable.push_back({"Fan", why});
+    const uint32_t board_mw = board_target_mw == UINT32_MAX ? 0 : board_target_mw;
     // A target equal to the current request writes nothing, so only a write is range-checked.
-    if (!plan.board_mw) plan.reason = "The board power maximum could not be read.";
+    if (!board_mw) plan.unavailable.push_back({"Board power", "The board power maximum could not be read."});
     else if (power.availability != Availability::available || !power.writable || !power.current ||
-             (std::llround(*power.current * 1000) != static_cast<long long>(plan.board_mw) &&
-              (!power.low || !power.high || !(*power.low <= plan.board_mw / 1000.0 && plan.board_mw / 1000.0 <= *power.high &&
+             (std::llround(*power.current * 1000) != static_cast<long long>(board_mw) &&
+              (!power.low || !power.high || !(*power.low <= board_mw / 1000.0 && board_mw / 1000.0 <= *power.high &&
                                               *power.low <= *power.current && *power.current <= *power.high))))
-        plan.reason = "The board power target or its starting request cannot be written and restored.";
-    else if (boost.availability != Availability::available || !boost.writable || !boost.current ||
-             !(*boost.current >= 0 && *boost.current <= 100))
-        plan.reason = "Voltage boost needs a readable starting request and a setter.";
-    else if (!curve_planner_available || !live.curve_writable || live.curve.empty() || !live.curve_model_max_rise_khz)
-        plan.reason = "Max it needs a complete writable V/F curve, clock grid and ramp planner.";
-    else if (!live.hold_available)
-        plan.reason = "The interface to hold and release a V/F point is unavailable.";
+        plan.unavailable.push_back({"Board power", "The board power target or its starting request cannot be written and restored."});
+    else plan.board_mw = board_mw;
+    plan.boost = boost.availability == Availability::available && boost.writable && boost.current &&
+        *boost.current >= 0 && *boost.current <= 100;
+    if (!plan.boost) plan.unavailable.push_back({"Voltage boost", "Voltage boost needs a readable starting request and a setter."});
+    plan.curve = curve_planner_available && live.curve_writable && !live.curve.empty() && live.curve_model_max_rise_khz;
+    if (!plan.curve) plan.reason = "Max it needs a complete writable V/F curve, clock grid and ramp planner.";
+    plan.hold = live.hold_available;
+    if (!plan.hold) plan.unavailable.push_back({"V/F point hold", "The interface to hold and release a V/F point is unavailable."});
     return plan;
 }
 TuningActions::TuningActions(TuningApi api, dc_gpu* gpu, const dc_gpu_identity& identity)

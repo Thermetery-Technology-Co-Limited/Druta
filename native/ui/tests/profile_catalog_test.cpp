@@ -62,5 +62,10 @@ int main(){
  auto saveonly=select_profile_targets(saving,{"saving:1:4"});auto clockonly=select_profile_targets(clock,{"clock-gating:0"});CHECK(inspect_profile(compose_profiles({{"Native",saveonly},{"Python",pcie},{"Clock",clockonly}})).valid);
  bad=saving;bad["requests"][1]["value"]=true;rejects([&]{select_profile_targets(bad,{"saving:0:0"});});bad=clock;bad["entries"].push_back(bad["entries"][0]);CHECK(!inspect_profile(bad).valid);
  bad=low;bad["device"]["uuid"]="GPU-another";rejects([&]{compose_profiles({{"Native",clockonly},{"Foreign",bad}});});bad=low;bad["lowpower_requests"]["kind"]="unknown";CHECK(!inspect_profile(bad).valid);
+ const auto everything=compose_profiles({{"Native",saveonly},{"Python",pcie},{"Clock",clockonly}});
+ const auto moved=follow_card(everything,"GPU-other","0000:09:00.0");const auto there=inspect_profile(moved);
+ CHECK(there.valid&&*there.slot=="0000:09:00.0"&&there.targets==inspect_profile(everything).targets&&moved.dump().find("0000:06:00.0")==std::string::npos);
+ CHECK(follow_card(moved,"GPU-other","0000:06:00.0")==everything&&follow_card(everything,"GPU-third","0000:09:00.0")==everything);
+ CHECK(same_card(there,"GPU-other","0000:06:00.0")&&!same_card(there,"GPU-third","0000:09:00.0"));
  std::printf("Profile catalog: %u checks\n",checks);return 0;
 }

@@ -24,6 +24,9 @@ public:
     virtual void unpin() = 0;
     virtual TimingProcessResult run(TimingCommand op, const std::string& slot, const std::string& field,
                                     uint32_t value, bool commit_flag, bool preview_flag) = 0;
+    // Adds --force to the next run only, and only when that run commits exactly
+    // this field and value. Any other run, and unpin(), drops the request.
+    virtual void force_next_commit(const std::string& /*field*/, uint32_t /*value*/) {}
 };
 std::unique_ptr<TimingTransport> make_timing_transport(const std::wstring& absolute_exe);
 }

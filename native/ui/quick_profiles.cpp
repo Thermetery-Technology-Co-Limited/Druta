@@ -170,7 +170,7 @@ ToolbarProfileSaveResult save_toolbar_profile(const ProfileLibraryDirectory& nat
         auto description = inspect_profile(document);
         const auto scope = description.scope == ProfileScope::python_full_tune ? ProfileScope::full_tune : description.scope;
         if (!description.valid) throw std::runtime_error("Invalid captured profile: " + description.error);
-        if (scope != request.scope || uuid.empty() || pci_slot.empty() || description.uuid != uuid || description.slot != pci_slot)
+        if (scope != request.scope || uuid.empty() || pci_slot.empty() || !same_card(description, uuid, pci_slot))
             throw std::runtime_error("Profile capture scope or target GPU differs from the requested profile");
         return description;
     };

@@ -130,7 +130,7 @@ bool requests_cleared(const VoltageTablesData* data){return data&&!data->request
 // Classic: what each family's controls last sent. A profile save or load is the host's.
 void remember(VoltageTablesViewState& state,const VoltageTablesData* data,const std::vector<VoltageTablesIntent>& out){
     using O=VoltageTablesIntent::Operation;
-    for(const auto& intent:out){if(intent.operation==O::save_profile||intent.operation==O::load_profile||(intent.families!=1&&intent.families!=2))continue;
+    for(const auto& intent:out){if(intent.operation==O::save_profile||intent.operation==O::load_profile||intent.operation==O::install_definitions||intent.operation==O::remove_definitions||(intent.families!=1&&intent.families!=2))continue;
         VoltageTablesLastAction action{intent.operation==O::read,data?data->revision:0,{},{},0,false};
         if(intent.operation==O::apply&&intent.requests.size()==1){const auto& r=intent.requests[0];action.key=r.key;action.value=r.value;
             if(data)for(const auto& row:data->rows)if(row.key==r.key)action.unchanged=row.value&&*row.value==r.value;}
@@ -170,17 +170,51 @@ void status_line(const std::string& text,const std::string& account){
     classic_text(text);if(!account.empty()&&account!=text&&ImGui::IsItemHovered())ImGui::SetTooltip("%s",account.c_str());}
 // An owned V/F hold refuses the write buttons; its reason is the disabled button's tooltip.
 void hold_hint(const char* hold){if(hold&&ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))ImGui::SetTooltip("%s",hold);}
+// Installing and removing the offset definitions: one button for the state the host found, and
+// a confirmation. Drawn after the Read button. The host prepares the change, which can still be refused without any effect.
+void draw_definitions(const VoltageTablesViewState& state,const VoltageTablesData* data,bool busy,bool unlocked,const char* hold,std::vector<VoltageTablesIntent>& out){
+    using State=VoltageDefinitions::State;
+    const auto& known=state.definitions;
+    const bool installed=known.state==State::installed||(known.state==State::unknown&&data&&data->offsets_recognized);
+    if(!installed||known.removable){
+        const char* blocked=!unlocked?tr("Unlock controls first."):hold?hold:known.state==State::unavailable?tr(known.message.c_str()):nullptr;
+        ImGui::SameLine();ImGui::BeginDisabled(busy||blocked);
+        if(ImGui::Button(tr_label(installed?"Remove offset definitions...":"Install offset definitions...")))ImGui::OpenPopup("###offset-definitions");
+        ImGui::EndDisabled();hold_hint(blocked);
+    }
+    if(!known.message.empty())ImGui::TextWrapped("%s",tr(known.message.c_str()));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(classic_px(420),0),ImVec2(classic_px(620),FLT_MAX));
+    const std::string title=std::string(tr(installed?"Remove the offset definitions?":"Install the offset definitions?"))+"###offset-definitions";
+    if(!ImGui::BeginPopupModal(title.c_str(),nullptr,ImGuiWindowFlags_AlwaysAutoResize))return;
+    ImGui::PushTextWrapPos(classic_px(580));
+    ImGui::TextUnformatted(tr(installed?"The running BIOS returns to its original values. Offsets set now end with the restart.":
+        "Each supported voltage policy gets a definition with an offset of 0 mV in the BIOS that the driver loads. The BIOS chip is not written. The definitions stay until you remove them."));
+    ImGui::Spacing();
+    ImGui::TextUnformatted(tr("Druta closes and the selected GPU restarts. The screen may go black for some seconds. Windows is not restarted."));
+    ImGui::Spacing();
+    ImGui::TextUnformatted(tr(installed?"If the original settings cannot be verified afterwards, Druta reports that recovery is still required.":
+        "A failed change is undone automatically. If that cannot be verified, Druta reports that recovery is required."));
+    if(data&&data->identity.slot[0]){ImGui::Spacing();ImGui::Text(tr("If Druta does not reopen, run it with --registry-recover %s to restore the saved settings."),data->identity.slot);}
+    ImGui::PopTextWrapPos();ImGui::Separator();
+    if(ImGui::Button(tr_label("Cancel"))||ImGui::IsKeyPressed(ImGuiKey_Escape)||busy||!unlocked)ImGui::CloseCurrentPopup();
+    else{ImGui::SameLine();
+        if(ImGui::Button(tr_label(installed?"Remove and restart GPU":"Install and restart GPU"))){ImGui::CloseCurrentPopup();
+            out.push_back({installed?VoltageTablesIntent::Operation::remove_definitions:VoltageTablesIntent::Operation::install_definitions,2,{},{}});}
+    }
+    ImGui::EndPopup();
+}
 // Released 1.9.1 voltage_offsets_panel.py: explainer, Read, one offset chosen in a
-// selector with a single mV input and Apply now, Save / Load, status and inventory.
-// Enabling (installing the definitions with a GPU restart) is not in this build. Restore
-// initial, Undo and Recover are under Undo, recovery and profiles.
+// selector with a single mV input and Apply now, Save / Load, status and inventory, with
+// installing and removing the definitions beside Read. Restore initial, Undo and Recover
+// are under Undo, recovery and profiles.
 void draw_offsets_part(VoltageTablesViewState& state,const VoltageTablesData* data,bool busy,bool unlocked,const char* hold,std::vector<VoltageTablesIntent>& out){
     ImGui::PushTextWrapPos(ImGui::GetCursorPosX()+classic_px(900));
-    classic_text("Independent offsets for REL, ALT, OV and VMIN policies. The offset definitions must already be "
-        "installed; this build does not install them or restart the GPU. Live changes do not restart the GPU. "
+    classic_text("Independent offsets for REL, ALT, OV and VMIN policies. They need offset definitions, which are "
+        "installed once with a GPU restart. Live changes do not restart the GPU. "
         "Voltage boost can recompute REL and effective limits. Reported values are not measured rail voltage. "
         "These settings are separate from legacy voltage requests.");
     ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read offsets")))out.push_back({VoltageTablesIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
+    draw_definitions(state,data,busy,unlocked,hold,out);
     std::vector<const VoltageTableRow*> rows;if(data&&!offsets_cleared(data))for(const auto& row:data->rows)if(row.key.family==VoltageTableFamily::offsets&&draft_for(state,row.key))rows.push_back(&row);
     const auto chosen=std::find_if(rows.begin(),rows.end(),[&](const auto* r){return state.offsets_choice&&r->key==*state.offsets_choice;});
     const VoltageTableRow* row=chosen!=rows.end()?*chosen:rows.empty()?nullptr:rows.front();
@@ -308,6 +342,7 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
     if(part==VoltageTablesPart::all?ImGui::CollapsingHeader(tr_label("Policy scaffold offsets")):part==VoltageTablesPart::offsets){
         ImGui::PushID("installed-offsets");
         ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Read installed offsets")))out.push_back({VoltageTablesIntent::Operation::read,2,{},{}});ImGui::EndDisabled();
+        draw_definitions(state,data,busy,unlocked,hold_blocker,out);
         if(data){ImGui::TextWrapped("%s",data->offsets_message.c_str());
             if(ImGui::BeginTable("offset-fields",5,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_BordersInnerH)){
                 ImGui::TableSetupColumn(tr("Policy"));ImGui::TableSetupColumn(tr("Offset / reported (mV)"));ImGui::TableSetupColumn(tr("Stage (mV)"));ImGui::TableSetupColumn(tr("Action"));ImGui::TableSetupColumn(tr("Profile"));ImGui::TableHeadersRow();

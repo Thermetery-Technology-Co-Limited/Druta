@@ -40,6 +40,10 @@ void refuses_what_it_does_not_understand() {
     CHECK(!parse(L" --preview --gpu 0000:03:00.0 --expect-uuid GPU-1", o));  // a preview has no adapter
     CHECK(!parse(L" --gpu 0000:03:00.0 --weight-result abc", o));            // unidentified adapter
     CHECK(!parse(L" --restore-xoc", o));                                     // nothing to restore after
+    // A restart helper that knows no UUID reopens Druta without the modes.
+    const std::wstring result = L" --gpu 0000:03:00.0 --recovery-result C:\\result.json";
+    CHECK(parse(result, o) && o.expected_uuid.empty() && !parse(result + L" --restore-xoc", o));
+    CHECK(parse(result + L" --restore-xoc --expect-uuid GPU-1", o) && o.restore_modes.xoc);
     CHECK(!parse(L" --width 100", o) && !parse(L" --scale 9", o) && !parse(L" --scale nan", o));
     CHECK(parse(L" --width 1280 --height 800 --scale 1.5", o) && o.width == 1280 && o.height == 800 && o.scale == 1.5f);
     CHECK(!parse_launch_options({}, o));

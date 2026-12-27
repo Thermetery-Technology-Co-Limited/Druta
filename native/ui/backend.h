@@ -69,6 +69,7 @@ struct AdvancedControl {
     std::string observed_clocks;
     std::optional<uint32_t> observed_private_domain;
     std::string known_clocks;
+    bool tested_pattern = false; // usable without a test in this session
 };
 struct RailId { uint32_t rail = 0; uint32_t field = 0; };
 struct RailControl {

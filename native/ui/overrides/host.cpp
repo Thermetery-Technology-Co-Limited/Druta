@@ -293,7 +293,16 @@ void show(const std::string& message) {
 void reopen(const Json& receipt, std::vector<std::wstring> arguments) {
     const std::string slot = target_of(receipt).slot;
     const Json& uuid = member(receipt, "uuid");
-    const std::string expected = uuid.is_string() ? uuid.get<std::string>() : "";
+    std::string expected = uuid.is_string() ? uuid.get<std::string>() : "";
+    const auto given = std::find(arguments.begin(), arguments.end(), L"--expect-uuid");
+    if (given != arguments.end() && given + 1 != arguments.end()) {
+        expected = narrow(*(given + 1));
+        arguments.erase(given, given + 2);
+    }
+    if (expected.empty())
+        arguments.erase(std::remove_if(arguments.begin(), arguments.end(),
+                                       [](const auto& one) { return one.rfind(L"--restore-", 0) == 0; }),
+                        arguments.end());
     const std::wstring result = create_device_recovery_receipt(device_recovery_directory());
     write_profile(result, {{"format", "druta-device-recovery"},
                            {"version", 1},
@@ -470,7 +479,7 @@ Restart WindowsHost::restart(const Target& target) {
     api.enumerate = enumerate_restart_targets;
     api.started = restart_target_started;
     api.launch_child = [](const DeviceRestartTarget& selected, std::uint32_t timeout) {
-        return launch_device_restart_child(executable(), selected, timeout);
+        return launch_clock_restart_child(executable(), selected, timeout);  // like the other BIOS overrides
     };
     const DeviceRestartResult result = restart_device(device(target), api);
     return {result.ok, result.reboot_required, result.message};
@@ -500,6 +509,14 @@ void WindowsHost::pause(unsigned milliseconds) { Sleep(milliseconds); }
 // ---- entry points -------------------------------------------------------------------------------------------
 
 void launch_helper(const Json& receipt, bool restore, const std::vector<std::wstring>& relaunch) {
+    WindowsHost host;
+    std::string conflict;
+    try {
+        conflict = order_conflict(receipt, restore, host);
+    } catch (const std::exception&) {
+        // The helper reads this again and reports what it cannot read.
+    }
+    if (!conflict.empty()) fail(conflict);
     std::vector<std::wstring> arguments{L"--registry-overrides", wide(member(receipt, "path").get<std::string>()),
                                         restore ? L"restore" : L"apply", wide(target_of(receipt).slot),
                                         std::to_wstring(GetCurrentProcessId())};
@@ -510,7 +527,7 @@ void launch_helper(const Json& receipt, bool restore, const std::vector<std::wst
     CloseHandle(start(arguments).hProcess);
 }
 
-bool dispatch(int argc, wchar_t** argv, int& exit_code) {
+bool dispatch(int argc, wchar_t** argv, int& exit_code, bool administrator) {
     const std::vector<std::wstring> arguments(argv + std::min(argc, 1), argv + argc);
     if (arguments.empty()) return false;
     const std::wstring& mode = arguments[0];
@@ -531,6 +548,8 @@ bool dispatch(int argc, wchar_t** argv, int& exit_code) {
                                {arguments.begin() + static_cast<std::ptrdiff_t>(first), arguments.end()});
         } else if (recovery) {
             require(arguments.size() == 2, "Usage: --registry-recover PCI_SLOT");
+            require(administrator, "Restoring the saved settings needs administrator rights. Nothing was changed. "
+                                   "Run this again from an elevated command prompt.");
             const std::string slot = narrow(arguments[1]);
             const Json receipt = recovery_receipt(host, slot);
             require(!receipt.is_null(), "No saved registry transaction for this PCI slot");

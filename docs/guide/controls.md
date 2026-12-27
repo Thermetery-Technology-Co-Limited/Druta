@@ -121,8 +121,10 @@ Hover over the button to see the targets for your card. If the voltage limit is
 below the chosen point, Druta uses the highest point under the limit and says so
 in the log. What remains is finding a stable clock offset.
 
-Undo puts back the settings; the hold is released separately with **Release
-hold** or Ctrl+H.
+Only the curve is required. A step that your card does not offer or refuses is
+skipped and named in the log; the hold needs a completed curve step.
+
+Undo releases the hold and puts back the settings.
 
 On Kepler and Maxwell the button is **Lock P0 and max fan**. It holds the top
 memory state, not the highest core clock. **Release P0** ends it; the fan stays
@@ -133,7 +135,8 @@ as set until you press **Auto** or undo.
 **Hold selected point** (Ctrl+H) pins the card to one point of the V/F curve.
 **Clocks > Frequency locks / legacy P0...** pins a clock range instead, on cards
 whose driver offers it. The offered steps come from the card's clock table; its
-top entry is not the boost ceiling.
+top entry is not the boost ceiling. **Release** ends the range lock, also one that a
+crash or another program left behind. A V/F hold of another program stays.
 
 While Druta holds a point you can still change board power, power policies, fan
 and memory offset. Voltage boost, core and domain offsets, voltage offsets, rail

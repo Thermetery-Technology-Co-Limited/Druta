@@ -10,10 +10,15 @@ namespace druta::ui {
 struct StartupProfile {
     std::string id, name, uuid, slot;
     ProfileJson document;
+    bool xoc = false;  // turn XOC on before loading
 };
 struct ProfileDescription;
+struct SessionSnapshot;
 std::string startup_profile_reason(const ProfileDescription&,const std::string& uuid,const std::string& slot);
 void validate_startup_profile(const StartupProfile&);
+// Whether the profile needs XOC. Throws for a clock offset that this card only accepts after a
+// test in the same session: nothing can run that test at sign-in.
+bool startup_xoc(const ProfileJson& document, const SessionSnapshot& approved_in);
 // The current user's task stores the approved document and registration together.
 std::optional<StartupProfile> registered_startup_profile();
 std::wstring startup_task_xml(const StartupProfile&, const std::wstring& executable, const std::wstring& user_sid);
@@ -30,8 +35,9 @@ class PolicyAnnotations;
 struct StartupResult { bool ok; std::string message; };
 class StartupProfileLaunch {
     std::optional<StartupProfile> profile_;
-    std::optional<std::uint64_t> actions_;
-    std::uint64_t generation_ = 0, held_actions_ = 0, held_poll_ = 0;
+    std::optional<std::uint64_t> actions_, xoc_actions_;
+    std::uint64_t generation_ = 0, held_actions_ = 0, held_poll_ = 0, retried_ = 0, retry_until_ = 0;
+    bool reopen(Session&, const SessionSnapshot&);
     bool held_ = false;  // an earlier session's raised voltage limits are not judged or answered yet
 public:
     void start(Session&, std::optional<StartupProfile> approved, bool hidden);

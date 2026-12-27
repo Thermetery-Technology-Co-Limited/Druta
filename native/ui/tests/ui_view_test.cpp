@@ -2467,6 +2467,40 @@ void editor_hold_headroom_untick(Presentation presentation) {
     else check(state.commands.empty(),"Focused: turning Hold headroom off in the editor queues nothing, as before");
 }
 
+// Fans that differ have no single current value. The row still starts from one
+// of them, says so and applies one value to all.
+void differing_fans_stay_editable(Presentation presentation) {
+    const bool classic = presentation == Presentation::classic;
+    const float width = classic ? 1528.0f : 1920.0f, height = classic ? 1261.0f : 1400.0f;
+    ViewState state; state.preview = false; state.presentation = presentation; state.controls_unlocked = true;
+    auto live = snapshot(); state.live = live; live->data.telemetry_valid = true;
+    auto& fan = live->data.controls[static_cast<size_t>(ControlId::fan)];
+    fan.availability = Availability::available; fan.writable = fan.stock_writable = true;
+    fan.low = 30; fan.high = 100; fan.unit = "%"; fan.detail = "Mixed fan requests or policies";
+    dc_fan_state fans{}; fans.size = sizeof(fans); fans.count = 2;
+    fans.fans[0].level = 45; fans.fans[0].manual = 1; fans.fans[1].level = 62;
+    live->data.fan_requests = fans;
+    auto& draft = state.drafts[static_cast<size_t>(ControlId::fan)];
+    frame(state, width, height, false);
+    const auto text = frame(state, width, height);
+    check(draft.initialized && draft.value == 45 && !draft.dirty, "differing fans start the draft at the first fan");
+    check(text.find(classic ? "(fans differ)" : "Fans differ") != std::string::npos, "the row says that the fans differ");
+    const auto apply = [&] {
+        ImGui::ActivateItemByID(classic ? classic_control_button("classic-limits", ControlId::fan, "Apply") : control_button(ControlId::fan, "Apply"));
+        frame(state, width, height, false);
+        std::optional<double> sent;
+        if (state.commands.size() == 1 && state.commands[0].operation == Command::Operation::apply && state.commands[0].control == ControlId::fan)
+            sent = state.commands[0].value;
+        state.commands.clear(); return sent;
+    };
+    check(apply() == 45.0, "Apply works without an edit and sends the shown value");
+    draft.value = 70; draft.dirty = true; fans.fans[0].level = 50; live->data.fan_requests = fans;
+    check(apply() == 70.0 && draft.value == 70, "a new reading keeps an edited draft");
+    fans.fans[0].level = fans.fans[1].level = 70; fans.fans[1].manual = 1; live->data.fan_requests = fans; fan.current = 70; fan.detail.clear();
+    check(frame(state, width, height).find(classic ? "(fans differ)" : "Fans differ") == std::string::npos && !draft.dirty,
+        "equal fans show their value again");
+}
+
 // While this window owns a V/F hold, writes that can move the held point (core offset,
 // boost, the V/F curve) wait for its release; board power, fan and memory offset do not.
 // Focused disables the curve buttons; Classic keeps them undimmed, and a click logs why
@@ -2787,6 +2821,17 @@ void tuning_support_panel_test(Presentation skin) {
     check(contains(shown,"Fixture record located") && contains(shown,"Fixture model getter unavailable") &&
           !contains(shown,"Two matching fuse inputs") && view.commands.empty(),
           "a failed model capture leaves ROM fields visible and never queues a write");
+    // Max it names the steps this card gets and each one it leaves out.
+    auto& max=live->data.max_it; max={}; max.curve=max.hold=true; max.fan_percent=80;
+    max.unavailable={{"Board power","The board power maximum could not be read."},{"Voltage boost","Voltage boost needs a readable starting request and a setter."}};
+    shown=draw_view();
+    check(contains(shown,"Max it sets: fan 80%, V/F curve, V/F point hold") && contains(shown,"Left out: Board power. The board power maximum could not be read.")
+        && contains(shown,"Left out: Voltage boost.") && !contains(shown,"board power 0"),"Max it lists its steps and what it leaves out");
+    max.unavailable.clear(); max.board_mw=350000; max.boost=true;
+    shown=draw_view();
+    check(contains(shown,"fan 80%, board power 350 W, voltage boost 100%, V/F curve, V/F point hold") && !contains(shown,"Left out"),"a card with every step leaves nothing out");
+    max={}; max.reason="Max it needs a complete writable V/F curve, clock grid and ramp planner.";
+    check(contains(draw_view(),"Max it unavailable. Max it needs a complete writable V/F curve"),"without a curve the reason stands alone"); max={};
     body->StateStorage.SetInt(id("Tuning support"),0);
     if (classic) body->StateStorage.SetInt(id("Registry / BIOS overrides"),0);
 }
@@ -3238,6 +3283,8 @@ int main() {
     editor_headroom_margin_entry(Presentation::classic);
     editor_hold_headroom_untick(Presentation::focused);
     editor_hold_headroom_untick(Presentation::classic);
+    differing_fans_stay_editable(Presentation::focused);
+    differing_fans_stay_editable(Presentation::classic);
     hold_gates_point_moving_writes(Presentation::focused);
     hold_gates_point_moving_writes(Presentation::classic);
     explicit_hold_and_global_actions(Presentation::focused);

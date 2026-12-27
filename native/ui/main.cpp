@@ -22,6 +22,7 @@
 #include "timing_cuda_process.h"
 #include "overrides/editor_view.h"
 #include "overrides/host.h"
+#include "overrides/voltage_scaffold.h"
 #include "power_weight_host.h"
 #include <future>
 #include <fstream>
@@ -57,7 +58,12 @@ constexpr UINT_PTR tray_retry = 2;
 const UINT taskbar_created = RegisterWindowMessageW(L"TaskbarCreated");
 // Only delivered by newer Windows; do not raise the Vista API import floor.
 constexpr UINT dpi_changed_message = 0x02e0;
-constexpr wchar_t window_class[] = L"DrutaNativePreview";
+const wchar_t* const window_class = druta::ui::druta_window_class;
+druta::ui::ProfileJson read_card_profile(const std::wstring& path, const druta::ui::Session& session) {
+    auto document = druta::ui::read_profile(path);
+    const auto current = session.snapshot();
+    return druta::ui::follow_card(std::move(document), current->data.identity.uuid, current->selected_slot);
+}
 double now_seconds() {
     static const double frequency = [] { LARGE_INTEGER n{}; QueryPerformanceFrequency(&n); return double(n.QuadPart); }();
     LARGE_INTEGER n{}; QueryPerformanceCounter(&n); return double(n.QuadPart) / frequency;
@@ -216,6 +222,7 @@ struct App {
                     throw std::runtime_error("Select a profile on the current GPU and unlock its controls");
                 druta::ui::StartupProfile binding{selected->id, selected->name, current->data.identity.uuid,
                                                  current->selected_slot, selected->document};
+                binding.xoc = druta::ui::startup_xoc(binding.document, *current);
                 const auto earlier = druta::ui::register_startup_profile(binding);
                 show_startup_binding(binding);
                 view.startup_profile_status = binding.name + " will load at Windows sign-in." + earlier;
@@ -522,7 +529,7 @@ struct App {
                 auto current=session->snapshot();
                 if(current->generation!=before->generation)throw std::runtime_error("Adapter changed while selecting the voltage profile");
                 if(load) {
-                    const auto document=read_profile(path);current=session->snapshot();
+                    const auto document=read_card_profile(path, *session);current=session->snapshot();
                     if(current->generation!=before->generation)throw std::runtime_error("Adapter changed while reading the voltage profile");
                     if(tables) {
                         if(!current->data.voltage_tables)throw std::runtime_error("Read voltage request tables first");
@@ -552,7 +559,7 @@ struct App {
                 if(!chosen){if(CommDlgExtendedError())throw std::runtime_error("Profile file dialog failed");return;}
                 auto current=session->snapshot();if(current->generation!=before->generation)throw std::runtime_error("Adapter changed while choosing profile");
                 if(load){
-                    const auto document=read_profile(path);current=session->snapshot();if(current->generation!=before->generation)throw std::runtime_error("Adapter changed while reading profile");
+                    const auto document=read_card_profile(path, *session);current=session->snapshot();if(current->generation!=before->generation)throw std::runtime_error("Adapter changed while reading profile");
                     if(power){if(!current->data.power_saving)throw std::runtime_error("Read power saving controls first");stage_power_saving_document(view.power_saving_view,document,*current->data.power_saving);}
                     else{if(!current->data.clock_gating)throw std::runtime_error("Read clock gating controls first");stage_clock_gating_document(view.clock_gating_view,document,*current->data.clock_gating);}
                     return;
@@ -581,7 +588,7 @@ struct App {
             if(!selected_profile_path(save,before->generation,path))continue;
             if(save){Command c;c.operation=Command::Operation::voltage_policy_save;c.profile_path=path;c.voltage_policy=std::make_shared<const VoltagePolicyRequest>(intent.request);
                 if(!submit_command(c,before->generation))throw std::runtime_error("Session changed or busy");status="Capturing selected requests; see operation log.";
-            }else{const auto document=read_profile(path);const auto current=session->snapshot();
+            }else{const auto document=read_card_profile(path, *session);const auto current=session->snapshot();
                 if(current->generation!=before->generation||!current->data.voltage_policies)throw std::runtime_error("Session changed or policy readings unavailable");
                 stage_voltage_policy_document(view.voltage_policy_view,document,*current->data.voltage_policies);
             }
@@ -594,7 +601,7 @@ struct App {
             case PowerIntegralAction::save_profile:case PowerIntegralAction::load_profile:{
                 const bool save=intent.action==PowerIntegralAction::save_profile;std::wstring path;if(!selected_profile_path(save,before->generation,path))continue;
                 if(save){c.operation=Command::Operation::power_integral_save;c.profile_path=path;}
-                else{const auto document=read_profile(path);const auto current=session->snapshot();if(current->generation!=before->generation||!current->data.power_integral)throw std::runtime_error("Session changed or feedback readings unavailable");stage_power_integral_document(view.power_integral_view,document,*current->data.power_integral);continue;}break;
+                else{const auto document=read_card_profile(path, *session);const auto current=session->snapshot();if(current->generation!=before->generation||!current->data.power_integral)throw std::runtime_error("Session changed or feedback readings unavailable");stage_power_integral_document(view.power_integral_view,document,*current->data.power_integral);continue;}break;
             }
             case PowerIntegralAction::preview_profile:c.operation=Command::Operation::power_integral_preview_profile;break;
             case PowerIntegralAction::apply_profile:c.operation=Command::Operation::power_integral_apply_profile;break;
@@ -641,6 +648,9 @@ struct App {
         using namespace druta::ui;
         const auto tables=std::move(view.voltage_tables_intents);view.voltage_tables_intents.clear();
         for(const auto& intent:tables) {
+            if(intent.operation==VoltageTablesIntent::Operation::install_definitions){install_definitions();continue;}
+            if(intent.operation==VoltageTablesIntent::Operation::remove_definitions){remove_definitions();continue;}
+            definitions_wanted|=intent.operation==VoltageTablesIntent::Operation::read&&(intent.families&2);
             Command command;command.voltage_families=intent.families;
             command.voltage_table_requests=std::make_shared<const std::vector<VoltageTableRequest>>(intent.requests);
             command.voltage_table_selection=std::make_shared<const std::vector<VoltageTableKey>>(intent.selection);
@@ -653,6 +663,7 @@ struct App {
             case VoltageTablesIntent::Operation::recover:command.operation=Command::Operation::voltage_tables_recover;break;
             case VoltageTablesIntent::Operation::save_profile:save=true;command.operation=Command::Operation::voltage_tables_save;break;
             case VoltageTablesIntent::Operation::load_profile:load=true;break;
+            default:continue;
             }
             voltage_profile_or_command(std::move(command),true,save,load);
         }
@@ -1012,7 +1023,7 @@ struct App {
             else while(*next) { const std::wstring name(next);paths.push_back(first+L"\\"+name);next+=name.size()+1; }
             std::string errors;
             for(const auto& path:paths) try {
-                const auto document=read_profile(path);const auto name=path_utf8(path.substr(path.find_last_of(L"\\/")+1));
+                const auto document=read_card_profile(path, *session);const auto name=path_utf8(path.substr(path.find_last_of(L"\\/")+1));
                 add_profile_catalog_item(workspace,path_utf8(path),name,document);
             } catch(const std::exception& error) {if(!errors.empty())errors+="; ";errors+=path_utf8(path)+": "+error.what();}
             workspace.status=errors.empty()?"Files loaded. Choose included controls and compose to stage.":errors;
@@ -1285,44 +1296,67 @@ struct App {
         view.power_weights_view.status="Finishing the session; the selected override helper will continue after Druta closes";
         request_close(true);
     }
-    // The BIOS and driver setting editor. Its reads run on the backend thread and
-    // leave their result in a job, which the rendering thread collects.
+    // The reads of the BIOS and driver setting editor and of the voltage offset definitions run on
+    // the backend thread and leave their result in a job, which the rendering thread collects.
     struct OverrideJob {
-        uint64_t generation = 0, completed_actions = 0;
-        std::function<void(druta::ui::overrides::Editor&)> deliver;
+        uint64_t completed_actions = 0;
+        std::function<void()> deliver;
+        std::function<void(const std::string&)> fail;
     };
     druta::ui::overrides::Editor overrides;
     druta::ui::overrides::EditorActions override_actions;
     std::shared_ptr<OverrideJob> override_job;
     uint64_t override_generation = 0;
+    std::shared_ptr<OverrideJob> definitions_job;
+    uint64_t definitions_generation = 0;
+    bool definitions_wanted = false;
 
-    void begin_override_job(std::function<void(OverrideJob&, dc_gpu*)> work) {
+    std::shared_ptr<OverrideJob> begin_job(std::function<void(const std::string&)> fail, const char* done,
+                                           std::function<void(OverrideJob&, dc_gpu*)> work) {
         using namespace druta::ui;
         const auto current = session ? session->snapshot() : nullptr;
         auto job = std::make_shared<OverrideJob>();
+        job->fail = fail;
         Command command;
         command.operation = Command::Operation::gpu_task;
-        command.task = std::make_shared<const GpuTask>([job, work = std::move(work)](dc_gpu* gpu) -> std::string {
+        command.task = std::make_shared<const GpuTask>([job, done, work = std::move(work)](dc_gpu* gpu) -> std::string {
             try {
                 work(*job, gpu);
-                return "BIOS and driver setting overrides read.";
+                return done;
             } catch (const std::exception& error) {
                 const std::string message = overrides::readable(error);
-                job->deliver = [message](overrides::Editor& editor) { editor.set_error(message); };
+                job->deliver = [fail = job->fail, message] { fail(message); };
                 throw std::runtime_error(message);
             }
         });
-        if (current) { job->generation = current->generation; job->completed_actions = current->completed_actions; }
-        if (!current || closing || !session->submit(std::move(command), current->generation))
-            overrides.set_error("Wait for the selected GPU, then try again.");
-        else override_job = std::move(job);
+        if (current) job->completed_actions = current->completed_actions;
+        if (!current || closing || !session->submit(std::move(command), current->generation)) {
+            fail("Wait for the selected GPU, then try again.");
+            return nullptr;
+        }
+        return job;
     }
-    void launch_override(const druta::ui::overrides::Json& receipt, bool restore) {
+    void collect_job(std::shared_ptr<OverrideJob>& pending) {
+        const auto current = session ? session->snapshot() : nullptr;
+        if (!pending || !current || current->completed_actions <= pending->completed_actions) return;
+        const auto job = std::move(pending);
+        pending.reset();
+        if (job->deliver) job->deliver();
+        else job->fail("The read did not finish. Try again.");
+    }
+    void begin_override_job(std::function<void(OverrideJob&, dc_gpu*)> work) {
+        if (auto job = begin_job([this](const std::string& message) { overrides.set_error(message); },
+                                 "BIOS and driver setting overrides read.", std::move(work)))
+            override_job = std::move(job);
+    }
+    // Closes Druta; the helper changes the registry, restarts the GPU and opens Druta again.
+    void launch_override(const druta::ui::overrides::Json& receipt, bool restore, uint64_t generation,
+                         const std::function<void(const std::string&)>& fail) {
         using namespace druta::ui;
         try {
             const auto current = session ? session->snapshot() : nullptr;
             std::string why;
-            if (!current || closing || view.select_slot || override_generation != current->generation ||
+            if (!current || closing || view.select_slot || generation != current->generation ||
                 overrides::target_of(receipt).slot != current->selected_slot)
                 throw std::runtime_error("The selected GPU changed. Read its settings again.");
             if (!restart_device_target(*current, why, view.app_actions.administrator)) throw std::runtime_error(why);
@@ -1335,9 +1369,65 @@ struct App {
             if (modes.xoc) relaunch.push_back(L"--restore-xoc");
             if (modes.rail_limits) relaunch.push_back(L"--restore-rail-limits");
             if (modes.i2c_rail) relaunch.push_back(L"--restore-i2c-rail");
+            if (const std::string& uuid = current->data.identity.uuid; !uuid.empty())
+                relaunch.insert(relaunch.end(), {L"--expect-uuid", std::wstring(uuid.begin(), uuid.end())});
             overrides::launch_helper(receipt, restore, relaunch);
             request_close();
-        } catch (const std::exception& error) { overrides.set_error(overrides::readable(error)); }
+        } catch (const std::exception& error) { fail(overrides::readable(error)); }
+    }
+    // The voltage policy offset definitions: a change of the override engine with its controls
+    // beside the offsets.
+    void begin_definitions_job(const char* done, std::function<void(OverrideJob&, dc_gpu*)> work) {
+        view.voltage_tables_view.status.clear();
+        auto job = begin_job([this](const std::string& message) { view.voltage_tables_view.status = message; },
+                             done, std::move(work));
+        if (job) definitions_job = std::move(job);
+    }
+    void show_definitions(const druta::ui::overrides::ScaffoldStatus& status) {
+        using druta::ui::VoltageDefinitions;
+        using Found = druta::ui::overrides::ScaffoldStatus::State;
+        view.voltage_tables_view.definitions = {
+            status.state == Found::installed ? VoltageDefinitions::State::installed :
+            status.state == Found::available ? VoltageDefinitions::State::available : VoltageDefinitions::State::unavailable,
+            !status.receipt.is_null(), status.message};
+    }
+    void install_definitions() {
+        using namespace druta::ui;
+        begin_definitions_job("Voltage offset definitions prepared.", [this](OverrideJob& job, dc_gpu* gpu) {
+            overrides::WindowsHost host;
+            overrides::Json edit;
+            edit[overrides::kScaffoldChanges] = "all";
+            const overrides::Json receipt = overrides::prepare(gpu, edit, host);
+            job.deliver = [this, fail = job.fail, receipt] { launch_override(receipt, false, definitions_generation, fail); };
+        });
+    }
+    void remove_definitions() {
+        using namespace druta::ui;
+        begin_definitions_job("Voltage offset definitions checked.", [this](OverrideJob& job, dc_gpu* gpu) {
+            overrides::WindowsHost host;
+            const auto status = overrides::scaffold_status(gpu, host);
+            job.deliver = [this, fail = job.fail, status] {
+                show_definitions(status);
+                if (status.receipt.is_null()) fail("The offset definitions cannot be removed now.");
+                else launch_override(status.receipt, true, definitions_generation, fail);
+            };
+        });
+    }
+    void update_definitions() {
+        using namespace druta::ui;
+        const auto current = session->snapshot();
+        if (definitions_generation != current->generation) {
+            definitions_generation = current->generation;
+            definitions_job.reset();
+            definitions_wanted = false;
+        }
+        collect_job(definitions_job);
+        if (!definitions_wanted || definitions_job || current->busy || current->opening || !current->data.connected) return;
+        definitions_wanted = false;
+        begin_definitions_job("Voltage offset definitions checked.", [this](OverrideJob& job, dc_gpu* gpu) {
+            overrides::WindowsHost host;
+            job.deliver = [this, status = overrides::scaffold_status(gpu, host)] { show_definitions(status); };
+        });
     }
     void draw_overrides() {
         using namespace druta::ui;
@@ -1351,19 +1441,14 @@ struct App {
             if (ready && !current->busy) { // find what Restore would undo
                 override_generation = generation;
                 overrides.begin(overrides::Editor::State::reading);
-                begin_override_job([](OverrideJob& job, dc_gpu* gpu) {
+                begin_override_job([this](OverrideJob& job, dc_gpu* gpu) {
                     overrides::WindowsHost host;
                     auto data = std::make_shared<overrides::EditorData>(overrides::read_recovery(gpu, host));
-                    job.deliver = [data](overrides::Editor& editor) { editor.set_data(std::move(*data)); };
+                    job.deliver = [this, data] { overrides.set_data(std::move(*data)); };
                 });
             }
         }
-        if (override_job && current && current->completed_actions > override_job->completed_actions) {
-            const auto job = std::move(override_job);
-            override_job.reset();
-            if (job->deliver) job->deliver(overrides);
-            else overrides.set_error("The read did not finish. Try again.");
-        }
+        collect_job(override_job);
         override_actions.administrator = view.app_actions.administrator;
         override_actions.unlocked = view.controls_unlocked;
         override_actions.busy = !ready || current->busy;
@@ -1372,21 +1457,25 @@ struct App {
     void connect_overrides() {
         using namespace druta::ui;
         override_actions.refresh = [this] {
-            begin_override_job([](OverrideJob& job, dc_gpu* gpu) {
+            begin_override_job([this](OverrideJob& job, dc_gpu* gpu) {
                 overrides::WindowsHost host;
                 auto data = std::make_shared<overrides::EditorData>(overrides::read_editor(gpu, host));
-                job.deliver = [data](overrides::Editor& editor) { editor.set_data(std::move(*data)); };
+                job.deliver = [this, data] { overrides.set_data(std::move(*data)); };
             });
         };
         override_actions.prepare = [this](overrides::Json edit) {
-            begin_override_job([edit = std::move(edit)](OverrideJob& job, dc_gpu* gpu) {
+            begin_override_job([this, edit = std::move(edit)](OverrideJob& job, dc_gpu* gpu) {
                 overrides::WindowsHost host;
                 auto receipt = std::make_shared<overrides::Json>(overrides::prepare(gpu, edit, host));
-                job.deliver = [receipt](overrides::Editor& editor) { editor.set_prepared(std::move(*receipt)); };
+                job.deliver = [this, receipt] { overrides.set_prepared(std::move(*receipt)); };
             });
         };
-        override_actions.apply = [this](overrides::Json receipt) { launch_override(receipt, false); };
-        override_actions.restore = [this](overrides::Json receipt) { launch_override(receipt, true); };
+        const auto launch = [this](const overrides::Json& receipt, bool restore) {
+            launch_override(receipt, restore, override_generation,
+                            [this](const std::string& message) { overrides.set_error(message); });
+        };
+        override_actions.apply = [launch](overrides::Json receipt) { launch(receipt, false); };
+        override_actions.restore = [launch](overrides::Json receipt) { launch(receipt, true); };
         view.draw_overrides = [this] { draw_overrides(); };
     }
     void consume_power_weights() {
@@ -1638,7 +1727,7 @@ struct App {
         consume_toolbar_save();
         configure_startup();
         consume_profile_catalog();
-        consume_voltage_controls();consume_saving_controls();consume_policy_profiles();consume_power_weights();
+        consume_voltage_controls();update_definitions();consume_saving_controls();consume_policy_profiles();consume_power_weights();
         // Python logs the rail Link toggle as "[ok] rail ceilings ...": a log line only.
         for(const auto& note:view.advanced_view.log_notes)session->note(true,note);
         view.advanced_view.log_notes.clear();
@@ -1650,7 +1739,7 @@ struct App {
                 const auto dialog_title = dialog_text("Import Python display labels");
                 dialog.lpstrTitle = dialog_title.c_str();dialog.Flags=OFN_EXPLORER|OFN_NOCHANGEDIR|OFN_PATHMUSTEXIST|OFN_FILEMUSTEXIST;
                 if(GetOpenFileNameW(&dialog)){
-                    const auto document=druta::ui::read_profile(path);const auto current=session->snapshot();
+                    const auto document=read_card_profile(path, *session);const auto current=session->snapshot();
                     if(before->generation!=current->generation||!current->data.scoped_profiles)throw std::runtime_error("Refresh policies for the selected GPU before importing labels");
                     const auto count=druta::ui::import_python_policy_names(document,*current->data.scoped_profiles,view.policy_annotations);
                     view.save_policy_annotations=count!=0;view.policy_workspace.status=std::to_string(count)+" matching policy labels imported";
@@ -1751,7 +1840,7 @@ struct App {
                         if (!classic) druta::ui::note_timing_profile(view.timings_view,"Capturing timings; save result appears in the operation log.",true);
                         timing_save_wait=TimingSaveWait{current->generation,current->completed_actions,path_utf8(path)};
                     } else {
-                        const auto document=druta::ui::read_profile(path);
+                        const auto document=read_card_profile(path, *session);
                         const auto fresh=session->snapshot();
                         if (fresh->generation!=before->generation || !fresh->data.timings)
                             throw std::runtime_error("Selected session changed while loading timings");
@@ -1814,7 +1903,7 @@ struct App {
                         druta::ui::mark_scoped_profile_pending(workspace, *action_baseline, command.operation, true);
                         workspace.status = "Capturing selected requests; save result appears in the operation log.";
                     } else {
-                        const auto document = druta::ui::read_profile(path);
+                        const auto document = read_card_profile(path, *session);
                         const auto current = session->snapshot();
                         if (current->generation != before->generation) throw std::runtime_error("Selected adapter changed while reading the profile");
                         druta::ui::sync_scoped_profile_view(workspace, current->generation);
@@ -1847,7 +1936,7 @@ struct App {
                         view.curve_profile_status = "Capturing configured curve; outcome appears in the operation log.";
                     } else {
                         if (view.curve_entry_dirty) throw std::runtime_error("Finish or revert the current numeric curve edit before loading");
-                        const auto document = druta::ui::read_profile(path);
+                        const auto document = read_card_profile(path, *session);
                         const auto loaded_snapshot = session->snapshot();
                         if (loaded_snapshot->generation != generation) throw std::runtime_error("Adapter changed while reading the curve profile");
                         druta::ui::stage_curve_profile(document, *loaded_snapshot, view.curve_draft);
@@ -2328,7 +2417,7 @@ std::optional<int> dispatch_helper(std::vector<std::wstring>& arguments) {
     int exit_code = 2;
     if (druta::ui::dispatch_crash_reporter(count, argv.data(), exit_code) ||
         druta::ui::dispatch_power_weight_host(count, argv.data(), exit_code) ||
-        druta::ui::overrides::dispatch(count, argv.data(), exit_code)) return exit_code;
+        druta::ui::overrides::dispatch(count, argv.data(), exit_code, active_administrator_token())) return exit_code;
     if (arguments[1] != L"--device-restart-child") return {};
     if (count != 4) return 2;
     std::string slot;

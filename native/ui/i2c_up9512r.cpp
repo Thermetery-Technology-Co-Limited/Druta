@@ -82,6 +82,12 @@ class Up final : public ControllerDriver {
         }
         Raw check; return capture(check)&&check==target && writable(check);
     }
+    // A controller that shows the captured original again (power loss, or
+    // another tool) has nothing left to restore, so ownership ends.
+    bool settle() {
+        Raw current; if(!owned_||!capture(current)||current!=initial_) return false;
+        owned_=false; pending_=false; accepted_.clear(); return true;
+    }
     bool restore_entry() {
         for(int attempt=0;attempt<3;++attempt) { if(attempt) io_.sleep_ms(50); Raw current;
             if(!capture(current)||!same_unknown(current,initial_)||!accepted_.count(current)||!writable(current)) continue;
@@ -113,6 +119,7 @@ public:
         if(req.key!="offset"||(!ctx.gate&&!req.reset)) return {false,false,pending_,"Offset request requires acknowledgment"};
         if(!req.reset && (!verified_||!std::isfinite(req.value)||req.value<0||req.value>(ctx.xoc?150:50)||std::floor(req.value)!=req.value||int(req.value)%10))
             return {false,false,pending_,"Verify first and use an offset in the allowed 10 mV steps"};
+        settle();
         Raw before; if(!capture(before)||!writable(before)) return {false,false,pending_,"Controller state or lock unavailable, locked, or unknown"};
         if(owned_ && !accepted_.count(before)) return {false,false,true,"Controller changed outside this session"};
         int value=req.reset?0:int(req.value); std::array<int,5> target_values={value,value,value,value,value}; Raw target=encode(before,target_values,!req.reset);
@@ -125,7 +132,7 @@ public:
         if(!req.reset) { int mv; Raw check; if(!voltage(mv)||mv<300||mv>(ctx.xoc?2000:1200)||!capture(check)||check!=target) { bool restored=restore_entry(); if(restored) owned_=false; return {false,true,!restored,"Post-write check failed; restoration attempted"}; } }
         pending_=false; return {true,true,false,"All five offset fields and enable read back exactly"};
     }
-    I2cResult restore() override { if(profile_)return restore_up9512r({profile_});if(!owned_) return {true,false,false,"No owned offset request"}; bool ok=restore_entry(); if(ok) owned_=false; return {ok,true,!ok,ok?"Exact captured offset state restored":"Offset restoration pending; state unavailable or changed"}; }
+    I2cResult restore() override { if(profile_)return restore_up9512r({profile_});if(!owned_) return {true,false,false,"No owned offset request"};if(settle()) return {true,false,false,"Controller already shows the captured original offset state"}; bool ok=restore_entry(); if(ok) owned_=false; return {ok,true,!ok,ok?"Exact captured offset state restored":"Offset restoration pending; state unavailable or changed"}; }
     I2cResult verify(const ControllerContext& ctx) override {
         if(!ctx.gate||owned()||!point()) return {false,false,pending_,"Verification requires acknowledgment, a held P0 operating point, and no owned request"};
         Raw original; int base,base_noise,ceiling=ctx.xoc?2000:1200;

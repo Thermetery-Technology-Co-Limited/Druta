@@ -19,8 +19,40 @@ std::wstring fold(std::wstring s){for(auto& c:s)c=static_cast<wchar_t>(std::towl
 using Registry=std::map<std::wstring,PowerWeightRegistryValue>;
 Registry names(const PowerWeightRegistrySnapshot& values){Registry out;for(const auto& value:values)require(value.name.find(L'\0')==std::wstring::npos&&out.emplace(fold(value.name),value).second,"Invalid or duplicate managed registry names");return out;}
 bool equal(const PowerWeightRegistrySnapshot& a,const PowerWeightRegistrySnapshot& b){const auto first=names(a),second=names(b);if(first.size()!=second.size())return false;for(const auto& [name,value]:first){const auto found=second.find(name);if(found==second.end()||value.type!=found->second.type||value.bytes!=found->second.bytes)return false;}return true;}
+bool within(const PowerWeightRegistrySnapshot& part,const PowerWeightRegistrySnapshot& all){const auto known=names(all);for(const auto& [name,value]:names(part)){const auto found=known.find(name);if(found==known.end()||value.type!=found->second.type||value.bytes!=found->second.bytes)return false;}return true;}
 void binding(const PowerWeightCapture& c,const PowerWeightReceipt& receipt,const dc_gpu_identity& opened,bool allow_absent){require((allow_absent&&opened.size==0)||(opened.size==sizeof(opened)&&text(opened.uuid)==receipt.uuid&&!receipt.uuid.empty()&&text(opened.slot)==receipt.identity.slot),"Weight transaction opened identity differs or is unavailable");require(!receipt.uuid.empty()&&logical(c.identity,receipt.identity)&&c.windows&&windows(*c.windows,receipt.windows),"Weight transaction current logical/Windows target differs");const auto& id=c.adapter;require(id.size==sizeof(id)&&text(id.uuid)==receipt.uuid&&text(id.slot)==receipt.identity.slot&&text(id.pairing_error).empty()&&id.nvapi_ok&&id.nvapi_selected&&id.nvapi_devid==receipt.identity.device_id&&id.nvapi_subsys==receipt.identity.subsystem_id,"Weight transaction paired UUID/PCI identity changed");require(c.target.size==sizeof(c.target)&&text(c.target.slot)==receipt.identity.slot&&c.target.architecture==receipt.identity.architecture&&c.target.device_id==receipt.identity.device_id&&c.target.subsystem_id==receipt.identity.subsystem_id&&c.target.handle&&c.target.handle==id.nvapi_handle,"Weight transaction capture is not self-paired");require(c.registry_availability==VoltagePolicyAvailability::available&&c.registry.has_value(),"Current selected registry snapshot unavailable");}
 PowerWeightRegistrySnapshot issued_after(const PowerWeightReceipt& receipt,const PowerWeightRegistrySnapshot& after){const auto original=names(receipt.before),projected=names(after);auto out=receipt.before;std::map<std::wstring,bool> seen;for(const auto& name:receipt.issued_names){const auto key=fold(name);require(seen.emplace(key,true).second,"Duplicate issued weight registry name");const auto wanted=projected.find(key),prior=original.find(key);require(wanted!=projected.end()&&(prior==original.end()||prior->second.type!=wanted->second.type||prior->second.bytes!=wanted->second.bytes),"Issued name is outside selected weight delta");auto found=std::find_if(out.begin(),out.end(),[&](const auto& item){return fold(item.name)==key;});if(found==out.end())out.push_back(wanted->second);else *found=wanted->second;}return out;}
+
+bool has_record(const Registry& values,unsigned n) {
+ constexpr wchar_t hex[]=L"0123456789abcdef";
+ std::wstring name=L"romoverride";name+=hex[n>>4];name+=hex[n&15];
+ return values.count(name)!=0;
+}
+// How many records the driver reads: it stops at the first missing number.
+unsigned loaded_records(const Registry& values) {
+ unsigned n=0;
+ while(n<256&&has_record(values,n))++n;
+ return n;
+}
+void require_only_writer(const PowerWeightTransactionApi& api,const PowerWeightReceipt& receipt) {
+ const auto other=api.other_override?api.other_override(receipt):std::string();
+ if(!other.empty())throw std::runtime_error(override_conflict(other,false));
+}
+// Clearing our records in front of later ones would switch those off. Records that
+// are behind a gap already do nothing, so they never block a removal.
+void require_last_writer(const PowerWeightTransactionApi& api,const PowerWeightReceipt& receipt,
+                         const PowerWeightRegistrySnapshot& current,const PowerWeightRegistrySnapshot& wanted) {
+ const auto remaining=names(wanted);
+ const unsigned before=loaded_records(names(current));
+ for(unsigned n=loaded_records(remaining);n<before;++n) {
+  if(!has_record(remaining,n))continue;
+  std::string other;
+  try { if(api.other_override)other=api.other_override(receipt); } catch(const std::exception&) {} // only its name is unknown
+  throw std::runtime_error(override_conflict(other,true));
+ }
+}
+constexpr char other_image_message[]="Original registry settings restored. The running BIOS image differs from the one saved before "
+                                     "this override, so the original settings could not be compared";
 
 void unstage_clock_records(PowerWeightTransactionApi& api,const PowerWeightReceipt& receipt,
                            const PowerWeightReceiptDerived& derived,
@@ -30,16 +62,7 @@ void unstage_clock_records(PowerWeightTransactionApi& api,const PowerWeightRecei
   const auto wanted=restore_power_weight_registry(receipt.before,issued_after(receipt,derived.after),current);
   if(!equal(wanted,current)) {
    require(bool(api.write),"Clock registry cleanup unavailable");
-   // The driver consumes consecutively numbered records. Clearing our record
-   // ahead of a later third-party append would disable that other override.
-   const auto remaining=names(wanted);
-   bool gap=false;
-   constexpr wchar_t hex[]=L"0123456789abcdef";
-   for(unsigned n=0;n<256;++n) {
-    std::wstring name=L"romoverride";name+=hex[n>>4];name+=hex[n&15];
-    if(!remaining.count(name))gap=true;
-    else require(!gap,"Another ROM override follows the staged clock records. Resolve that conflict before cleanup");
-   }
+   require_last_writer(api,receipt,current,wanted);
    // Every name was recorded durably *before* its corresponding addition.
    const auto owned=[&](const std::wstring& name,std::string& error) {
     for(const auto& issued:receipt.issued_names)if(fold(issued)==fold(name))return true;
@@ -63,7 +86,7 @@ PowerWeightTransactionResult clock_session(PowerWeightTransactionApi& api,dc_gpu
  const bool removing=op==PowerWeightOperation::remove;
  // A replacement owns the recovery pointer before the helper starts.
  bool published=!applying||!receipt.previous_clocks.empty();
- bool cleanup_needed=false;
+ bool cleanup_needed=false,other_image=false;
  PowerWeightReceiptDerived derived;
  const auto persist=[&](bool create=false) {
   require(bool(api.persist),"Clock recovery journal unavailable");
@@ -103,6 +126,11 @@ PowerWeightTransactionResult clock_session(PowerWeightTransactionApi& api,dc_gpu
  const auto fresh_verify=[&](bool original) {
   return verify_when_ready([&](){return api.fresh_verify(receipt,original);});
  };
+ const auto prove=[&](bool original) {
+  const auto proof=fresh_verify(original);
+  other_image=original&&proof.other_image;
+  if(!other_image)boundary(proof);
+ };
  const auto unstage=[&]() {
   unstage_clock_records(api,receipt,derived,registry,result.may_have_changed);
   cleanup_needed=false;
@@ -115,6 +143,7 @@ PowerWeightTransactionResult clock_session(PowerWeightTransactionApi& api,dc_gpu
   if(applying) {
    require(receipt.phase=="prepared"&&receipt.issued_names.empty()&&!receipt.refresh_requested&&
            !receipt.uncertain&&!receipt.restoring,"Clock Apply requires an unused preview");
+   require_only_writer(api,receipt);
    const auto& source=derived.clock_source_image.empty()?receipt.image:derived.clock_source_image;
    const auto current=capture();
    const auto previous_timing=receipt_timing_sample(receipt,PascalTimingPhase::previous);
@@ -174,7 +203,7 @@ PowerWeightTransactionResult clock_session(PowerWeightTransactionApi& api,dc_gpu
      boundary(already_original);
     receipt.phase="remove_refresh_pending";receipt.refresh_requested=true;persist();
     result.may_have_changed=true;boundary(api.restart(receipt.windows));
-    boundary(fresh_verify(true));
+    prove(true);
    }
   } else {
    const auto current=capture();
@@ -183,9 +212,10 @@ PowerWeightTransactionResult clock_session(PowerWeightTransactionApi& api,dc_gpu
    require(current.image_availability==VoltagePolicyAvailability::available,"Current clock image unavailable");
    if(current.image==receipt.image)original=true;
   }
-  if(!removing)boundary(fresh_verify(original));
+  if(!removing)prove(original);
   receipt.phase=original?"removed":"active";receipt.uncertain=false;
-  receipt.message=original?"Original clock image verified and staged registry records cleared":
+  receipt.message=other_image?other_image_message:
+                  original?"Original clock image verified and staged registry records cleared":
                            "Selected clock image verified. Staged records are cleared for the next driver restart";
   persist();
   if(original) {
@@ -258,9 +288,17 @@ bool power_weight_verify_registry(const PowerWeightReceipt& receipt,const PowerW
    return equal(restore_power_weight_registry(receipt.before,projected,current),current);
   }
   if(!original)return equal(projected,current);
-  if(receipt.feedback_edit)return equal(receipt.before,current);
+  if(receipt.feedback_edit&&!within(current,receipt.before))return false;
   return equal(restore_power_weight_registry(receipt.before,issued_after(receipt,projected),current),current);
  } catch(...) { return false; }
+}
+bool power_weight_other_image(const PowerWeightReceipt& receipt,const PowerWeightReceiptDerived& derived,const PowerWeightCapture& c) {
+ if(c.image_availability!=VoltagePolicyAvailability::available||c.image.empty()||c.image==receipt.image||
+    c.registry_availability!=VoltagePolicyAvailability::available||!c.registry||
+    !power_weight_verify_registry(receipt,*c.registry,true))return false;
+ if(receipt.is_pascal_clocks())return c.image!=derived.clock_plan.image&&c.image!=derived.clock_source_image;
+ if(receipt.is_maxwell_power())return c.image!=derived.maxwell_plan.expected_image;
+ return derived.plan.expected_image&&c.image!=*derived.plan.expected_image;
 }
 PowerWeightTransaction::PowerWeightTransaction(PowerWeightTransactionApi api,dc_gpu* gpu,const dc_gpu_identity& opened):api_(std::move(api)),gpu_(gpu),opened_(opened){}
 PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation operation,const PowerWeightReceipt& input,bool original){PowerWeightTransactionResult result;if(input.is_pascal_clocks())return clock_session(api_,gpu_,opened_,operation,input);
@@ -281,12 +319,14 @@ PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation op
             "Board policy, request or constraints changed before activation");
    }
    if(maxwell?derived.maxwell_plan.patches.empty():derived.plan.patches.empty()){result.ok=true;result.no_change=true;result.message=maxwell?"Selected power maximum already matches; no journal, registry mutation or refresh":"Selected weights already match; no journal, registry mutation or refresh";result.receipt=std::make_shared<const PowerWeightReceipt>(receipt);return result;}
-   require(bool(api_.write)&&bool(api_.restart)&&bool(api_.fresh_verify),"Weight activation boundaries unavailable");receipt.message="Prepared weight activation";persist(true);
+   require(bool(api_.write)&&bool(api_.restart)&&bool(api_.fresh_verify),"Weight activation boundaries unavailable");require_only_writer(api_,receipt);receipt.message="Prepared weight activation";persist(true);
   }else{require(bool(api_.persist)&&bool(api_.fresh_verify),"Weight recovery persistence or fresh verification unavailable");if(verify_original)require(bool(api_.clear_active),"Weight active-pointer cleanup boundary unavailable");published=true;}
   if(operation!=PowerWeightOperation::verify){require(bool(api_.write)&&bool(api_.restart),"Weight write or selected refresh boundary unavailable");PowerWeightRegistrySnapshot desired;
-   if(removing){receipt.restoring=true;const auto owned=issued_after(receipt,derived.after);desired=restore_power_weight_registry(receipt.before,owned,*current.registry);
-    if(receipt.feedback_edit)require(equal(desired,receipt.before),"Foreign registry override prevents exact feedback restoration; driver refresh withheld");
-    receipt.phase="removing";}
+   if(removing){const auto owned=issued_after(receipt,derived.after);desired=restore_power_weight_registry(receipt.before,owned,*current.registry);
+    require_last_writer(api_,receipt,*current.registry,desired);
+    // An override that was there before may have been removed since; nothing may have been added.
+    if(receipt.feedback_edit)require(within(desired,receipt.before),"Foreign registry override prevents exact feedback restoration; driver refresh withheld");
+    receipt.restoring=true;receipt.phase="removing";}
    else{desired=derived.after;receipt.phase="writing";}
    receipt.message=removing?"Restoring transaction-owned registry names":"Staging selected weight registry delta";persist(false);
    const auto prior_names=receipt.issued_names;const bool prior_uncertain=receipt.uncertain;bool pending_effect=false;const auto before_effect=[&](const std::wstring& name,std::string& error){const auto prior_count=receipt.issued_names.size();try{if(!removing&&std::none_of(receipt.issued_names.begin(),receipt.issued_names.end(),[&](const auto& old){return fold(old)==fold(name);}))receipt.issued_names.push_back(name);receipt.uncertain=true;receipt.message="Selected registry effect journaled before dispatch";persist(false);pending_effect=true;return true;}catch(const std::exception& e){receipt.issued_names.resize(prior_count);error=e.what();return false;}};
@@ -315,9 +355,10 @@ PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation op
     proof=api_.fresh_verify(receipt,verify_original);
    }
   }
-  boundary(proof);
+  const bool other_image=verify_original&&proof.other_image;
+  if(!other_image)boundary(proof);
   receipt.phase=verify_original?"removed":"active";receipt.uncertain=false;
-  receipt.message=(receipt.feedback_edit||receipt.board_ceiling)?proof.message:maxwell?
+  receipt.message=other_image?other_image_message:(receipt.feedback_edit||receipt.board_ceiling)?proof.message:maxwell?
    (verify_original?"Original complete power image verified after removal":"Expected complete power image verified after activation"):
    (verify_original?"Original complete image and INFO verified after removal":
     (!receipt.is_pascal_clocks()&&!proof.message.empty()?proof.message:

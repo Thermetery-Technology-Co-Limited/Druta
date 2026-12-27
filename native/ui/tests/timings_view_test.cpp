@@ -269,6 +269,25 @@ static void apply_button_and_profile_lines(){
  draw_frame(state,planned,true);CHECK(drawn(colour(122,30,34,1)));
  auto* window=ImGui::FindWindowByName("classic");ImGui::ActivateItemByID(ImHashStr("###tw_apply",0,window->ID));TimingsViewOutput o;draw_frame(state,planned,true,&o);
  CHECK(o.commands.size()==1&&o.commands[0].operation==Command::Operation::timings_apply_batch&&o.commands[0].timing_editor->fields.size()==2);
+ // 'Write despite range warnings' starts off and goes with exactly the edits it was ticked for.
+ const auto press=[&](const char* label,bool classic,const TimingViewData& d){auto* w=ImGui::FindWindowByName("classic");ImGui::ActivateItemByID(ImHashStr(label,0,w->ID));TimingsViewOutput out;draw_frame(state,d,classic,&out);return out;};
+ CHECK(!o.commands[0].enabled&&state.range_allowed.empty());
+ press("###tw_force",true,planned);CHECK(state.range_allowed.size()==2&&press("###tw_apply",true,planned).commands.at(0).enabled);
+ auto changed=planned;changed.batch_preview->fields[1].value=201;state.staged[1].value=201;
+ const auto after=press("###tw_apply",true,changed);CHECK(after.commands.size()==1&&!after.commands[0].enabled&&state.range_allowed.empty());
+ state.staged[1].value=200;draw_frame(state,planned,true);CHECK(state.range_allowed.empty()); // and it does not come back
+ press("###tw_force",true,planned);press("###tw_force",true,planned);CHECK(state.range_allowed.empty());
+ // Focused: the staged set and the single field have a box each.
+ draw_frame(state,planned,false);press("###staged_force",false,planned);
+ CHECK(state.range_allowed.size()==2&&state.range_allowed_field.empty()&&press("Apply all staged",false,planned).commands.at(0).enabled);
+ CHECK(select_timing_field(state,planned,"FAW"));TimingPlan one;one.ok=true;one.field="FAW";one.value=state.value;planned.preview=one;draw_frame(state,planned,false);
+ CHECK(!press("Apply timing",false,planned).commands.at(0).enabled);press("###field_force",false,planned);
+ CHECK(press("Apply timing",false,planned).commands.at(0).enabled);
+ state.value=26;planned.preview->value=26;CHECK(!press("Apply timing",false,planned).commands.at(0).enabled&&state.range_allowed_field.empty());
+ // Another card or another helper starts without any permission.
+ press("###field_force",false,planned);CHECK(!state.range_allowed_field.empty());auto moved=state;sync_timings_view(moved,&planned,31);CHECK(moved.range_allowed.empty()&&moved.range_allowed_field.empty());
+ moved=state;moved.observed_token="earlier";planned.helper_token="later";sync_timings_view(moved,&planned,state.generation);CHECK(moved.range_allowed.empty()&&moved.range_allowed_field.empty());
+ planned=data;planned.batch_preview=batch;draw_frame(state,planned,true);
  // Load: released wording, with the file and the capture the profile records.
  const auto document=capture_timing_editor_profile(data.identity,data.snapshot,{{"FAW",25}}); // FAW changed, RAS as captured
  TimingsViewState loaded;sync_timings_view(loaded,&data,30);CHECK(stage_timing_profile(document,data,loaded,true,"C:\\profiles\\timings.json")&&loaded.staged.size()==2);

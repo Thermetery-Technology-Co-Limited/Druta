@@ -75,8 +75,13 @@ Nanoseconds are shown only when the memory type and its clock divisor are known.
 Every field is reported as **landed**, **dropped** (the hardware ignored it),
 **refused** (nvtune declined) or **failed**.
 
-**Undo timing write** puts back the values from before the last write. **Restore
-captured initial** returns to the first reading of this session. A copy of each
+If nvtune warns that a value is outside its usual range or less than half of the
+present one, nothing is written. **Write despite range warnings** allows exactly
+the previewed values; any other warning still stops the write.
+
+**Undo timing write** puts back the values from before all timing writes since
+the last undo. **Restore captured initial** returns to the first reading of this
+session. A copy of each
 card's first registers is kept under `timing-backups` in the profile library.
 A lower memory state or a driver restart also drops written timings.
 

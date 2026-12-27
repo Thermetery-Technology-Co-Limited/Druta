@@ -24,24 +24,37 @@ static StartupProfile daily() {
 struct FakeBackend : IBackend {
     std::atomic<unsigned> reads{0}, actions{0};
     bool accept = true;
+    std::atomic<int> failed_opens{0}, failed_reads{0};
+    std::atomic<bool> xoc{false};
+    std::string slot = "slot-a";
+    ProfileJson expected = daily().document;
     HANDLE entered = CreateEventW(nullptr,TRUE,FALSE,nullptr);
     HANDLE proceed = CreateEventW(nullptr,TRUE,FALSE,nullptr);
     ~FakeBackend() { CloseHandle(entered); CloseHandle(proceed); }
-    std::vector<Device> enumerate() override { return {{"slot-a","GPU","gpu-a"}}; }
-    bool open(const std::string& slot, std::string&) override { return slot == "slot-a"; }
+    std::vector<Device> enumerate() override { return {{slot,"GPU","gpu-a"}}; }
+    bool open(const std::string& wanted, std::string&) override { return failed_opens-- <= 0 && wanted == slot; }
     void close() override {}
     LiveData read(bool) override {
         ++reads;
+        if (failed_reads-- > 0) throw std::runtime_error("not ready");
         LiveData data;
+        data.xoc_known = true;
+        data.xoc_enabled = xoc;
         data.connected = data.telemetry_valid = true;
         data.identity.nvapi_ok = 1;
         strcpy_s(data.identity.uuid,"gpu-a");
-        strcpy_s(data.identity.slot,"slot-a");
+        strcpy_s(data.identity.slot,slot.c_str());
         return data;
     }
     ActionResult execute(const Command& c) override {
+        if (c.operation == Command::Operation::set_xoc) {
+            xoc = c.enabled;
+            ActionResult done;
+            done.ok = true;
+            return done;
+        }
         CHECK(c.operation == Command::Operation::apply_catalog_profile);
-        CHECK(c.catalog_profile && *c.catalog_profile == daily().document && c.annotation_snapshot);
+        CHECK(c.catalog_profile && *c.catalog_profile == expected && c.annotation_snapshot);
         ++actions;
         SetEvent(entered);
         CHECK(WaitForSingleObject(proceed,3000) == WAIT_OBJECT_0);
@@ -97,6 +110,51 @@ static void startup_session(bool accepted, bool restore_early, bool matching) {
     }
 }
 
+// A driver that is not ready yet, a card in another slot, and a profile approved with XOC on.
+static void startup_recovers(int failed_opens, int failed_reads, const char* slot, bool xoc) {
+    auto backend = std::make_unique<FakeBackend>();
+    auto raw = backend.get();
+    raw->failed_opens = failed_opens;
+    raw->failed_reads = failed_reads;
+    raw->slot = slot;
+    SetEvent(raw->proceed);
+    Session session(std::move(backend),[]{});
+    auto p = daily();
+    p.xoc = xoc;
+    session.start(p.slot,p.uuid);
+    StartupProfileLaunch launch;
+    launch.start(session,p,true);
+    PolicyAnnotations notes;
+    std::optional<StartupResult> result;
+    const auto started = GetTickCount64();
+    while (!result && GetTickCount64() - started < 10000) {
+        result = launch.tick(session,true,notes,0,true);
+        Sleep(1);
+    }
+    CHECK(result && result->ok && raw->actions == 1 && raw->xoc == xoc);
+}
+static void startup_needs() {
+    SessionSnapshot live;
+    auto profile = [](const char* kind, int domain, int value) {
+        return ProfileJson{{"format","druta-native-daily"},{"version",2},{"target",{{"uuid","gpu-a"},{"slot","slot-a"}}},
+            {"controls",ProfileJson::object()},
+            {"advanced",{{{"kind",kind},{"domain",domain},{"value",value},{"unit",std::string(kind) == "clock_domain" ? "kHz" : "uV"}}}}};
+    };
+    CHECK(!startup_xoc(daily().document,live) && !startup_xoc(profile("msvdd",5,0),live));
+    CHECK(startup_xoc(profile("msvdd",5,25000),live));
+    CHECK(!startup_xoc(profile("clock_domain",5,0),live));
+    bool refused = false;
+    try { startup_xoc(profile("clock_domain",5,15000),live); } catch (const std::exception&) { refused = true; }
+    CHECK(refused);
+    AdvancedControl row;
+    row.id = {AdvancedKind::clock_domain,5};
+    row.tested_pattern = true;
+    live.data.advanced_controls.push_back(row);
+    CHECK(!startup_xoc(profile("clock_domain",5,15000),live));
+    live.data.xoc_known = live.data.xoc_enabled = true;
+    CHECK(startup_xoc(daily().document,live));
+}
+
 // Parse the actual production task, then read back the approved profile from
 // the in-memory definition. No call registers a task or launches its action.
 static void validate_task_xml() {
@@ -137,7 +195,7 @@ static void validate_task_xml() {
 }
 int main() {
     auto description = inspect_profile(daily().document);
-    CHECK(startup_profile_reason(description,"gpu-a","slot-a").empty());
+    CHECK(startup_profile_reason(description,"gpu-a","slot-a").empty() && startup_profile_reason(description,"gpu-a","slot-b").empty());
     CHECK(!startup_profile_reason(description,"gpu-b","slot-a").empty());
     for (auto target : {"clock-gating:3","i2c:controller","rail:0:0"}) {
         auto restricted = description;
@@ -155,6 +213,11 @@ int main() {
     startup_session(false,false,true);
     startup_session(true,true,true);
     startup_session(true,false,false);
+    startup_recovers(1,0,"slot-a",false);
+    startup_recovers(0,1,"slot-a",false);
+    startup_recovers(0,0,"slot-b",false);
+    startup_recovers(0,0,"slot-a",true);
+    startup_needs();
     validate_task_xml();
     std::puts("Startup profile session, boot journal, validation and task schema passed.");
 }

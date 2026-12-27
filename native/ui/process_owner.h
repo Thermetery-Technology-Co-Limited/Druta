@@ -30,7 +30,9 @@ ProfileJson current_owner(const ProcessQueries&);
 // queried is judged by its stored creation time: before this boot it is dead, else alive.
 OwnerState owner_state(const ProfileJson& owner, const ProcessQueries&);
 
-// Other running processes of this program or of the Python app, on any card. nullopt when unknown.
+inline constexpr wchar_t druta_window_class[] = L"DrutaNativePreview";
+// Other processes with a window of this program, and processes of the Python app, on any card.
+// Not this program's helpers without a window. nullopt when unknown.
 std::optional<unsigned> other_druta_windows();
 
 // %LOCALAPPDATA%\Druta. Empty when Windows does not give the folder.

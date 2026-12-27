@@ -69,6 +69,19 @@ void abandon_prepared_clock_receipt(const std::wstring& directory,const PowerWei
 void save_weight_receipt(const std::wstring& directory,const PowerWeightReceipt&);
 PowerWeightReceipt read_weight_receipt(const std::wstring& directory,const std::string& id);
 std::optional<PowerWeightReceipt> discover_weight_receipt(const std::wstring& directory,const std::string& slot,const std::string& uuid);
+// The active receipts of every kind, or those of one PCI slot.
+std::vector<PowerWeightReceipt> active_weight_receipts(const std::wstring& directory, const std::string& slot = {});
 std::vector<PowerWeightReceipt> active_clock_receipts(const std::wstring& directory, const std::string& slot = {});
+// Two features append romOverride records to one driver key: these receipts and the
+// override editor (overrides/transaction.h). The driver stops reading at the first
+// missing number, so a GPU has one of them at a time. On a PC that already has both,
+// the one written last is removed first.
+// The editor's active pointer of a device, in its folder.
+std::wstring registry_override_pointer_path(const std::wstring& directory, const std::string& instance_id);
+// The editor's folder is beside this store. Names its active override of this GPU; empty when there is none.
+std::string active_registry_override(const std::wstring& directory, const PowerWeightReceipt&);
+std::string weight_override_name(const PowerWeightReceipt&);
+// Why a change waits for that override, or why this one cannot be removed before it. No name: not Druta's.
+std::string override_conflict(const std::string& name, bool removing);
 bool clear_active_weight_receipt(const std::wstring& directory,const PowerWeightReceipt&);
 }

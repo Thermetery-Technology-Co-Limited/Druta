@@ -240,6 +240,13 @@ I2cResult I2cControls::verify(bool clock_held, const I2cVerifyCallbacks& cb,
     return result;
 }I2cResult I2cControls::restore(bool clock_held) { return restore_impl(clock_held,true); }
 I2cResult I2cControls::restore_impl(bool clock_held, bool release_ownership) {
+    // A controller that shows the captured original again (power loss, or another
+    // tool) needs no write, so its release does not depend on the clock hold.
+    Mp2888Control settled{};
+    if (release_ownership && owned_ && initial_ && route_ && capture(settled) && same(settled,*initial_)) {
+        owned_=recovery_pending_=false; initial_.reset(); current_owned_.reset(); permitted_.clear();
+        I2cResult result; result.ok=true; result.message="Controller already shows the captured original command and mode"; return result;
+    }
     if (!owned_ || !initial_ || !clock_held || !route_) return error("No owned request or clock hold available");
     Mp2888Control current{}; if (!capture(current)) { recovery_pending_=true; return error("Controller state unavailable; retain recovery",true); }
     if (std::none_of(permitted_.begin(),permitted_.end(),[&](const auto& p){return same(p,current);}))

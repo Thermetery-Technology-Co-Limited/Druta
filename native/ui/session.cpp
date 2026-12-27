@@ -647,13 +647,13 @@ bool Session::cancel_clock_checks(std::uint64_t generation) {
     return true;
 }
 void Session::begin_device_restart_shutdown(){
-    {Guard guard(impl_->lock);if(impl_->done)return;impl_->restart_exit=true;impl_->stopping=true;impl_->state.close_refused=false;
+    {Guard guard(impl_->lock);if(impl_->done)return;impl_->restart_exit=true;impl_->stopping=true;impl_->state.close_refused=false;impl_->publish_locked();
      impl_->pending_poll.reset();impl_->command_pending=impl_->switch_pending=false;impl_->maintenance_active=false;impl_->discovery_cancelled=true;impl_->timing_capture_cancelled=true;
      if(!impl_->thread){(void)impl_->backend.release();impl_->done=true;}}
     impl_->signal();
 }
 void Session::begin_shutdown() {
-    { Guard guard(impl_->lock); if (impl_->stopping) return; impl_->stopping = true; impl_->state.close_refused=false;
+    { Guard guard(impl_->lock); if (impl_->stopping) return; impl_->stopping = true; impl_->state.close_refused=false; impl_->publish_locked();
       impl_->pending_poll.reset(); impl_->command_pending = impl_->switch_pending = false;
       impl_->discovery_cancelled=true;
       impl_->timing_capture_cancelled=true;
