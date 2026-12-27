@@ -6,7 +6,7 @@
 #include "ui_view.h"
 #include "translations.h"
 #include "session.h"
-#include "classic_layout.h"
+#include "classic_section.h"
 #include "imgui.h"
 #include "imgui_internal.h"
 #include "implot.h"
@@ -57,9 +57,6 @@ void hold_headroom_changed(ViewState& state){
 namespace {
 void capture_report(ViewState& state) {
     if(state.live)state.app_actions.report=selected_device_report(*state.live);
-}
-void readonly_text(const char* id,std::string& text) {
-    ImGui::InputTextMultiline(id,text.data(),text.size()+1,{-1,-1},ImGuiInputTextFlags_ReadOnly);
 }
 }
 void draw_device_restart_button(ViewState& state){
@@ -858,7 +855,7 @@ void draw_app_actions_windows(ViewState& state) {
                 if(ImGui::Button(tr("Save report...")))a.save_report_requested=true;
                 ImGui::EndDisabled();
                 ImGui::TextWrapped("%s",a.status.c_str());
-                push_classic_mono();readonly_text("##device-report",a.report->text);ImGui::PopFont();
+                push_classic_mono();readonly_text_box("##device-report",a.report->text,{-1,-1});ImGui::PopFont();
             } else ImGui::TextDisabled(tr("No selected session snapshot is available."));
         }ImGui::End();
     }
@@ -885,7 +882,7 @@ void draw_app_actions_windows(ViewState& state) {
                 for(auto& notice:a.notices)if(ImGui::BeginTabItem(notice.title.c_str())) {
                     ImGui::Text(tr("Source: %s%s"),notice.source.c_str(),notice.available?"":tr(" (unavailable)"));
                     if(ImGui::Button(tr("Copy source text")))ImGui::SetClipboardText(notice.text.c_str());
-                    readonly_text("##notice",notice.text);ImGui::EndTabItem();
+                    readonly_text_box("##notice",notice.text,{-1,-1});ImGui::EndTabItem();
                 }
                 ImGui::EndTabBar();
             }

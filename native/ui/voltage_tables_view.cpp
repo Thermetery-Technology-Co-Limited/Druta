@@ -68,7 +68,7 @@ namespace {
 std::string mv_text(int64_t value){std::string text=policy_mv(value);
     while(!text.empty()&&text.back()=='0')text.pop_back();if(!text.empty()&&text.back()=='.')text.pop_back();return text;}
 void readback_box(const std::string& text,float height){
-    ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(height)),ImGuiInputTextFlags_ReadOnly);}
+    readonly_text_box("##readback",text,ImVec2(-FLT_MIN,classic_px(height)));}
 constexpr const char* request_fields[]={"REL","ALT/OP","OV","VMIN","VCRIT low","VCRIT high"};
 constexpr const char* vcrit_note="stored request; effective threshold unverified";
 VoltageTablesDraft* draft_for(VoltageTablesViewState& state,const VoltageTableKey& key){

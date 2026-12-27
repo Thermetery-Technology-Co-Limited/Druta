@@ -78,7 +78,7 @@ std::vector<PowerSavingIntent> draw_power_saving(PowerSavingViewState& state,con
 }
 namespace {
 void readback_box(const std::string& text,float height){
-    ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(height)),ImGuiInputTextFlags_ReadOnly);}
+    readonly_text_box("##readback",text,ImVec2(-FLT_MIN,classic_px(height)));}
 // "Individual power gating: NVDEC" -> "NVDEC": the subsection already names the family.
 std::string controller_name(const std::string& label){const auto at=label.find(": ");return at==std::string::npos?label:label.substr(at+2);}
 bool read_ok(const PowerSavingRow& row){return !row.binding.empty()&&row.availability==VoltagePolicyAvailability::available&&!row.stale;}

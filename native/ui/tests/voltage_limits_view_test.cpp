@@ -35,7 +35,17 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   VoltageLimitsViewState two;VoltageLimitsData rel;rel.identity=data.identity;auto row=device;row.key={VoltageLimitKind::rel,0,1};row.value=900000;row.lower=800000;rel.rows={row};frame(two,&rel,true);
   two.drafts[0].dirty=true;two.drafts[0].value=910000;two.drafts[0].lower=810000;out=frame(two,&rel,true,false,"Apply upper",0);CHECK(out.size()==1&&!out[0].requests[0].lower);
   rel.rows[0].value=910000;frame(two,&rel,true);CHECK(two.drafts[0].dirty&&two.drafts[0].lower==810000&&two.drafts[0].expected_value==910000);
-  out=frame(two,&rel,true,false,"Apply both bounds",0);CHECK(out.size()==1&&out[0].requests[0].lower==810000&&out[0].requests[0].expected_lower==800000);rel.rows[0].lower=810000;frame(two,&rel,true);CHECK(!two.drafts[0].dirty);}
+  out=frame(two,&rel,true,false,"Apply both bounds",0);CHECK(out.size()==1&&out[0].requests[0].lower==810000&&out[0].requests[0].expected_lower==800000);rel.rows[0].lower=810000;frame(two,&rel,true);CHECK(!two.drafts[0].dirty);
+  // A refused "Fix both bounds" sent again starts from the values shown then.
+  two.drafts[0].dirty=true;two.drafts[0].value=920000;out=frame(two,&rel,true,false,"Fix both bounds",0);CHECK(out.size()==1&&out[0].requests[0].lower==920000&&out[0].requests[0].expected_value==910000);
+  rel.rows[0].value=905000;frame(two,&rel,true);out=frame(two,&rel,true,false,"Fix both bounds",0);CHECK(out.size()==1&&out[0].requests[0].value==920000&&out[0].requests[0].expected_value==905000);
+  frame(two,&rel,true,false,"Use current",0);frame(two,&rel,true);
+  // A value typed here is the one Classic's text box shows, also over an entry that did not parse there.
+  std::strcpy(two.drafts[0].value_text.data(),"abc");two.drafts[0].value_invalid=two.drafts[0].dirty=true;
+  frame(two,&rel,true,false,"Upper / constant (uV)",0);ImGui::GetIO().AddInputCharactersUTF8("1050000");frame(two,&rel,true);ImGui::ClearActiveID();frame(two,&rel,true);
+  CHECK(two.drafts[0].value==1050000&&!std::strcmp(two.drafts[0].value_text.data(),"1050")&&!two.drafts[0].value_invalid);
+  frame(two,&rel,true,false,"Lower (uV)",0);ImGui::GetIO().AddInputCharactersUTF8("812500");frame(two,&rel,true);ImGui::ClearActiveID();frame(two,&rel,true);
+  CHECK(two.drafts[0].lower==812500&&!std::strcmp(two.drafts[0].lower_text.data(),"812.5"));}
  out=frame(state,&data,false,false,"Save selected voltage profile...");CHECK(out.size()==1&&out[0].selection.size()==1);out=frame(state,&data,false,false,"Load voltage profile...");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::load_profile);
  auto doc=capture_voltage_limits_profile(data,{device.key});doc["entries"][0]["value"]=35;CHECK(stage_voltage_limits_document(state,doc,data)&&state.staged.size()==1);CHECK(frame(state,&data,false,false,"Apply staged voltage profile").empty());out=frame(state,&data,true,false,"Apply staged voltage profile");CHECK(out.size()==1&&out[0].requests[0].value==35&&out[0].requests[0].expected_value==12);
  data.recovery_pending=true;data.undo_available=true;CHECK(frame(state,&data,true,false,"Apply selected",0).empty());CHECK(frame(state,&data,true,false,"Undo voltage limits").empty());out=frame(state,&data,true,false,"Recover selected voltage limit");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::recover);

@@ -83,13 +83,13 @@ bool draw_perf_diagnostics(const PerfViewModel& model,bool classic) {
         ImGui::PopTextWrapPos();
         refresh=ImGui::Button(tr_label("Read driver policies"));
         const std::string text=perf_diagnostics_text(model);
-        ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(220)),ImGuiInputTextFlags_ReadOnly);
+        readonly_text_box("##readback",text,ImVec2(-FLT_MIN,classic_px(220)));
         // Native extra: the raw INFO/CONTROL capture, in its own closed section
         // after the released box so the box holds only the released text.
         const std::string raw=perf_diagnostics_raw_text(model);
         if(!raw.empty()){
             if(ClassicSection section{tr_label("Raw capture##perf-raw"),2})
-                ImGui::InputTextMultiline("##raw",const_cast<char*>(raw.c_str()),raw.size()+1,ImVec2(-FLT_MIN,classic_px(220)),ImGuiInputTextFlags_ReadOnly);
+                readonly_text_box("##raw",raw,ImVec2(-FLT_MIN,classic_px(220)));
         }
         ImGui::PopID();return refresh;
     }

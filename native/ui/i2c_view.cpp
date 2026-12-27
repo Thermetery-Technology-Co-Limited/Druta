@@ -166,11 +166,16 @@ void draw_fields(ViewState& state,const I2cViewData& data) {
         : ImGui::BeginTable("i2c-knobs",5,ImGuiTableFlags_SizingStretchProp);
     if (!began) { if (classic) ImGui::EndChild(); return; }
     if (!classic) {
+    const float scale=ImGui::GetFontSize()/18.0f;
+    const auto button=[](const char* label){return ImGui::CalcTextSize(label).x+ImGui::GetStyle().FramePadding.x*2;};
+    float reset=0;
+    for (const auto& field : state.i2c_field_cache) if (field.resettable) reset=std::max(reset,button(field.reset_label.c_str()));
     ImGui::TableSetupColumn(tr("Control"),ImGuiTableColumnFlags_WidthStretch,1.45f);
     ImGui::TableSetupColumn(tr("Stage"),ImGuiTableColumnFlags_WidthStretch,2.0f);
-    ImGui::TableSetupColumn(tr("Value"),ImGuiTableColumnFlags_WidthFixed,85);
+    ImGui::TableSetupColumn(tr("Value"),ImGuiTableColumnFlags_WidthFixed,85*scale);
     ImGui::TableSetupColumn(tr("Readback"),ImGuiTableColumnFlags_WidthStretch,1.0f);
-    ImGui::TableSetupColumn(tr("Action"),ImGuiTableColumnFlags_WidthFixed,150);
+    ImGui::TableSetupColumn(tr("Action"),ImGuiTableColumnFlags_WidthFixed,
+        std::max(150*scale,button(tr("Apply"))+ImGui::GetStyle().ItemSpacing.x+reset));
     }
     std::vector<const I2cField*> rows;
     for (const auto& field : state.i2c_field_cache) rows.push_back(&field);

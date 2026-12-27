@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "classic_layout.h"
+#include <imgui_internal.h>
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -26,6 +27,17 @@ inline constexpr unsigned char classic_section_colours[3][3][3] = {
 // the font's pitch. The text wraps at the position the caller pushed.
 inline void classic_text(const char* text) { ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(text); }
 inline void classic_text(const std::string& text) { classic_text(text.c_str()); }
+
+// A read-only text box. ImGui keeps the text length of the last box used and refreshes it only
+// while that box is active, so a text that got shorter would be read past its end while the
+// box's scrollbar is dragged.
+inline void readonly_text_box(const char* id, const std::string& text, ImVec2 size) {
+    if (auto* active = ImGui::GetInputTextState(ImGui::GetID(id))) {
+        active->TextLen = std::min(active->TextLen, static_cast<int>(text.size()));
+        active->CursorClamp();
+    }
+    ImGui::InputTextMultiline(id, const_cast<char*>(text.c_str()), text.size() + 1, size, ImGuiInputTextFlags_ReadOnly);
+}
 
 class ClassicSection {
 public:

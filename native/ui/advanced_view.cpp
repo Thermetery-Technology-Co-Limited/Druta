@@ -33,13 +33,19 @@ void hint(const std::string& text) {
     }
 }
 bool ready(const SessionSnapshot& s) { return s.data.connected && !s.opening && !s.busy; }
+// Wide enough for the words of the current language.
+float button_width(const char* label, float minimum) {
+    return std::max(u(minimum), ImGui::CalcTextSize(label).x + ImGui::GetStyle().FramePadding.x * 2);
+}
 bool table(const char* id, bool classic = false) {
     if (classic) return begin_classic_knob_table(id);
     if (!ImGui::BeginTable(id, 4, ImGuiTableFlags_SizingStretchProp)) return false;
     ImGui::TableSetupColumn(tr("Control"), ImGuiTableColumnFlags_WidthStretch, 1.3f);
     ImGui::TableSetupColumn(tr("Request"), ImGuiTableColumnFlags_WidthStretch, 1.1f);
     ImGui::TableSetupColumn(tr("Readback"), ImGuiTableColumnFlags_WidthFixed, u(122));
-    ImGui::TableSetupColumn(tr("Action"), ImGuiTableColumnFlags_WidthFixed, u(155));
+    const float stock = std::max({button_width(tr("Stock"), 80), button_width(tr("Default"), 80), button_width(tr("Initial"), 80)});
+    ImGui::TableSetupColumn(tr("Action"), ImGuiTableColumnFlags_WidthFixed,
+        std::max(u(155), button_width(tr("Apply"), 64) + ImGui::GetStyle().ItemSpacing.x + stock));
     return true;
 }
 // Classic Daily readback cell: what the card reports now (Python refresh_control's
@@ -241,7 +247,7 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     const char* hold = action.advanced || action.rail ? hold_write_blocker(snapshot.data.tuning) : nullptr;
     const std::string held_detail = hold ? std::string(hold) + (c.detail.empty() ? "" : "\n") + c.detail : c.detail;
     ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!c.writable && !refused_by_gate) || (!gate && !soft_gate) || !d.initialized || !std::isfinite(d.value) || hold);
-    if (ImGui::Button(tr_label("Apply"), ImVec2(verbose ? -1 : u(64), 0))) {
+    if (ImGui::Button(tr_label("Apply"), ImVec2(verbose ? -1 : button_width(tr("Apply"), 64), 0))) {
         // Python apply_vlim: with the gate off nothing is written; the gate flashes.
         if (!gate) (xoc_gate ? state.xoc_gate_flash_until : state.rail_gate_flash_until) = ImGui::GetTime() + 0.8;
         else { action.operation = Command::Operation::apply; action.value = d.value; commands.push_back(action); }
@@ -252,7 +258,7 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     // Python keeps the rail-limit Initial and the XOC rows' Stock/Zero enabled
     // whatever the gate: restoring the first-read value is the recovery action.
     ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!gate && !xoc_gate && !soft_gate) || !c.stock_writable || hold);
-    if (ImGui::Button(stock_label, ImVec2(verbose ? -1 : u(80), 0))) { action.operation = Command::Operation::stock; commands.push_back(action); }
+    if (ImGui::Button(stock_label, ImVec2(verbose ? -1 : button_width(stock_label, 80), 0))) { action.operation = Command::Operation::stock; commands.push_back(action); }
     if (!xoc_gate && !hold) flash_gate();
     ImGui::EndDisabled();
     hint(held_detail);

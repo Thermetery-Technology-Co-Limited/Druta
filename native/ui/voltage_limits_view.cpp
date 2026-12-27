@@ -11,6 +11,13 @@
 #include <cfloat>
 #include <cstdio>
 namespace druta::ui {
+namespace {
+// Classic's text boxes follow a value that came from the card or from Focused's boxes.
+void show_value(VoltageLimitsDraft& draft,std::optional<int64_t> value){
+ std::snprintf(draft.value_text.data(),draft.value_text.size(),"%s",value?(draft.key.kind==VoltageLimitKind::switch_delay?std::to_string(*value):voltage_limits_mv_text(*value)).c_str():"");draft.value_invalid=false;}
+void show_lower(VoltageLimitsDraft& draft,std::optional<int64_t> lower){
+ std::snprintf(draft.lower_text.data(),draft.lower_text.size(),"%s",lower?voltage_limits_mv_text(*lower).c_str():"");draft.lower_invalid=false;}
+}
 void sync_voltage_limits_view(VoltageLimitsViewState& state,const VoltageLimitsData* data,uint64_t generation){
  if(!state.initialized||state.generation!=generation){state={};state.initialized=true;state.generation=generation;}
  if(!data)return;
@@ -26,12 +33,10 @@ void sync_voltage_limits_view(VoltageLimitsViewState& state,const VoltageLimitsD
    if(!found->value_invalid&&!found->lower_invalid&&found->value==*found->sent_value&&(found->sent_lower||!row.lower||found->lower==*row.lower))found->dirty=false;
    found->expected_value=row.value;found->expected_lower=row.lower;found->sent_value.reset();found->sent_lower.reset();}
   // Sending a refused value again starts from the value shown now; a new one keeps its own start.
-  else if(found->dirty&&found->sent_value==found->value&&(!found->sent_lower||found->sent_lower==found->lower)&&!row.stale&&row.binding==found->binding){found->expected_value=row.value;found->expected_lower=row.lower;}
+  // "Fix both bounds" sends the upper value for both.
+  else if(found->dirty&&found->sent_value==found->value&&(!found->sent_lower||found->sent_lower==found->lower||found->sent_lower==found->value)&&!row.stale&&row.binding==found->binding){found->expected_value=row.value;found->expected_lower=row.lower;}
   if(!found->dirty){found->sent_value.reset();found->sent_lower.reset();found->value=row.value.value_or(0);found->lower=row.lower.value_or(0);found->binding=row.binding;found->expected_value=row.value;found->expected_lower=row.lower;
-   const bool delay=row.key.kind==VoltageLimitKind::switch_delay;
-   std::snprintf(found->value_text.data(),found->value_text.size(),"%s",row.value?(delay?std::to_string(*row.value):voltage_limits_mv_text(*row.value)).c_str():"");
-   std::snprintf(found->lower_text.data(),found->lower_text.size(),"%s",row.lower?voltage_limits_mv_text(*row.lower).c_str():"");
-   found->value_invalid=found->lower_invalid=false;}
+   show_value(*found,row.value);show_lower(*found,row.lower);}
  }
 }
 std::string voltage_limits_mv_text(int64_t value){
@@ -72,8 +77,8 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits(VoltageLimitsViewState& sta
    ImGui::Checkbox(tr_label("Include in saved profile"),&draft->include);
    const bool ready=!busy&&unlocked&&row.writable&&row.value&&!(data->recovery_pending);
    ImGui::BeginDisabled(!ready);ImGui::SetNextItemWidth(180);
-   if(ImGui::InputScalar(row.key.kind==VoltageLimitKind::switch_delay?tr("Delay (us)"):tr("Upper / constant (uV)"),ImGuiDataType_S64,&draft->value))draft->dirty=true;
-   if(row.key.kind==VoltageLimitKind::rel){ImGui::SetNextItemWidth(180);if(ImGui::InputScalar(tr_label("Lower (uV)"),ImGuiDataType_S64,&draft->lower))draft->dirty=true;}
+   if(ImGui::InputScalar(row.key.kind==VoltageLimitKind::switch_delay?tr("Delay (us)"):tr("Upper / constant (uV)"),ImGuiDataType_S64,&draft->value)){draft->dirty=true;show_value(*draft,draft->value);}
+   if(row.key.kind==VoltageLimitKind::rel){ImGui::SetNextItemWidth(180);if(ImGui::InputScalar(tr_label("Lower (uV)"),ImGuiDataType_S64,&draft->lower)){draft->dirty=true;show_lower(*draft,draft->lower);}}
    const auto request=[&](bool lower){VoltageLimitRequest r;r.key=row.key;r.value=draft->value;if(lower)r.lower=draft->lower;r.binding=draft->binding;r.expected_value=draft->expected_value;r.expected_lower=draft->expected_lower;return r;};
    // The hold refuses these buttons only; the inputs above stay editable.
    ImGui::BeginDisabled(hold!=nullptr);
@@ -112,7 +117,7 @@ std::optional<int64_t> parse_us(const char* text){
  int64_t value=0;for(;n<=end;++n){if(s[n]<'0'||s[n]>'9'||value>INT64_MAX/10-9)return {};value=value*10+(s[n]-'0');}return negative?-value:value;
 }
 void readback_box(const std::string& text,float height){
- ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(height)),ImGuiInputTextFlags_ReadOnly);}
+ readonly_text_box("##readback",text,ImVec2(-FLT_MIN,classic_px(height)));}
 // Selector names as registry_panel.py builds them: "NVVDD (rail 0)" for REL bounds,
 // "NVVDD (rail 0) OV constant" for constants, "1: LOGIC / DEFAULT" for devices. The
 // domain and operation names are the voltage_device_runtime.py enum labels.

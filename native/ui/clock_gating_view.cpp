@@ -65,7 +65,7 @@ std::vector<ClockGatingIntent> draw_clock_gating(ClockGatingViewState& state,con
 }
 namespace {
 void readback_box(const std::string& text,float height){
- ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(height)),ImGuiInputTextFlags_ReadOnly);}
+ readonly_text_box("##readback",text,ImVec2(-FLT_MIN,classic_px(height)));}
 std::string hex64(uint64_t value){char text[32];std::snprintf(text,sizeof(text),"0x%016llX",static_cast<unsigned long long>(value));return text;}
 bool read_ok(const ClockGatingState& s){return !s.binding.empty()&&s.availability==VoltagePolicyAvailability::available&&!s.stale;}
 }

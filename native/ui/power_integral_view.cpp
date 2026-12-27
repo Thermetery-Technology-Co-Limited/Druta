@@ -151,9 +151,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         ImGui::BeginDisabled(context.busy||!context.connected||!context.unlocked||!data.current||selection.empty()||!valid||recovery||data.profile_recovery_pending);
         if(ImGui::Button(tr_label("Apply selected bounds"))){
             profile_emit(PowerIntegralAction::apply_profile);
-            for(const auto& r:requests){const size_t i=r.field==PowerIntegralField::lower?0:1;
-                if(std::any_of(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& l){return l.policy==r.policy&&l.field==r.field;}))state.loaded_sent[r.policy][i]=static_cast<uint16_t>(r.raw);
-                else state.dirty[r.policy][i]=false;}
+            for(const auto& r:requests)state.loaded_sent[r.policy][r.field==PowerIntegralField::lower?0:1]=static_cast<uint16_t>(r.raw);
         }ImGui::EndDisabled();
         ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_undo_available);if(ImGui::Button(tr_label("Undo selected profile")))profile_emit(PowerIntegralAction::undo_profile);ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(context.busy||!context.unlocked||!data.profile_recovery_pending);if(ImGui::Button(tr_label("Recover selected profile")))profile_emit(PowerIntegralAction::recover_profile);ImGui::EndDisabled();
@@ -222,7 +220,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         if(recovery)ImGui::TextUnformatted(tr("An uncertain or replaced field needs Undo / Restore recovery before further edits."));
         ImGui::PopTextWrapPos();
         const std::string readback=selected&&(selected->available||selected->compact_defaults)?power_integral_readback_text(*selected):std::string();
-        ImGui::InputTextMultiline("##readback",const_cast<char*>(readback.c_str()),readback.size()+1,ImVec2(-FLT_MIN,classic_px(100)),ImGuiInputTextFlags_ReadOnly);
+        readonly_text_box("##readback",readback,ImVec2(-FLT_MIN,classic_px(100)));
         // Native extras (Undo/profile scope): kept reachable in one closed subsection.
         if(ClassicSection extras{tr_label("Undo, recovery and profiles##feedback"),1}) {
             if(selected){ImGui::PushID(static_cast<int>(selected->policy));

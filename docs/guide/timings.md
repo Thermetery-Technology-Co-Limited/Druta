@@ -55,8 +55,9 @@ Timings belong to a memory clock. At idle they are much smaller and useless for
 tuning, so read them at P0:
 
 - **Read memory timings (will hold P0)** takes a V/F hold, waits for the full
-  memory clock, reads and keeps the hold. If no hold is possible it runs a small
-  CUDA copy load and reads while it runs.
+  memory clock, reads and then releases that hold. If no hold is possible it runs
+  a small CUDA copy load and reads while it runs. To write afterwards, keep the
+  card at P0 yourself, for example with Ctrl+H.
 - **Re-read timings** reads again at the present state, for a check after a write.
 - **Auto-capture at P0** reads once whenever the card reaches a stable P0 by
   itself, at most every 30 seconds. It never starts a load or a hold.

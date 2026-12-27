@@ -141,7 +141,7 @@ bool draw_power_relationships(const PowerWeightsData* data,bool busy,bool connec
  ImGui::PopTextWrapPos();
  ImGui::BeginDisabled(busy||!connected);const bool read=ImGui::Button(tr_label("Read relationships"));ImGui::EndDisabled();
  const auto text=power_relationships_text(data);
- ImGui::InputTextMultiline("##relationships",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(180)),ImGuiInputTextFlags_ReadOnly);
+ readonly_text_box("##relationships",text,ImVec2(-FLT_MIN,classic_px(180)));
  ImGui::PopID();return read;
 }
 std::vector<PowerWeightsIntent> draw_power_weights(PowerWeightsViewState& view,const PowerWeightsData* data,uint64_t generation,bool busy,bool classic,bool unlocked,bool connected){

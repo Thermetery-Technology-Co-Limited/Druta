@@ -75,7 +75,7 @@ bool draw_power_arbitration(const PowerArbitrationModel& model,bool classic,cons
         ImGui::PopTextWrapPos();
         const bool refresh=ImGui::Button(tr_label("Read arbitration"));
         const std::string text=power_arbitration_text(model,slot);
-        ImGui::InputTextMultiline("##readback",const_cast<char*>(text.c_str()),text.size()+1,ImVec2(-FLT_MIN,classic_px(260)),ImGuiInputTextFlags_ReadOnly);
+        readonly_text_box("##readback",text,ImVec2(-FLT_MIN,classic_px(260)));
         ImGui::PopID();return refresh;
     }
     ImGui::PushID("power-arbitration");

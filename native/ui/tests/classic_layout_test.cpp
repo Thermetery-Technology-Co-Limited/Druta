@@ -5,6 +5,7 @@
 #include "session.h"
 #include "vendor/json/json.hpp"
 #include "classic_layout.h"
+#include "classic_section.h"
 #include "../window_placement.h"
 #include "imgui_internal.h"
 #include "implot.h"
@@ -345,6 +346,31 @@ void focused_window_placement() {
         fit_both.right == work.right && fit_both.bottom == work.bottom,
         "a default window larger than the work area fits both dimensions on a negative-origin monitor");
 }
+void shrinking_readonly_text() {
+    const auto draw = [](const std::string& text) {
+        ImGui::NewFrame(); ImGui::SetNextWindowSize({400, 300}); ImGui::Begin("readonly-host");
+        readonly_text_box("##box", text, {-1, 100}); ImGui::End(); ImGui::Render();
+    };
+    std::string lines; for (int i = 0; i < 80; ++i) lines += "a line of the log\n";
+    draw(lines);
+    const ImGuiID id = ImGui::FindWindowByName("readonly-host")->GetID("##box");
+    ImGui::ActivateItemByID(id); draw(lines); draw(lines);
+    auto* text = ImGui::GetInputTextState(id);
+    check(text && ImGui::GetActiveID() == id && text->TextLen == static_cast<int>(lines.size()), "the read-only box is active");
+    ImGuiWindow* box = nullptr;
+    for (auto* w : ImGui::GetCurrentContext()->Windows) if (w->ChildId == id) box = w;
+    check(box != nullptr, "the read-only box has its own window");
+    if (!text || !box) return;
+    text->SetSelection(0, text->TextLen);
+    // Its scrollbar is dragged while the text gets shorter.
+    const ImVec2 grab = ImGui::GetWindowScrollbarRect(box, ImGuiAxis_Y).Min;
+    ImGui::GetIO().AddMousePosEvent(grab.x + 4, grab.y + 4); draw(lines);
+    ImGui::GetIO().AddMouseButtonEvent(0, true); draw(lines);
+    check(ImGui::GetActiveID() == ImGui::GetWindowScrollbarID(box, ImGuiAxis_Y), "the box's scrollbar is held");
+    draw("short");
+    check(text->TextLen <= 5 && text->GetSelectionEnd() <= 5, "a shorter text is not read past its end");
+    ImGui::GetIO().AddMouseButtonEvent(0, false); ImGui::ClearActiveID(); draw("short");
+}
 }
 int main() {
     ImGui::CreateContext(); ImPlot::CreateContext();
@@ -360,7 +386,7 @@ int main() {
         layout(float(classic_minimum_client_width(dpi)), dpi, true, 800);
     apply_theme(1);
     gate_row(1); gate_row(1.5f); gate_row_spacing(1); gate_row_spacing(1.5f); default_window_placement();
-    focused_window_placement();
+    focused_window_placement(); shrinking_readonly_text();
     ImPlot::DestroyContext(); ImGui::DestroyContext();
     std::printf("UI geometry: %d failures\n", failures);
     return failures ? 1 : 0;

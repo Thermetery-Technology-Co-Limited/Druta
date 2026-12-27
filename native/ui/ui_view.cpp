@@ -2045,7 +2045,6 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
     const float banner_height = ImGui::GetItemRectSize().y;
 
     if (!points.empty()) {
-        const auto selected = std::find_if(points.begin(), points.end(), [&](const auto& point) { return point.idx == state.selected_curve_point; });
         ImGui::AlignTextToFramePadding(); ImGui::TextUnformatted(tr("selected")); ImGui::SameLine();
         int shown = static_cast<int>(state.selected_curve_point);
         ImGui::SetNextItemWidth(classic_px(110));
@@ -2118,6 +2117,8 @@ void classic_curve_workspace(ViewState& state, bool embedded) {
         ImGui::EndDisabled();
         if (hold) classic_tooltip(hold);
         ImGui::PopStyleColor(4);
+        // Looked up after the buttons: an edit or a revert replaces the points.
+        const auto selected = std::find_if(points.begin(), points.end(), [&](const auto& point) { return point.idx == state.selected_curve_point; });
         if (selected != points.end()) {
             // 1.9.1 vf_sel_info: mono in its TEXT colour.
             push_classic_mono(); ImGui::PushStyleColor(ImGuiCol_Text, py_text);
@@ -3732,8 +3733,7 @@ void classic_log(const ViewState& state) {
     if (text.empty()) text = all = tr("No tuning actions in this session.");
     const float height = curve_log_height(classic_curve_share_height(), classic_px(90));
     push_classic_mono();
-    ImGui::InputTextMultiline("##classic-log", text.data(), text.size() + 1,
-        ImVec2(-1, height), ImGuiInputTextFlags_ReadOnly);
+    readonly_text_box("##classic-log",text,ImVec2(-1, height));
     ImGui::PopFont();
     if (ImGui::BeginPopupContextItem("classic-log-menu")) {
         if (ImGui::MenuItem(tr("Copy log"))) ImGui::SetClipboardText(all.c_str());

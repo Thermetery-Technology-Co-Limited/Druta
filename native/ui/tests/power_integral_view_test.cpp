@@ -149,7 +149,11 @@ void run(){
         after.percent[3][1]=150;after.dirty[3][1]=true;auto edit=press(after,applied,c,"Apply now",1,true);
         check(edit.size()==1&&edit[0].raw==6144&&edit[0].expected==5000,"an edit after a profile starts from the applied value");
         frame(after,applied,c,true);after.percent[3][1]=160;after.dirty[3][1]=true;
-        check(press(after,applied,c,"Apply selected bounds",-1,true).size()==1&&!after.dirty[3][1],"a group apply ends its drafts");
+        check(press(after,applied,c,"Apply selected bounds",-1,true).size()==1,"a group applies without a loaded profile");
+        frame(after,applied,c,true);check(after.dirty[3][1]&&after.percent[3][1]==160,"a refused group apply keeps the typed value");
+        applied.rows[0].upper=4800;frame(after,applied,c,true);auto again=press(after,applied,c,"Apply selected bounds",-1,true);
+        check(again.size()==1&&again[0].requests.size()==1&&again[0].requests[0].expected==4800,"sent again, it starts from the value shown now");
+        applied.rows[0].upper=6554;frame(after,applied,c,true);check(!after.dirty[3][1],"a group apply ends its drafts once it reads back");
     }
     ++c.generation;frame(v,d,c,true);check(!v.loaded_document&&!v.included[3][1]&&v.status.empty(),"generation change clears staged document/selection/status");
 }
