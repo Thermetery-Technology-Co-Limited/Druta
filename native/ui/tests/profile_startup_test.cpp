@@ -64,7 +64,7 @@ struct FakeBackend : IBackend {
             return done;
         }
         CHECK(c.operation == Command::Operation::apply_catalog_profile);
-        CHECK(c.catalog_profile && *c.catalog_profile == expected && c.annotation_snapshot);
+        CHECK(c.catalog_profile && *c.catalog_profile == expected && c.unattended && c.annotation_snapshot);
         ++actions;
         SetEvent(entered);
         CHECK(WaitForSingleObject(proceed,3000) == WAIT_OBJECT_0);

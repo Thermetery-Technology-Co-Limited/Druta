@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "quick_profiles.h"
+#include "file_update_lock.h"
 #include "python_full_profile.h"
 #include <set>
 #include <windows.h>
@@ -14,30 +15,6 @@ bool available(const ProfileLibraryEntry& entry) {
     return !entry.autosave && !entry.id.empty() && entry.error.empty() && entry.document && entry.description.valid;
 }
 
-// Druta can have one window per adapter. Serialize the read-modify-write so
-// changing one slot cannot discard another window's completed assignment.
-class AssignmentLock {
-    HANDLE handle_;
-public:
-    explicit AssignmentLock(const std::wstring& path) {
-        const auto parent = std::filesystem::path(path).parent_path();
-        if (!parent.empty()) std::filesystem::create_directories(parent);
-        const auto filename = path + L".lock";
-        for (unsigned attempt = 0; ; ++attempt) {
-            handle_ = CreateFileW(filename.c_str(), GENERIC_WRITE | DELETE, 0, nullptr,
-                                  OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-            if (handle_ != INVALID_HANDLE_VALUE) break;
-            const auto error = GetLastError();
-            if (error != ERROR_SHARING_VIOLATION)
-                throw std::runtime_error("Cannot lock quick profile settings (Windows error " + std::to_string(error) + ")");
-            if (attempt == 8) throw std::runtime_error("Another Druta window is updating quick profiles. Try again.");
-            Sleep(10);
-        }
-    }
-    ~AssignmentLock() { CloseHandle(handle_); }
-    AssignmentLock(const AssignmentLock&) = delete;
-    AssignmentLock& operator=(const AssignmentLock&) = delete;
-};
 struct QuickSettings {
     QuickProfileSlots slots;
     ProfileJson document = {{"version", 1}};
@@ -200,7 +177,7 @@ ToolbarProfileSaveResult save_toolbar_profile(const ProfileLibraryDirectory& nat
 
     // Use the same lock as quick-slot assignment, from the last slot check through
     // the file commit and pin. A failed capture or stale request cannot move a slot.
-    std::optional<AssignmentLock> slot_lock;
+    std::optional<FileUpdateLock> slot_lock;
     QuickSettings quick;
     if (request.slot) {
         slot_lock.emplace(settings);
@@ -236,14 +213,14 @@ std::wstring quick_profile_settings_path() {
 QuickProfileSlots load_quick_profiles(const std::wstring& path, const std::vector<ProfileLibraryEntry>& library) {
     auto settings = read_settings(path);
     if (!fill_empty_slots(settings.slots, library)) return settings.slots;
-    AssignmentLock lock(path);
+    FileUpdateLock lock(path);
     settings = read_settings(path);
     if (fill_empty_slots(settings.slots, library)) write_settings(path, settings);
     return settings.slots;
 }
 
 QuickProfileSlots remember_toolbar_save_preferences(const std::wstring& path, const ToolbarSavePreferenceChange& change) {
-    AssignmentLock lock(path);
+    FileUpdateLock lock(path);
     auto settings = read_settings(path);
     if ((change.scope && change.scope != settings.slots.save_scope) ||
         (change.destination_changed && change.slot != settings.slots.save_slot)) {
@@ -261,7 +238,7 @@ QuickProfileSlots assign_quick_profile(const std::wstring& path, const std::vect
         }))
         throw std::runtime_error("Choose an available named profile");
 
-    AssignmentLock lock(path);
+    FileUpdateLock lock(path);
     auto settings = read_settings(path);
     fill_empty_slots(settings.slots, library);
     set_slot(settings.slots, slot, profile_id);

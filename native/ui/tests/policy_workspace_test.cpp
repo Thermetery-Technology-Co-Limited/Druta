@@ -1,7 +1,10 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "policy_workspace.h"
+#include "profile_io.h"
 #include <cstdio>
+#include <filesystem>
+#include <process.h>
 using namespace druta::ui;
 int failures=0;void check(bool v,const char* s){if(!v){++failures;std::printf("FAIL: %s\n",s);}}
 int main(){
@@ -28,5 +31,17 @@ int main(){
  auto duplicate=preview_policy_max(s,{p.key,p.key});check(!duplicate.document,"duplicate selection refused");
  auto invalid=s;invalid.entries[0].high=-1;check(!preview_policy_max(invalid,{p.key}).document,"invalid bounds refused");
  auto foreign=s;foreign.target.uuid="GPU-replacement";bool rejected=false;try{plan_scoped_profile(*preview.document,foreign);}catch(...){rejected=true;}check(rejected,"worker preflight binds reviewed document to current target");
+ {// Two windows save to the same file: each keeps the other's labels.
+  const auto dir=std::filesystem::temp_directory_path()/("druta-labels-"+std::to_string(_getpid()));const auto file=(dir/"new"/"labels.json").wstring();
+  ScopedTarget card2{"GPU-second","0000:0a:00.0"};PolicyAnnotations first,second;
+  first.set(s.target,p,"PCIE 8pin");save_policy_annotations(file,first);
+  second.set(card2,p,"12VHPWR/12V-2x6");save_policy_annotations(file,second);
+  check(second.get(s.target,p)=="PCIE 8pin","a save takes in the other window's labels");
+  auto changed_doc=read_profile(file);changed_doc["future"]=7;write_profile(file,changed_doc);
+  second.set(s.target,p,"slot");save_policy_annotations(file,second);
+  first.set(s.target,paired,"other row");save_policy_annotations(file,first);
+  const PolicyAnnotations restarted(read_profile(file));
+  check(restarted.get(s.target,p)=="slot"&&restarted.get(s.target,paired)=="other row"&&restarted.get(card2,p)=="12VHPWR/12V-2x6"&&restarted.document()["annotations"].size()==3&&restarted.document()["future"]==7,"only the labels edited here change");
+  std::filesystem::remove_all(dir);}
  std::printf("Policy workspace: %d failures\n",failures);return failures?1:0;
 }

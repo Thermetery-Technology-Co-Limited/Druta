@@ -21,8 +21,13 @@ public:
     // Applies only to fresh, uniquely identified rows of the same reported channel.
     void set_channel(const ScopedSnapshot&,const ScopedKey&,const std::string&);
     const ProfileJson& document() const {return document_;}
-private: ProfileJson document_;std::map<std::string,uint64_t> revisions_;uint64_t next_revision_=0;
+    // Puts the labels changed since the last load or save into `stored`, the file as it is
+    // now, and continues from the result: another window's labels stay.
+    void merge_into(ProfileJson stored);
+private: ProfileJson document_,saved_;std::map<std::string,uint64_t> revisions_;uint64_t next_revision_=0;
 };
+// Merges and writes under a lock. On failure the file and the labels stay as they were.
+void save_policy_annotations(const std::wstring& path,PolicyAnnotations&);
 enum class PolicyCurrentBand { white,yellow,red,crimson };
 struct PolicyCurrentDisplay {double amps=0;uint32_t divisor=1;bool even_split=false;PolicyCurrentBand band=PolicyCurrentBand::white;};
 // Input is observed amperes, not a requested policy limit.

@@ -349,6 +349,7 @@ std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool h
         Command command;
         command.operation = Command::Operation::apply_catalog_profile;
         command.catalog_profile = std::make_shared<const ProfileJson>(profile_->document);
+        command.unattended = true;
         command.annotation_snapshot = std::make_shared<const PolicyAnnotations>(annotations);
         if (session.submit(std::move(command),current->generation,true)) {
             actions_ = current->completed_actions;

@@ -257,6 +257,7 @@ struct Command {
     std::wstring profile_path;
     std::shared_ptr<const ScopedProfileRequest> scoped_profile;
     std::shared_ptr<const ProfileJson> catalog_profile;
+    bool unattended = false;  // the sign-in profile: nothing is written without a complete Undo point on disk
     std::shared_ptr<const ExpertRequest> expert;
     // Immutable UI-owned display metadata snapshot; never a tuning request.
     std::shared_ptr<const PolicyAnnotations> annotation_snapshot;

@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "policy_workspace.h"
+#include "file_update_lock.h"
+#include "profile_io.h"
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
@@ -25,7 +27,29 @@ bool matches(const ProfileJson& v,const ScopedTarget& t,const ScopedCurrent& r){
 size_t policy_label_codepoints(const std::string& text){return decode_label(text).size();}
 void validate_policy_label(const std::string& text){if(policy_label_codepoints(text)>80)throw std::runtime_error("Policy label exceeds 80 Unicode characters");}
 std::string normalize_policy_label(const std::string& text,bool truncate){const auto runes=decode_label(text);size_t first=0,last=runes.size();while(first<last&&whitespace(runes[first].value))++first;while(last>first&&whitespace(runes[last-1].value))--last;if(last-first>80){if(!truncate)throw std::runtime_error("Policy label exceeds 80 Unicode characters");last=first+80;}return first==last?std::string{}:text.substr(runes[first].begin,runes[last-1].end-runes[first].begin);}
-PolicyAnnotations::PolicyAnnotations(ProfileJson doc):document_(std::move(doc)){if(!document_.is_object())throw std::runtime_error("Annotation document must be an object");}
+PolicyAnnotations::PolicyAnnotations(ProfileJson doc):document_(std::move(doc)){if(!document_.is_object())throw std::runtime_error("Annotation document must be an object");saved_=document_;}
+void PolicyAnnotations::merge_into(ProfileJson stored){
+ if(!stored.is_object())throw std::runtime_error("Annotation document must be an object");
+ const auto rows=[](const ProfileJson& doc){const auto found=doc.find("annotations");if(found==doc.end())return ProfileJson(ProfileJson::array());if(!found->is_array())throw std::runtime_error("Unknown annotation schema; document preserved");return *found;};
+ const auto before=rows(saved_);auto items=rows(stored);
+ const auto same=[](const ProfileJson& a,const ProfileJson& b){
+  const auto equal=[&](const char* key){return a.contains(key)&&b.contains(key)&&a[key]==b[key];};
+  if(!a.is_object()||!b.is_object()||!equal("uuid")||!equal("slot")||!equal("policy"))return false;
+  const auto channel=[](const ProfileJson& v){return v.contains("channel")&&v.contains("type");};
+  return channel(a)&&channel(b)?equal("channel")&&equal("type"):equal("binding");};
+ for(const auto& row:rows(document_)){
+  if(std::find(before.begin(),before.end(),row)!=before.end())continue;
+  const auto found=std::find_if(items.begin(),items.end(),[&](const auto& v){return same(v,row);});
+  if(found==items.end())items.push_back(row);else for(auto field=row.begin();field!=row.end();++field)(*found)[field.key()]=field.value();
+ }
+ if(stored.contains("annotations")||!items.empty())stored["annotations"]=std::move(items);
+ document_=stored;saved_=std::move(stored);
+}
+void save_policy_annotations(const std::wstring& path,PolicyAnnotations& notes){
+ const FileUpdateLock lock(path);auto merged=notes;
+ merged.merge_into(std::filesystem::exists(path)?read_profile(path):notes.document());
+ write_profile(path,merged.document());notes=std::move(merged);
+}
 std::string PolicyAnnotations::get(const ScopedTarget& t,const ScopedCurrent& r)const{
  if(!valid(t,r)||!document_.contains("annotations")||!document_["annotations"].is_array())return {};
  for(const auto& v:document_["annotations"])if(matches(v,t,r)&&v.contains("label")&&v["label"].is_string())return v["label"].get<std::string>();return {};

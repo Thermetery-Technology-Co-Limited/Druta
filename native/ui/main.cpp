@@ -504,9 +504,7 @@ struct App {
         view.save_policy_annotations=false;view.policy_workspace.annotations_dirty=true;
         try {
             if(!policy_notes_writable||policy_notes_path.empty())throw std::runtime_error("Existing annotations could not be loaded; the file is preserved");
-            const auto parent=policy_notes_path.substr(0,policy_notes_path.find_last_of(L"\\/"));
-            if(!CreateDirectoryW(parent.c_str(),nullptr)&&GetLastError()!=ERROR_ALREADY_EXISTS)throw std::runtime_error("Could not create the annotation directory");
-            druta::ui::write_profile(policy_notes_path,view.policy_annotations.document());
+            druta::ui::save_policy_annotations(policy_notes_path,view.policy_annotations);
             view.policy_workspace.annotations_dirty=false;view.policy_workspace.annotations_save_failed=false;
             view.policy_workspace.status="Policy labels saved; tuning requests are unchanged.";
         }catch(const std::exception& e){view.policy_workspace.annotations_save_failed=true;view.policy_workspace.status=std::string("Labels are visible but unsaved. Retry saving labels: ")+e.what();}

@@ -3022,7 +3022,7 @@ class Client final : public IBackend {
                 for(const auto& t:info.targets)if(t=="power:board")return 0;
                 for(const auto& t:info.targets)if(t.compare(0,13,"power:policy:")==0)return 20;return 10;};return rank(a)<rank(b);});
             const bool full_origin=std::any_of(loaded.begin(),loaded.end(),[](const auto& c){return is_python_full_profile(c.document);});
-            HistoryScope history(*this,"load-profile",[this,&loaded,&cmd,full_origin]{return full_origin?capture_full_document(cmd):history_components(loaded);},!full_origin);
+            HistoryScope history(*this,"load-profile",[this,&loaded,&cmd,full_origin]{return full_origin?capture_full_document(cmd):history_components(loaded);},!full_origin||cmd.unattended);
             // Capture selected timing history before entering the helper commit pin.
             if(std::any_of(plans.begin(),plans.end(),[](const auto& p){return p.timing&&!p.timing->no_change;})){ensure_timing_backup(false);before_history("load-profile",[]{return ProfileJson();});}
             auto aggregate=std::make_unique<Undo>();aggregate->control=ControlId::count;aggregate->timing_memory_group=timing_memory;remember(*aggregate);aggregate_index=undo_.size()-1;grouped=true;catalog_grouping_=true;catalog_memory_guard_=freeze_memory;
