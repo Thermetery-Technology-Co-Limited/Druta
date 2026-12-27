@@ -318,6 +318,11 @@ void verification(){
     std::strcpy(f.id.uuid,"GPU-replaced");check(!s.verify(issued).ok&&s.data().profile_recovery_pending&&f.sets==writes,"fresh identity mismatch preserves recovery");
     std::strcpy(f.id.uuid,"GPU-alternate-policy");f.fail_set_at=0;check(s.recover_profile().ok,"verification retained usable recovery receipt");
 }
+void preview_message(){
+    Fake f;PowerIntegralService s(api(),f.gpu(),f.id);const auto data=s.read();auto bad=staged(data,0,PowerIntegralField::upper,1);
+    check(!s.preview({bad}).ok&&s.data().message.find("inverted")!=std::string::npos,"a refused preview names its reason");
+    const auto good=s.preview({staged(data,0,PowerIntegralField::upper,6000)});check(good.ok&&s.data().message==good.message,"a later good preview replaces it");
+}
 void preview_recovery_gates(){
     Fake f;PowerIntegralService s(api(),f.gpu(),f.id);auto data=s.read();
     auto selected=staged(data,1,PowerIntegralField::upper,6000);f.fail_set_at=1;
@@ -364,4 +369,4 @@ void history_boundary(){
     refused=service.apply(one);check(!refused.ok&&!refused.may_have_changed&&f.sets==8&&!service.has_undo(),"batch history failure precedes ownership and SET");
     int journals=0;check(service.apply(one,[&](const auto&){++journals;}).ok&&journals==1&&f.sets==9,"external profile journal retains its own capture boundary");
 }
-int main(){legacy_defaults();compact_defaults(5392);compact_defaults(5520);compact_defaults(7724,false,true);compact_defaults(7724);compact_defaults(8236);compact_defaults(8620);compact_defaults(8620,true);compact_defaults(8632);normal();status_readback();qualification();bounds();failures_and_recovery();profiles();verification();preview_recovery_gates();batch_failure();history_boundary();std::printf("Power integral service: %d failures\n",failures);return failures?1:0;}
+int main(){preview_message();legacy_defaults();compact_defaults(5392);compact_defaults(5520);compact_defaults(7724,false,true);compact_defaults(7724);compact_defaults(8236);compact_defaults(8620);compact_defaults(8620,true);compact_defaults(8632);normal();status_readback();qualification();bounds();failures_and_recovery();profiles();verification();preview_recovery_gates();batch_failure();history_boundary();std::printf("Power integral service: %d failures\n",failures);return failures?1:0;}

@@ -258,7 +258,7 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     // Python keeps the rail-limit Initial and the XOC rows' Stock/Zero enabled
     // whatever the gate: restoring the first-read value is the recovery action.
     ImGui::BeginDisabled(!ready(snapshot) || !unlocked || (!gate && !xoc_gate && !soft_gate) || !c.stock_writable || hold);
-    if (ImGui::Button(stock_label, ImVec2(verbose ? -1 : button_width(stock_label, 80), 0))) { action.operation = Command::Operation::stock; commands.push_back(action); }
+    if (ImGui::Button(stock_label, ImVec2(verbose ? -1 : button_width(stock_label, 80), 0))) { action.operation = Command::Operation::stock; commands.push_back(action); d.dirty = false; }
     if (!xoc_gate && !hold) flash_gate();
     ImGui::EndDisabled();
     hint(held_detail);

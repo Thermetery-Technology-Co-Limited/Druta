@@ -7,7 +7,7 @@
 #include <algorithm>
 using namespace druta::ui;
 namespace {
-unsigned checks=0;int sets=0,fail_at=0,read_failures=0,locks=0;bool no_dispatch=false,corrupt_unknown=false;VoltageOffsetSnapshot snapshot;dc_gpu_identity identity{};
+unsigned checks=0;int sets=0,fail_at=0,refuse_at=0,read_failures=0,locks=0;bool no_dispatch=false,corrupt_unknown=false;VoltageOffsetSnapshot snapshot;dc_gpu_identity identity{};
 #define CHECK(x) do{++checks;if(!(x)){std::fprintf(stderr,"%d: %s\n",__LINE__,#x);std::abort();}}while(false)
 void put32(std::vector<uint8_t>& b,size_t at,uint32_t value){std::memcpy(b.data()+at,&value,4);}
 uint32_t get32(const uint8_t* p){uint32_t value;std::memcpy(&value,p,4);return value;}
@@ -21,6 +21,7 @@ dc_status DC_CALL transport(dc_gpu*,dc_rm_transport* out,dc_error*){out->capture
 dc_status DC_CALL escape(dc_gpu*,uint8_t* raw,size_t size,const dc_escape_fields*,int32_t* nt,dc_error*){
  auto* packet=reinterpret_cast<uint32_t*>(raw);CHECK(packet[14]==0x2080e0b7&&packet[15]==0x100408&&size==68+0x100408);if(no_dispatch)return DC_E_UNAVAILABLE;
  ++sets;auto* payload=raw+68;uint32_t selected=8192;for(uint32_t i=0;i<8192;++i)if(payload[4+i/8]&(1u<<(i%8))){CHECK(selected==8192);selected=i;}CHECK(selected<8192);
+ if(sets==refuse_at){packet[11]=1;packet[16]=86;return DC_OK;}
  const size_t at=0x408+selected*0x80;float f;std::memcpy(&f,payload+at+4,4);const auto prior=value(selected);const auto wanted=static_cast<int64_t>(f);
  auto expected=snapshot.equations.control;for(const auto offset:{4u,8u,16u})number(expected,at+offset,wanted);std::fill_n(expected.begin()+4,1024,uint8_t{0});expected[4+selected/8]=uint8_t(1u<<(selected%8));CHECK(std::equal(expected.begin(),expected.end(),payload));
  for(const auto offset:{4u,8u,16u})number(snapshot.equations.control,at+offset,wanted);
@@ -28,7 +29,7 @@ dc_status DC_CALL escape(dc_gpu*,uint8_t* raw,size_t size,const dc_escape_fields
   if(snapshot.retained.boost_percent.value_or(0)!=0&&(head.role==VbiosVoltageRole::rel||head.role==VbiosVoltageRole::alt))for(auto& peer:snapshot.retained.rails)if(peer.present){peer.policy[0]+=123;peer.policy[4]+=11;peer.boost_uv+=1;}}
  if(corrupt_unknown)snapshot.equations.control[0x600]^=1;packet[11]=1;*nt=sets==fail_at?1:0;return DC_OK;
 }
-void reset(){snapshot={};identity={};sets=fail_at=read_failures=locks=0;no_dispatch=corrupt_unknown=false;identity.size=sizeof(identity);std::strcpy(identity.slot,"0000:5a:00.0");std::strcpy(identity.uuid,"GPU-signed-other");identity.nvapi_ok=identity.nvapi_selected=1;identity.nvapi_handle=42;identity.nvapi_devid=0x4567;identity.nvapi_subsys=0xaabbccdd;
+void reset(){snapshot={};identity={};sets=fail_at=refuse_at=read_failures=locks=0;no_dispatch=corrupt_unknown=false;identity.size=sizeof(identity);std::strcpy(identity.slot,"0000:5a:00.0");std::strcpy(identity.uuid,"GPU-signed-other");identity.nvapi_ok=identity.nvapi_selected=1;identity.nvapi_handle=42;identity.nvapi_devid=0x4567;identity.nvapi_subsys=0xaabbccdd;
  auto& target=snapshot.scaffold.target;target.size=sizeof(target);std::strcpy(target.slot,identity.slot);target.handle=42;target.architecture=7;target.device_id=identity.nvapi_devid;target.subsystem_id=identity.nvapi_subsys;snapshot.equations.target=snapshot.retained.target=target;
  snapshot.scaffold.receipt_binding=std::string(64,'a');snapshot.scaffold.image_sha256=snapshot.retained.image_sha256=std::string(64,'b');snapshot.retained.retained_requests_qualified=true;snapshot.retained.policy_identity={1,2,3};snapshot.retained.rail_requests={4,5};snapshot.retained.clock_requests={6,7};snapshot.retained.boost_percent=0;
  snapshot.retained.rails[0].present=true;snapshot.retained.rails[0].availability=VoltagePolicyAvailability::available;snapshot.retained.rails[0].policy={1000000,1020000,1200000,750000,1000000};snapshot.retained.rails[1].availability=VoltagePolicyAvailability::unsupported;
@@ -68,6 +69,12 @@ void unrelated_changes(){auto* gpu=reinterpret_cast<dc_gpu*>(1);
   const auto clocks=snapshot.retained.clock_requests;snapshot.retained.clock_requests={6,8};CHECK(clocks!=snapshot.retained.clock_requests);
   CHECK((failed?service.recover():service.undo()).ok&&value(7)==0&&!service.state().recovery_pending&&service.read().rows[1].writable);}
 }
+// Refused in full with nothing changed: nothing to recover, and the earlier Undo stays.
+void refusal(){reset();auto* gpu=reinterpret_cast<dc_gpu*>(1);VoltageOffsetsService service(api(),gpu,identity);CHECK(service.apply(request(service,0,-1000)).ok);
+ refuse_at=sets+1;auto result=service.apply(request(service,0,-2000));CHECK(!result.ok&&!result.may_have_changed&&value(6)==-1000&&!service.state().recovery_pending&&service.state().undo_available&&service.state().rows[0].writable);
+ refuse_at=sets+1;CHECK(!service.undo().ok&&value(6)==-1000&&!service.state().recovery_pending&&service.state().undo_available);
+ const auto first=request(service,0,-2000),second=request(service,1,10000);refuse_at=sets+2;result=service.apply_profile(service.preview({first,second}),{});
+ CHECK(!result.ok&&result.may_have_changed&&value(6)==-2000&&value(7)==0&&!service.state().recovery_pending);refuse_at=0;CHECK(service.undo().ok&&value(6)==-1000&&service.undo().ok&&value(6)==0);}
 void history_boundary(){reset();auto* gpu=reinterpret_cast<dc_gpu*>(1);VoltageOffsetsService service(api(),gpu,identity);int history=0;bool reject=false;service.set_history_callback([&]{++history;if(reject)throw std::runtime_error("history refused");});auto same=request(service,0,0);CHECK(service.apply(same).ok&&history==0&&sets==0);auto first=request(service,0,-1000);CHECK(service.apply(first).ok&&history==1&&sets==1);auto next=request(service,0,-2000);reject=true;CHECK(!service.apply(next).ok&&history==2&&sets==1&&service.state().undo_available);CHECK(service.undo().ok&&value(6)==0&&history==2);}
 }
-int main(){history_boundary();unrelated_changes();run();independent_cases();std::printf("Signed voltage offsets: %u checks passed\n",checks);return 0;}
+int main(){refusal();history_boundary();unrelated_changes();run();independent_cases();std::printf("Signed voltage offsets: %u checks passed\n",checks);return 0;}

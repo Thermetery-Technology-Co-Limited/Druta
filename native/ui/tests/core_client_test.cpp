@@ -2617,9 +2617,19 @@ int main() {
     has_msvdd = true; CHECK(ab->read(true).advanced_controls.size() == 5); dc.advanced = AdvancedId{AdvancedKind::msvdd, 5}; CHECK(ab->execute(dc).ok && rail_raw[1] == 12500); gate.enabled = false; CHECK(ab->execute(gate).ok); CHECK(!ab->execute(undo).ok); dc.operation = Command::Operation::stock; CHECK(ab->execute(dc).ok && rail_raw[1] == 0);
     gate.enabled = true; CHECK(ab->execute(gate).ok); domain_raw[1] = 30000; CHECK(ab->execute(save).ok); auto v2 = read_profile(path); CHECK(v2["version"] == 2 && v2["advanced"].is_array());
     gate.enabled = false; CHECK(ab->execute(gate).ok); int saved_adv_writes = advanced_writes, saved_mem_writes = writes; domain_raw[1] = 0;
-    // The saved zeros of the XOC-only offsets already hold, so they do not need XOC; a changed one does.
+    // The saved zeros of the XOC-only offsets already hold, so they do not need XOC. Going back to zero is
+    // Stock, which needs neither XOC nor a verified clock; any other change does.
     CHECK(ab->execute(load).ok && domain_raw[1] == 30000); CHECK(ab->execute(undo).ok && domain_raw[1] == 0);
-    saved_adv_writes = advanced_writes; domain_raw[2] = 10000; CHECK(!ab->execute(load).ok && advanced_writes == saved_adv_writes && writes == saved_mem_writes); domain_raw[2] = 0; gate.enabled = true; CHECK(ab->execute(gate).ok);
+    domain_raw[2] = 10000; CHECK(ab->execute(load).ok && domain_raw[1] == 30000 && domain_raw[2] == 0); domain_raw[1] = 0;
+    { auto later = create_core_backend_for_test(effect_api); CHECK(later->open("0000:02:00.0", error)); auto zeros = v2;
+      for (auto& entry : zeros["advanced"]) if (entry["kind"] == "clock_domain") entry["value"] = 0;
+      write_profile(path, zeros); domain_raw[5] = 10000; auto restored = later->execute(load); CHECK(restored.ok && domain_raw[5] == 0);
+      for (auto& entry : zeros["advanced"]) if (entry["domain"] == 5) entry["value"] = 10000;
+      write_profile(path, zeros); auto unverified = later->execute(load); CHECK(!unverified.ok && domain_raw[5] == 0 && unverified.message.find("Verify this clock offset") != std::string::npos);
+      later->close(); write_profile(path, v2); }
+    { auto wanted = v2; for (auto& entry : wanted["advanced"]) if (entry["kind"] == "clock_domain" && entry["domain"] == 2) entry["value"] = 10000;
+      write_profile(path, wanted); saved_adv_writes = advanced_writes; saved_mem_writes = writes; CHECK(!ab->execute(load).ok && advanced_writes == saved_adv_writes && writes == saved_mem_writes); write_profile(path, v2); }
+    gate.enabled = true; CHECK(ab->execute(gate).ok);
     domain_raw[1] = 0; CHECK(ab->execute(load).ok && domain_raw[1] == 30000); CHECK(ab->execute(undo).ok && domain_raw[1] == 0);
     py["tuning_action"] = {{"kind", "domain"}, {"index", 5}, {"value", 25000}}; write_profile(path, py); CHECK(ab->execute(load).ok && domain_raw[5] == 25000); CHECK(ab->execute(undo).ok && domain_raw[5] == 0);
     py["tuning_action"] = {{"kind", "rail_offset"}, {"index", nullptr}, {"value", 12500}}; write_profile(path, py); CHECK(ab->execute(load).ok && rail_raw[0] == 12500); CHECK(ab->execute(undo).ok && rail_raw[0] == 0);

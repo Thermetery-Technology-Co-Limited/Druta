@@ -15,7 +15,7 @@ namespace {
 using Family=ClockGatingFamily;using Mode=ClockGatingMode;using Bytes=std::vector<uint8_t>;
 dc_gpu_identity device{};uint32_t generation=10;uint32_t native_arch=0x1B0,native_impl=5,parent=0x5678,next_id=0x60000001;uint64_t supported=7,eligible=7;
 uint32_t link_cap=9;uint32_t pcie_target=1,pcie_gpu=1,pcie_root=1,pcie_width=16,pcie_other=0x80001060,gpu_max=4,root_max=4;
-bool foreign=false,stub=false,free_fails=false,bad_register_geometry=false,ignore_pcie=false,opaque_pcie=false,reject_arb=true;
+bool foreign=false,stub=false,free_fails=false,bad_register_geometry=false,ignore_pcie=false,opaque_pcie=false,reject_arb=true;uint32_t pcie_status=0;
 bool refuse_allocation=false,allocation_nt=false,free_after_delete_error=false,malformed_allocation=false,malformed_free=false;
 bool fail_reads_after_release=false;
 int failed_reads=0,bind_failure=0,bind_calls=0,requests=0,releases=0,frees=0,allocations=0,pcie_sets=0;uint32_t unavailable_register=0;
@@ -41,7 +41,7 @@ dc_status DC_CALL escape(dc_gpu*,uint8_t* raw,size_t size,const dc_escape_fields
   object.feature=feature;object.enabled=enabled;object.requested=true;const auto old_eligible=eligible;if(feature==1)for(const auto& pair:blcg())object.old_values[pair.first]=values[pair.first];
   if(!stub){if(feature==0)eligible=enabled?supported:eligible&~uint64_t{3};else if(feature==1)for(const auto& pair:blcg())values[pair.first]&=~pair.second;else for(const auto& pair:slcg())values[pair.first]=enabled?0:pair.second;}object.old_eligible=old_eligible&~eligible;return DC_OK;}
  if(command==0xB0CC0302){CHECK(objects.count(p[13])&&p[15]==4);++releases;restore_object(objects.at(p[13]));if(fail_reads_after_release)failed_reads=2;return DC_OK;}
- if(command==0x20801805){++pcie_sets;const auto gen=word(b,0);if(!ignore_pcie){pcie_target=gen;pcie_gpu=pcie_root=std::min(gen,link_cap);}if(opaque_pcie)pcie_other^=0x100;return DC_OK;}
+ if(command==0x20801805){++pcie_sets;const auto gen=word(b,0);if(pcie_status){p[16]=pcie_status;return DC_OK;}if(!ignore_pcie){pcie_target=gen;pcie_gpu=pcie_root=std::min(gen,link_cap);}if(opaque_pcie)pcie_other^=0x100;return DC_OK;}
  if(failed_reads){--failed_reads;*nt=-1;return DC_OK;}
  if(command==0x20801701){CHECK(p[15]==16);put(b,0,native_arch);put(b,4,native_impl);put(b,8,0xB2);put(b,12,0x1357);}
  else if(command==0x2080A801){CHECK(p[15]==0x404&&word(b,0)==4);for(uint32_t i=0;i<4;++i){const size_t at=4+16*i;const uint16_t available=1;std::memcpy(b+at+6,&available,2);const auto bitmap=i<2?supported:eligible;put(b,at+8,uint32_t(bitmap>>(32*(i%2))));}}
@@ -153,6 +153,21 @@ static void pascal_timing_power_fallback(){
  bad_register_geometry=false;
  CHECK(!allocations&&!pcie_sets&&!requests&&!releases&&!frees);
 }
+static void pcie_refusal(){
+ for(const bool profile:{false,true}){fresh();ClockGatingService service(api(),reinterpret_cast<dc_gpu*>(1),device);service.read();
+  const auto send=[&](uint32_t generation){const auto wanted=request(service,Family::pcie,Mode::released,generation);return profile?service.apply_profile(service.preview({wanted}),{}):service.apply(wanted);};
+  CHECK(send(2).ok);
+  // Refused in full with nothing changed: no recovery, and the earlier Undo stays.
+  pcie_status=86;auto refused=send(3);CHECK(!refused.ok&&!refused.may_have_changed&&refused.message.find("86")!=std::string::npos&&!service.state().families[3].uncertain&&service.state().undo_available&&pcie_target==2);
+  CHECK(!service.undo().ok&&!service.state().families[3].uncertain&&service.state().undo_available);
+  pcie_status=0;CHECK(send(3).ok&&pcie_target==3&&service.undo().ok&&pcie_target==2);
+  // The link follows later: Refresh shows it and the control works again, with Undo kept.
+  link_cap=2;CHECK(!send(3).ok&&service.state().families[3].uncertain);link_cap=9;pcie_gpu=pcie_root=3;
+  service.read(8);CHECK(!service.state().families[3].uncertain&&service.state().undo_available);
+  // Bits the request does not own changed: still in doubt.
+  opaque_pcie=true;CHECK(!send(4).ok);opaque_pcie=false;service.read(8);CHECK(service.state().families[3].uncertain);
+ }
+}
 static void read_only_pcie_targets(){
  constexpr uint32_t target_register=0x8c040;
  for(const auto arch:{0x130u,0x170u}){
@@ -236,6 +251,7 @@ static void pcie_power_fallback(){
 int main(){
  pcie_power_fallback();
  read_only_pcie_targets();
+ pcie_refusal();
  pascal_timing_power_fallback();
  fresh();
  {

@@ -152,6 +152,7 @@ struct CurvePlanBannerInput {
     double cap_mv = 0;
     std::string note;               // planner consequences ("" for none)
     bool note_hard = false;         // a staged hard de-flatten
+    std::uint32_t freq_div = 1;     // raw delta units per physical unit
 };
 struct CurvePlanBanner {
     CurvePlanBand band = CurvePlanBand::idle;

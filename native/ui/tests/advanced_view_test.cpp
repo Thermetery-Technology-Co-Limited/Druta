@@ -272,7 +272,9 @@ void exact_row_commands(bool verbose) {
         && h.commands[0].expected_binding == "policy-nine-channel-A",
         "current-policy Apply carries the selected policy and exact UI unit request");
     h.commands.clear();
+    h.state.drafts[policy].value = 77; h.state.drafts[policy].dirty = true;
     h.activate_row("power-policies", policy, "Default", verbose);
+    check(!h.state.drafts[policy].dirty, "Default gives up the value typed in its row");
     check(h.commands.size() == 1 && h.commands[0].operation == Command::Operation::stock
         && h.commands[0].power_policy && *h.commands[0].power_policy == 25,
         "policy Default is scoped to the clicked policy ID");

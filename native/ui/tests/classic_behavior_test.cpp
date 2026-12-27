@@ -406,10 +406,26 @@ void hold_line_contract() {
     t={}; h->data.curve.clear(); frame(hv);
     check(hv.commands.empty(),"the hold line sends nothing");
 }
+// 1.9.1 sync_sliders_from_gpu: Reset all, Undo and a full profile load put every row back on the card's value.
+void draft_resync() {
+    for(const auto presentation:{Presentation::classic,Presentation::focused}) {
+        auto s=snapshot(); auto v=view(s); v.presentation=presentation; frame(v);
+        auto& core=v.drafts[static_cast<size_t>(ControlId::core)];
+        const auto type=[&]{ core.value=55; core.dirty=true; v.advanced_view.drafts[77]={5,true,true,false,{}}; frame(v); check(core.dirty,"a typed value stays"); };
+        const auto done=[&](Command::Operation operation){ ++s->completed_actions; s->last_action_operation=operation; s->last_action_ok=true; frame(v); };
+        for(const auto operation:{Command::Operation::reset_controls,Command::Operation::undo,Command::Operation::load_profile}) {
+            type(); done(operation);
+            check(!core.dirty && core.value==10 && !v.advanced_view.drafts[77].dirty,"the rows follow the card after the action");
+        }
+        type(); done(Command::Operation::apply); check(core.dirty && core.value==55,"another action leaves a typed value alone");
+        type(); s->data.undo_metadata_only=true; frame(v); frame(v); done(Command::Operation::undo); check(core.dirty,"undoing a label leaves it too");
+    }
+}
 // 1.9.1 _timings_worker logs a timing capture only when it fails: the Classic
 // log, the V/F status line and Advanced's status line skip a successful capture
 // or read and word a failure as 1.9.1 does. Focused keeps every result.
 void timing_log_contract() {
+    draft_resync();
     auto s=snapshot(); auto v=view(s); s->data.telemetry_valid=true; s->completed_reads=1;
     s->data.curve={{0,750,1500,0},{2,900,1800,0},{7,1050,2100,0}}; s->data.curve_freq_div=1; s->curve_revision=1;
     for(int n=0;n<3;++n) frame(v);

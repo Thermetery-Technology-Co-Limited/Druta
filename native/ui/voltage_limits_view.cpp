@@ -46,6 +46,16 @@ std::string voltage_limits_mv_text(int64_t value){
  return text;
 }
 bool stage_voltage_limits_document(VoltageLimitsViewState& state,const ProfileJson& doc,const VoltageLimitsData& data){try{auto staged=stage_voltage_limits_profile(doc,data);state.staged=std::move(staged);state.staged_sent.clear();state.status="Profile staged only. Review selected requests, then Apply explicitly.";return true;}catch(const std::exception& e){state.staged.clear();state.status=e.what();return false;}}
+namespace {
+// The service saves only a fresh, writable reading.
+bool savable(const VoltageLimitRow& row){return row.value&&!row.binding.empty()&&!row.stale&&row.writable&&row.availability==VoltagePolicyAvailability::available&&(row.key.kind!=VoltageLimitKind::rel||row.lower);}
+// A row that has nothing to save cannot be ticked. A stale one stays ticked: its save asks for a new read.
+bool selectable(const VoltageLimitRow& row){return savable(row)||(row.stale&&row.value);}
+void include_box(const char* label,const VoltageLimitRow& row,VoltageLimitsDraft& draft){
+ bool shown=draft.include&&selectable(row);ImGui::BeginDisabled(!selectable(row));if(ImGui::Checkbox(label,&shown))draft.include=shown;ImGui::EndDisabled();}
+// Undo and Recover give up what was sent; a value typed and not sent stays.
+void end_sent_drafts(VoltageLimitsViewState& state){for(auto& d:state.drafts)if(d.sent_value||d.sent_lower)d.dirty=false;}
+}
 bool voltage_limits_part_has(VoltageLimitsPart part,VoltageLimitKind kind){
  switch(part){
  case VoltageLimitsPart::all:return true;
@@ -74,7 +84,7 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits(VoltageLimitsViewState& sta
    if(row.key.kind==VoltageLimitKind::switch_delay)ImGui::TextDisabled(tr("Device %u, domain %u, operation %u"),row.key.index,row.voltage_domain,row.operation_type);
    if(row.value)ImGui::Text(tr("Loaded: %lld %s%s"),static_cast<long long>(*row.value),row.key.kind==VoltageLimitKind::switch_delay?"us":"uV",row.stale?tr(" (stale)"):"");else ImGui::TextUnformatted(tr("Loaded: unavailable"));
    if(row.lower)ImGui::Text(tr("Loaded lower bound: %lld uV"),static_cast<long long>(*row.lower));if(row.reported)ImGui::Text(tr("Independently reported policy: %.3f mV"),double(*row.reported)/1000.0);
-   ImGui::Checkbox(tr_label("Include in saved profile"),&draft->include);
+   include_box(tr_label("Include in saved profile"),row,*draft);
    const bool ready=!busy&&unlocked&&row.writable&&row.value&&!(data->recovery_pending);
    ImGui::BeginDisabled(!ready);ImGui::SetNextItemWidth(dpi_px(180));
    if(ImGui::InputScalar(row.key.kind==VoltageLimitKind::switch_delay?tr("Delay (us)"):tr("Upper / constant (uV)"),ImGuiDataType_S64,&draft->value)){draft->dirty=true;show_value(*draft,draft->value);}
@@ -96,17 +106,20 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits(VoltageLimitsViewState& sta
  if(in_part&&data&&data->recovery_pending)ImGui::TextWrapped(tr("A voltage limit request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
  ImGui::Separator();
  }
- ImGui::BeginDisabled(busy);if(!shared&&ImGui::Button(tr_label("Save selected voltage profile..."))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;for(const auto& d:state.drafts)if(d.include&&voltage_limits_part_has(part,d.key.kind))intent.selection.push_back(d.key);out.push_back(std::move(intent));}if(all)ImGui::SameLine();if(!in_part&&ImGui::Button(tr_label("Load voltage profile...")))out.push_back({VoltageLimitsIntent::Operation::load_profile,0,{},{}});ImGui::EndDisabled();
+ if(!shared){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;
+  if(data)for(const auto& d:state.drafts)if(d.include&&voltage_limits_part_has(part,d.key.kind)&&std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& row){return row.key==d.key&&selectable(row);}))intent.selection.push_back(d.key);
+  ImGui::BeginDisabled(busy||intent.selection.empty());if(ImGui::Button(tr_label("Save selected voltage profile...")))out.push_back(std::move(intent));ImGui::EndDisabled();}
+ ImGui::BeginDisabled(busy);if(all)ImGui::SameLine();if(!in_part&&ImGui::Button(tr_label("Load voltage profile...")))out.push_back({VoltageLimitsIntent::Operation::load_profile,0,{},{}});ImGui::EndDisabled();
  // Classic: each subsection's Save writes all its rows, as 1.9.1 does; a profile holding a
  // chosen subset, or rows of several subsections, stays available here, folded away.
  if(shared&&ImGui::TreeNode(tr_label("Save a selection of requests"))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;
   if(data)for(size_t i=0;i<data->rows.size();++i){const auto& row=data->rows[i];auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;
-   ImGui::PushID(static_cast<int>(i));ImGui::Checkbox(row.label.c_str(),&draft->include);ImGui::PopID();if(draft->include)intent.selection.push_back(row.key);}
+   ImGui::PushID(static_cast<int>(i));include_box(row.label.c_str(),row,*draft);ImGui::PopID();if(draft->include&&selectable(row))intent.selection.push_back(row.key);}
   ImGui::BeginDisabled(busy||intent.selection.empty());if(ImGui::Button(tr_label("Save selected voltage profile...")))out.push_back(std::move(intent));ImGui::EndDisabled();ImGui::TreePop();}
  std::vector<VoltageLimitRequest> staged;for(const auto& r:state.staged)if(shared||voltage_limits_part_has(part,r.key.kind))staged.push_back(r);
  if(!staged.empty()){ImGui::Text(tr("Staged profile: %u selected requests"),unsigned(staged.size()));for(const auto& r:staged){ImGui::Text(tr("Target %u/%u/%u: %lld%s"),unsigned(r.key.kind),r.key.rail,r.key.index,static_cast<long long>(r.value),r.key.kind==VoltageLimitKind::switch_delay?" us":" uV");if(r.lower)ImGui::Text(tr("  Lower: %lld uV"),static_cast<long long>(*r.lower));}
   if(!shared){ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||hold);if(ImGui::Button(all?tr("Apply staged voltage profile"):tr("Apply staged requests"))){out.push_back({VoltageLimitsIntent::Operation::apply,0,staged,{}});state.staged_sent=staged;}ImGui::EndDisabled();hold_hint(hold);}}
- if(!in_part){ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available||data->recovery_pending||hold);if(ImGui::Button(tr_label("Undo voltage limits")))out.push_back({VoltageLimitsIntent::Operation::undo,0,{},{}});ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending||hold);if(ImGui::Button(tr_label("Recover selected voltage limit")))out.push_back({VoltageLimitsIntent::Operation::recover,0,{},{}});ImGui::EndDisabled();hold_hint(hold);}
+ if(!in_part){ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available||data->recovery_pending||hold);if(ImGui::Button(tr_label("Undo voltage limits"))){out.push_back({VoltageLimitsIntent::Operation::undo,0,{},{}});end_sent_drafts(state);}ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending||hold);if(ImGui::Button(tr_label("Recover selected voltage limit"))){out.push_back({VoltageLimitsIntent::Operation::recover,0,{},{}});end_sent_drafts(state);}ImGui::EndDisabled();hold_hint(hold);}
  if(!unlocked)ImGui::TextDisabled(tr("Unlock controls for writes. Inspection and profile staging remain read-only."));if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());if(!all)ImGui::PopID();ImGui::PopID();return out;
 }
 }
@@ -272,7 +285,7 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits_part(VoltageLimitsViewState
  VoltageLimitsDraft* d=draft!=state.drafts.end()?&*draft:nullptr;
  ImGui::BeginDisabled(busy);if(ImGui::Button(delay?tr("Read device delays"):tr("Read")))out.push_back({VoltageLimitsIntent::Operation::read,delay?2u:1u,{},{}});ImGui::EndDisabled();
  // Every listed control with a usable reading, as Python saves them.
- std::vector<VoltageLimitKey> saved;for(const auto* r:rows)if(r->value&&!r->stale&&r->writable&&r->availability==VoltagePolicyAvailability::available&&(!rel||r->lower))saved.push_back(r->key);
+ std::vector<VoltageLimitKey> saved;for(const auto* r:rows)if(savable(*r))saved.push_back(r->key);
  ImGui::SameLine();ImGui::BeginDisabled(busy||saved.empty());
  if(ImGui::Button(rel?tr("Save bounds profile"):delay?tr("Save delays profile"):tr("Save constants profile"))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;intent.selection=saved;out.push_back(std::move(intent));}
  ImGui::EndDisabled();

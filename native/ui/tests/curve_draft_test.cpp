@@ -229,6 +229,10 @@ int main() {
     CHECK(banner.body == "Writes 1 edited point(s): top \xE2\x89\xA4" "1000 mV becomes 1700 MHz, peak 1800 MHz held by 3 point(s), "
         "the card parks at idx 3 @ 850.00 mV.");
     CHECK(banner.point_detail == "Point 6 at 1000.00 mV: 1650 to 1680 MHz (offset +30 MHz)");
+    // Pascal stores two raw units per physical one.
+    input.freq_div = 2;
+    CHECK(curve_plan_banner(shape, edited, input).point_detail == "Point 6 at 1000.00 mV: 1650 to 1680 MHz (offset +15 MHz)");
+    input.freq_div = 1;
     auto lowered = shape;
     lowered[3].delta_khz = -50000; lowered[3].freq_mhz = 1750; // idx 7, above the cap, holds the table peak
     banner = curve_plan_banner(shape, lowered, input);

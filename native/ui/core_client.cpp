@@ -2471,8 +2471,10 @@ class Client final : public IBackend {
                     if (entry["value"].is_number_unsigned() && entry["value"].get<uint64_t>() > INT32_MAX) throw std::runtime_error("advanced request outside signed range");
                     auto raw = entry["value"].get<int64_t>(); if (raw < INT32_MIN || raw > INT32_MAX || entry["unit"] != (selected.kind == AdvancedKind::clock_domain ? "kHz" : "uV")) throw std::runtime_error("invalid advanced request units or value");
                     if (std::find_if(seen.begin(), seen.end(), [&](const AdvancedId& old) { return advanced_equal(old, selected); }) != seen.end()) throw std::runtime_error("duplicate advanced profile control"); seen.push_back(selected);
-                    ProfileItem item; std::string why; if (!advanced_preflight(selected, static_cast<int32_t>(raw), item.undo, why)) throw std::runtime_error("advanced profile: " + why);
-                    item.command.operation = Command::Operation::apply; item.command.advanced = selected; item.command.expected_binding = advanced_binding(selected, item.undo.advanced_layout, item.undo.clock_mode); item.command.value = raw / 1000.0;
+                    ProfileItem item; std::string why, unused; const bool strict = advanced_preflight(selected, static_cast<int32_t>(raw), item.undo, why);
+                    // An offset that goes back to zero is sent as the row's own Stock, which needs no verified clock or XOC.
+                    if (!strict && (raw != 0 || !advanced_preflight(selected, 0, item.undo, unused, true))) throw std::runtime_error("advanced profile: " + why);
+                    item.command.operation = strict ? Command::Operation::apply : Command::Operation::stock; item.command.advanced = selected; item.command.expected_binding = advanced_binding(selected, item.undo.advanced_layout, item.undo.clock_mode); item.command.value = raw / 1000.0;
                     if(catalog_memory_guard_&&selected.kind==AdvancedKind::clock_domain&&selected.domain==2){item.undo.attempted_memory=static_cast<int32_t>(raw);item.command.expected_request_raw=item.undo.value;}
                     if(memory_originals&&selected.kind==AdvancedKind::clock_domain&&selected.domain==2){const auto original=std::find_if(memory_originals->begin(),memory_originals->end(),[](const auto& p){return p.advanced_entry&&p.advanced.kind==AdvancedKind::clock_domain&&p.advanced.domain==2;});
                         if(original==memory_originals->end()||item.undo.value!=original->value||!layout_equal(item.undo.advanced_layout,original->advanced_layout))throw std::runtime_error("Additional memory request changed during catalog preparation; original baseline retained");
@@ -2525,7 +2527,7 @@ class Client final : public IBackend {
             if(!profile_item(ControlId::memory,&native["controls"]["memory"],*item,why))throw std::runtime_error("Memory profile baseline: "+why);
             item->undo.attempted_memory=item->data["value"].get<int32_t>();originals.push_back(std::move(item->undo));}
         if(native.contains("advanced"))for(const auto& entry:native["advanced"])if(entry["kind"]=="clock_domain"&&entry["domain"]==2){auto prior=std::make_unique<Undo>();std::string why;
-            const auto desired=entry["value"].get<int32_t>();if(!advanced_preflight({AdvancedKind::clock_domain,2},desired,*prior,why))throw std::runtime_error("Additional memory profile baseline: "+why);
+            const auto desired=entry["value"].get<int32_t>();if(!advanced_preflight({AdvancedKind::clock_domain,2},desired,*prior,why,desired==0))throw std::runtime_error("Additional memory profile baseline: "+why);
             prior->attempted_memory=desired;originals.push_back(std::move(*prior));}
         if(originals.empty())throw std::runtime_error("Selected memory profile has no qualified typed writer");return originals;
     }
@@ -3069,6 +3071,7 @@ class Client final : public IBackend {
                     if(entry&&!applied.may_have_changed)undo_.erase(undo_.begin()+*entry);
                 }
                 else if(plan.scope==ProfileScope::clock_gating){
+                    if(plan.clock_gating->changes)before_history("load-profile",[]{return ProfileJson();}); // as for power saving
                     std::optional<size_t> entry;const auto journal=[&](const ClockGatingReceipt& receipt){before_history("load-profile",[]{return ProfileJson();});if(!entry){auto saved=std::make_unique<Undo>();saved->control=ControlId::count;saved->catalog_clock_gating=receipt;remember(*saved);entry=undo_.size()-1;}else undo_[*entry].catalog_clock_gating=receipt;};
                     const auto applied=clock_gating_->apply_profile(*plan.clock_gating,journal);action.ok=applied.ok;action.may_have_changed=applied.may_have_changed;action.message=applied.message;
                     if(entry&&!applied.may_have_changed)undo_.erase(undo_.begin()+*entry);

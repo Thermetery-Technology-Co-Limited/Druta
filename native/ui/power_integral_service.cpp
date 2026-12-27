@@ -409,7 +409,7 @@ std::vector<size_t> safe_order(const PowerIntegralPlan& plan,const PowerIntegral
 }
 PowerIntegralPlan PowerIntegralService::plan(const Snapshot& state,const std::vector<PowerIntegralRequest>& requests){publish(state);return make_plan(data_,requests);}
 PowerIntegralPlan PowerIntegralService::preview(const std::vector<PowerIntegralRequest>& requests){
-    try{require(!data_.profile_recovery_pending,"Recover the uncertain integral profile before a new profile");Guard guard(api_,gpu_);require(guard.held,"GPU lock unavailable");Snapshot fresh;if(!capture(fresh))throw std::runtime_error(data_.message);auto prepared=plan(fresh,requests);for(const auto& row:owned_)for(const auto& owner:row)require(!owner.value.recovery,"Resolve uncertain integral fields first");return prepared;}catch(const std::exception& e){PowerIntegralPlan out;out.message=e.what();data_.message=out.message;return out;}
+    try{require(!data_.profile_recovery_pending,"Recover the uncertain integral profile before a new profile");Guard guard(api_,gpu_);require(guard.held,"GPU lock unavailable");Snapshot fresh;if(!capture(fresh))throw std::runtime_error(data_.message);auto prepared=plan(fresh,requests);for(const auto& row:owned_)for(const auto& owner:row)require(!owner.value.recovery,"Resolve uncertain integral fields first");data_.message=prepared.message;return prepared;}catch(const std::exception& e){PowerIntegralPlan out;out.message=e.what();data_.message=out.message;return out;}
 }
 PowerIntegralResult PowerIntegralService::verify(const PowerIntegralPlan& receipt,bool original){
     PowerIntegralResult result;

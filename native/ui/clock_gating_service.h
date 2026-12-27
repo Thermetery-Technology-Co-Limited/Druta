@@ -44,7 +44,7 @@ struct ClockGatingRequest {
     std::optional<uint32_t> expected_generation;
 };
 struct ClockGatingResult {bool ok=false,may_have_changed=false;std::string message;};
-struct ClockGatingPlan {struct State;bool ok=false;std::string message;std::shared_ptr<const State> state;};
+struct ClockGatingPlan {struct State;bool ok=false,changes=false;std::string message;std::shared_ptr<const State> state;};
 struct ClockGatingReceipt {struct State;std::shared_ptr<State> state;};
 struct ClockGatingApi {
     VoltagePolicyApi transport;

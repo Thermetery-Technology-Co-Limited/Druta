@@ -387,7 +387,7 @@ CurvePlanBanner curve_plan_banner(const std::vector<dc_vf_point>& baseline,
             const auto* base = find(baseline, point.idx);
             if (!base || base->delta_khz == point.delta_khz) continue;
             banner.point_detail = text_of("Point %u at %.2f mV: %.9g to %.9g MHz (offset %+.9g MHz)",
-                point.idx, point.volt_mv, base->freq_mhz, point.freq_mhz, point.delta_khz / 1000.0);
+                point.idx, point.volt_mv, base->freq_mhz, point.freq_mhz, point.delta_khz / (1000.0 * std::max(1u, input.freq_div)));
             break;
         }
     }

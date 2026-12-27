@@ -49,4 +49,15 @@ NOINLINE void catalog_tests(){
  client->close();active=nullptr;
 }
 }
-int main(){catalog_tests();std::printf("Saving catalog client: %d failures\n",failures);return failures?1:0;}
+// Disk Undo is saved before the release marks its hold uncertain.
+NOINLINE void release_tests(){
+ for(const auto family:{ClockGatingFamily::engine,ClockGatingFamily::block,ClockGatingFamily::second_level}){
+  fresh();power_saving_test::Fake f;active=&f;device=f.identity;auto a=client_api();a.clock_gating.transport.bind=power_saving_test::bind;auto client=create_core_backend_for_test(a);std::string error;check(client->open(f.identity.slot,error),"open release fake");
+  Command c;c.operation=Command::Operation::clock_gating_read;c.clock_families=7;check(client->execute(c).ok,"read the families");auto data=client->read(false);
+  const auto released=capture_clock_gating_profile(*data.clock_gating,{family});
+  Command hold;hold.operation=Command::Operation::clock_gating_apply;hold.clock_gating_requests=std::make_shared<const std::vector<ClockGatingRequest>>(std::vector<ClockGatingRequest>{{family,ClockGatingMode::disabled,0,data.clock_gating->families[size_t(family)].binding,{}}});
+  check(client->execute(hold).ok&&objects.size()==1,"hold one family");
+  const auto result=client->execute(catalog(released));if(!result.ok)std::printf("%s\n",result.message.c_str());check(result.ok&&objects.empty(),"a saved not-held request releases the hold");
+  client->close();active=nullptr;}
+}
+int main(){catalog_tests();release_tests();std::printf("Saving catalog client: %d failures\n",failures);return failures?1:0;}

@@ -42,7 +42,7 @@ struct Owner {
  bool allocation_unknown=false;
  bool free_unknown=false;
 };
-struct Undo {Family family;Mode before=Mode::released,after=Mode::released;std::optional<uint32_t> generation,attempted;std::string binding;};
+struct Undo {Family family;Mode before=Mode::released,after=Mode::released;std::optional<uint32_t> generation,attempted;std::string binding;std::optional<uint32_t> preserved;};
 struct OwnerStamp {std::optional<uint32_t> handle,probe;Mode mode=Mode::released;bool owned=false,requested=false,uncertain=false;uint64_t lifecycle=0;bool allocation_unknown=false,free_unknown=false;};
 OwnerStamp stamp(const Owner& owner){return {owner.handle,owner.probe,owner.mode,owner.owned,owner.requested,owner.uncertain,owner.lifecycle,owner.allocation_unknown,owner.free_unknown};}
 bool same_stamp(const OwnerStamp& a,const OwnerStamp& b){return a.handle==b.handle&&a.probe==b.probe&&a.mode==b.mode&&a.owned==b.owned&&a.requested==b.requested&&a.uncertain==b.uncertain&&a.lifecycle==b.lifecycle&&a.allocation_unknown==b.allocation_unknown&&a.free_unknown==b.free_unknown;}
@@ -59,6 +59,8 @@ struct ClockGatingReceipt::State {
 };
 struct ClockGatingService::Impl {
  ClockGatingApi api;dc_gpu* gpu;dc_gpu_identity identity;std::optional<dc_target> sticky;ClockGatingData data;std::array<Owner,3> owners;std::vector<Undo> undo,completed;std::optional<Undo> pcie_pending;
+ bool pcie_refused=false; // the driver answered the last PCIe SET in full, with an error status
+
  std::shared_ptr<int> session=std::make_shared<int>(0);
  uint64_t next_lifecycle=0;
  std::function<void()> history_callback;bool history_armed=false;
@@ -99,9 +101,10 @@ struct ClockGatingService::Impl {
    for(size_t i=0;i<words.size();++i)if(i!=5&&i!=11&&i!=status_index&&std::find(mutable_words.begin(),mutable_words.end(),i)==mutable_words.end()&&packet[i]!=words[i])fail("Clock response changed routing, opaque fields or payload geometry");if(packet[5]>1)fail("Clock context output is malformed");
    // An allocation the driver refuses creates no object.
    if(packet[status_index]&&allocation){refused=true;if(dispatched)*dispatched=false;}
+   if(packet[status_index]&&words[14]==0x20801805)pcie_refused=true;
    if(packet[status_index])fail("Clock RM request rejected: "+std::to_string(packet[status_index]),packet[status_index]==0x1F||packet[status_index]==0x56?A::unsupported:A::transient);
    qualified=true;if(accepted)accepted();if(mutation&&catalog_finish)catalog_finish(true,false);return {packet,packet+words.size()};
-  }catch(...){if(mutation&&catalog_finish)catalog_finish(status!=DC_E_UNAVAILABLE&&!refused,allocation&&status!=DC_E_UNAVAILABLE&&!qualified&&!refused);throw;}
+  }catch(...){if(mutation&&catalog_finish&&!pcie_refused)catalog_finish(status!=DC_E_UNAVAILABLE&&!refused,allocation&&status!=DC_E_UNAVAILABLE&&!qualified&&!refused);throw;}
  }
  Bytes control(uint32_t command,const Bytes& request,bool* dispatched=nullptr,Owner* owner=nullptr,bool pascal_timing=false,bool pcie_inspection=false){if(pcie_inspection&&(owner||!((command==0x20801701&&request.size()==16)||(command==0x20801823&&request.size()==420)||(command==0x20800122&&request.size()==48))))fail("PCIe inspection command is not read-only");const auto t=transport(pascal_timing,pcie_inspection);if(owner)anchor(*owner);std::vector<uint32_t> words(17+request.size()/4);std::copy(t.header,t.header+17,words.begin());words[2]=uint32_t(words.size()*4);words[14]=command;words[15]=uint32_t(request.size());words[16]=0;words[5]=words[11]=0;std::memcpy(words.data()+17,request.data(),request.size());std::vector<size_t> outputs;for(size_t i=17;i<words.size();++i)outputs.push_back(i);const auto reply=send(words,t.fields,16,outputs,dispatched);const auto* p=reinterpret_cast<const uint8_t*>(reply.data()+17);return {p,p+request.size()};}
  std::vector<ClockGatingRegister> registers(const std::map<uint32_t,uint32_t>& addresses,bool partial,Owner* owner=nullptr,bool pascal_timing=false,bool pcie_inspection=false){if(pcie_inspection&&(owner||partial||addresses.size()!=1||addresses.begin()->first!=0x8c040u))fail("PCIe inspection register is not qualified");std::vector<uint32_t> guarded(addresses.size()*8+32,0xA5A5A5A5);auto* raw=reinterpret_cast<uint8_t*>(guarded.data()+16);std::memset(raw,0,addresses.size()*32);Bytes expected(addresses.size()*32);size_t i=0;for(const auto& pair:addresses){std::memcpy(raw+i*32+12,&pair.first,4);++i;}std::memcpy(expected.data(),raw,expected.size());
@@ -223,14 +226,23 @@ struct ClockGatingService::Impl {
   result.ok=errors.empty()&&!owner.uncertain;result.message=result.ok?"Released and freed only this family's owned profiler request; partial source witness verified":"Owned cleanup/verification: "+errors;data.families[index(family)].message=result.message;flags();return result;
  }
  ClockGatingResult pcie(uint32_t generation,const std::optional<uint32_t>& expected={}){ClockGatingResult result;try{const auto before=read_one(Family::pcie);if(expected&&before.target_generation!=expected)fail("PCIe target changed since the draft");if(std::find(before.allowed_generations.begin(),before.allowed_generations.end(),generation)==before.allowed_generations.end())fail("PCIe generation exceeds current GPU/root capability");
-   if(before.target_generation==generation&&before.generation==generation&&before.root_generation==generation){result.ok=true;result.message="Target and both negotiated links already match";return result;}before_history();Bytes request(4);put(request,0,generation);bool dispatched=false;
-   try{const auto returned=control(0x20801805,request,&dispatched);if(returned!=request)fail("PCIe SET changed its payload");}catch(...){result.may_have_changed=dispatched;throw;}result.may_have_changed=true;
+   if(before.target_generation==generation&&before.generation==generation&&before.root_generation==generation){result.ok=true;result.message="Target and both negotiated links already match";return result;}before_history();Bytes request(4);put(request,0,generation);bool dispatched=false;pcie_refused=false;
+   try{const auto returned=control(0x20801805,request,&dispatched);if(returned!=request)fail("PCIe SET changed its payload");}catch(...){
+    // A refused request that reads back as before changed nothing: no recovery is needed.
+    if(pcie_refused){pcie_refused=false;try{const auto after=read_one(Family::pcie);dispatched=after.binding!=before.binding||after.target_register!=before.target_register;}catch(const std::exception&){}
+     if(catalog_finish)catalog_finish(dispatched,false);}
+    result.may_have_changed=dispatched;throw;}result.may_have_changed=true;
    for(unsigned attempt=0;attempt<3;++attempt){if(attempt){const auto ms=attempt==1?50u:200u;if(api.sleep)api.sleep(ms);else std::this_thread::sleep_for(std::chrono::milliseconds(ms));}try{const auto after=read_one(Family::pcie);
      if(after.binding==before.binding&&after.target_generation==generation&&after.generation==generation&&after.root_generation==generation&&after.width==before.width&&after.root_width==before.root_width&&(after.target_register&~0xF0000u)==(before.target_register&~0xF0000u)){result.ok=true;result.message="PCIe target and both link generations verified; widths and unselected register bits preserved";return result;}}
     catch(const Error& e){if(e.kind!=A::transient)throw;}catch(const std::exception&){}}
    result.message="PCIe request dispatched but target/links/width/preserved bits were not verified; typed Undo retained";
   }catch(const std::exception& e){result.message=e.what();}return result;
  }
+ // A later read that shows the requested target proves the request. The link itself may train later.
+ void settle_pcie(){if(!pcie_pending)return;const auto& s=data.families[3];
+  if(s.stale||s.binding!=pcie_pending->binding||!pcie_pending->preserved||pcie_preserved(s)!=pcie_pending->preserved||s.target_generation!=pcie_pending->attempted)return;
+  pcie_pending.reset();flags();}
+ static uint32_t pcie_preserved(const ClockGatingState& s){return s.target_register&~0xF0000u;}
  void validate(const ClockGatingRequest& request,const ClockGatingState& state){const auto n=index(request.family);if(request.binding.empty()||state.binding!=request.binding)fail("Clock family target/layout binding changed");
   if(request.family==Family::pcie){if(pcie_pending)fail("Recover the retained prior PCIe target before another PCIe request");if(request.mode!=Mode::released||!request.generation||std::find(state.allowed_generations.begin(),state.allowed_generations.end(),request.generation)==state.allowed_generations.end())fail("PCIe request is outside current typed capabilities");if(!state.target_generation||std::find(state.allowed_generations.begin(),state.allowed_generations.end(),*state.target_generation)==state.allowed_generations.end())fail("Original PCIe target cannot be restored within current capabilities");if(request.expected_generation&&request.expected_generation!=state.target_generation)fail("PCIe target changed since the draft");return;}
   if(request.generation||request.expected_generation||(request.mode!=Mode::released&&request.mode!=Mode::disabled&&request.mode!=Mode::enabled))fail("Malformed named gating request");const auto& owner=owners[n];if(request.mode==Mode::released)return;if(owner.uncertain||owner.allocation_unknown||owner.free_unknown)fail("Recover/release the uncertain owned profiler object first");
@@ -250,7 +262,7 @@ struct ClockGatingService::Impl {
     validate(request,read_one(request.family));}
    for(const auto& request:requests){const auto n=index(request.family);Undo record;record.family=request.family;record.binding=request.binding;record.after=request.mode;
     ClockGatingResult applied;bool changed=false;
-    if(request.family==Family::pcie){const auto before=read_one(request.family);validate(request,before);record.generation=before.target_generation;record.attempted=request.generation;applied=pcie(request.generation,request.expected_generation);changed=applied.may_have_changed;if(!applied.ok&&changed)pcie_pending=record;}
+    if(request.family==Family::pcie){const auto before=read_one(request.family);validate(request,before);record.generation=before.target_generation;record.attempted=request.generation;record.preserved=pcie_preserved(before);applied=pcie(request.generation,request.expected_generation);changed=applied.may_have_changed;if(!applied.ok&&changed)pcie_pending=record;}
     else{const auto& owner=owners[n];const bool qualified_before=owner.owned&&!owner.uncertain;record.before=qualified_before?owner.mode:Mode::released;
      if(request.mode==Mode::released)applied=release_one(request.family);else applied=named(request.family,request.mode);changed=applied.may_have_changed&&(request.mode==Mode::released?qualified_before:record.before!=request.mode);}
     result.may_have_changed=result.may_have_changed||applied.may_have_changed;if(changed)issued.push_back(record);if(!applied.ok)fail(applied.message,A::transient);
@@ -275,11 +287,12 @@ struct ClockGatingService::Impl {
  }
  dc_target profile_bind(uint32_t families){try{return bind();}catch(const Error& e){for(size_t i=0;i<4;++i)if(families&(1u<<i))unavailable(Family(i),e.kind,e.what());throw;}catch(const std::exception& e){for(size_t i=0;i<4;++i)if(families&(1u<<i))unavailable(Family(i),A::transient,e.what());throw;}}
  ClockGatingPlan prepare(const std::vector<ClockGatingRequest>& requests){
-  if(requests.empty()||requests.size()>4)fail("Select one to four clock/PCIe families");auto state=std::make_shared<ClockGatingPlan::State>();state->session=session;std::set<size_t> seen;
+  if(requests.empty()||requests.size()>4)fail("Select one to four clock/PCIe families");auto state=std::make_shared<ClockGatingPlan::State>();state->session=session;std::set<size_t> seen;bool changes=false;
   for(const auto& request:requests){const auto n=index(request.family);if(!seen.insert(n).second)fail("Duplicate selected clock family");const auto current=read_one(request.family);validate(request,current);
    if(n<3){const auto& owner=owners[n];if(owner.uncertain||owner.allocation_unknown||owner.free_unknown||owner.probe)fail("Resolve uncertain/probe profiler ownership before catalog preflight");if(owner.handle){if(!owner.owned||!owner.requested)fail("Catalog Release requires a qualified owned request");verify_active(request.family,current,owner);}else if(owner.owned||owner.requested)fail("Profiler ownership is not independently qualified");state->owners.push_back(stamp(owner));}else state->owners.push_back({});
+   changes=changes||(n==3?current.target_generation!=request.generation||current.generation!=request.generation||current.root_generation!=request.generation:request.mode!=(owners[n].owned?owners[n].mode:Mode::released));
    auto frozen=request;if(request.family==Family::pcie)frozen.expected_generation=current.target_generation;state->requests.push_back(std::move(frozen));state->before.push_back(current);
-  }uint32_t mask=0;for(const auto& request:requests)mask|=1u<<index(request.family);state->target=profile_bind(mask);ClockGatingPlan plan;plan.ok=true;plan.state=std::move(state);plan.message="All selected clock ownership/PCIe targets preflighted without allocation or SET";return plan;
+  }uint32_t mask=0;for(const auto& request:requests)mask|=1u<<index(request.family);state->target=profile_bind(mask);ClockGatingPlan plan;plan.ok=true;plan.changes=changes;plan.state=std::move(state);plan.message="All selected clock ownership/PCIe targets preflighted without allocation or SET";return plan;
  }
  const ClockGatingPlan::State& qualify(const ClockGatingPlan& plan){if(!plan.ok||!plan.state||plan.state->session!=session||plan.state->requests.empty()||plan.state->before.size()!=plan.state->requests.size()||plan.state->owners.size()!=plan.state->requests.size())fail("Clock plan belongs to another session or is invalid");uint32_t mask=0;for(const auto& r:plan.state->requests)mask|=1u<<index(r.family);const auto target=profile_bind(mask);const auto& old=plan.state->target;if(old.size!=sizeof(old)||old.architecture!=target.architecture||old.handle!=target.handle||old.device_id!=target.device_id||old.subsystem_id!=target.subsystem_id||std::strcmp(old.slot,target.slot))fail("Clock plan exact target changed");return *plan.state;}
  ClockGatingReceipt::State& qualify(const ClockGatingReceipt& receipt){if(!receipt.state||receipt.state->session!=session||receipt.state->changes.empty())fail("Clock receipt belongs to another session or has no issued transition");uint32_t mask=0;for(const auto& c:receipt.state->changes)mask|=1u<<index(c.record.family);const auto target=profile_bind(mask);const auto& old=receipt.state->target;if(old.size!=sizeof(old)||old.architecture!=target.architecture||old.handle!=target.handle||old.device_id!=target.device_id||old.subsystem_id!=target.subsystem_id||std::strcmp(old.slot,target.slot))fail("Clock receipt target changed");return *receipt.state;}
@@ -316,7 +329,7 @@ bool ClockGatingService::needs_cleanup()const{return impl_->data.needs_cleanup;}
 const ClockGatingData& ClockGatingService::state()const{return impl_->data;}
 void ClockGatingService::publish_result(const std::string& message){impl_->data.message=message;impl_->flags();}
 const ClockGatingData& ClockGatingService::read(uint32_t families){auto& p=*impl_;Guard guard(p.api.transport,p.gpu);if(!families||(families&~15u)){p.data.message="Select understood clock-gating families";p.flags();return p.data;}
- for(size_t i=0;i<4;++i)if(families&(1u<<i))try{if(!guard.held)fail("GPU lock unavailable",A::transient);p.read_one(Family(i));}catch(const Error& e){p.unavailable(Family(i),e.kind,e.what());}catch(const std::exception& e){p.unavailable(Family(i),A::transient,e.what());}
+ for(size_t i=0;i<4;++i)if(families&(1u<<i))try{if(!guard.held)fail("GPU lock unavailable",A::transient);p.read_one(Family(i));if(i==3)p.settle_pcie();}catch(const Error& e){p.unavailable(Family(i),e.kind,e.what());}catch(const std::exception& e){p.unavailable(Family(i),A::transient,e.what());}
  p.data.message="Explicit clock/PCIe inspection completed; each family reports independent status";p.flags();return p.data;
 }
 ClockGatingResult ClockGatingService::apply(const ClockGatingRequest& request){return impl_->apply({request});}
@@ -330,7 +343,7 @@ ClockGatingResult ClockGatingService::apply_profile(const ClockGatingPlan& plan,
    // mutation; full desired verification also includes initial no-ops.
    for(size_t j=0;j<prepared.requests.size();++j){const auto& selected=prepared.requests[j];if(j<i)p.desired(selected);else{const auto fresh=p.read_one(selected.family);if(fresh.binding!=selected.binding)fail("Selected source binding changed during catalog Apply");if(selected.family==Family::pcie){if(fresh.target_generation!=prepared.before[j].target_generation)fail("Selected PCIe baseline changed");}else if(!same_stamp(stamp(p.owners[index(selected.family)]),prepared.owners[j]))fail("Selected profiler owner changed during catalog Apply");}}
    if(!receipt.state){receipt.state=std::make_shared<ClockGatingReceipt::State>();receipt.state->session=p.session;receipt.state->target=prepared.target;receipt.state->previous_undo=p.undo;receipt.state->previous_completed=p.completed;receipt.state->previous_external=p.external;}
-   Undo record;record.family=request.family;record.binding=request.binding;record.after=request.mode;if(n==3){record.generation=prepared.before[i].target_generation;record.attempted=request.generation;}else record.before=prepared.owners[i].owned?prepared.owners[i].mode:Mode::released;
+   Undo record;record.family=request.family;record.binding=request.binding;record.after=request.mode;if(n==3){record.generation=prepared.before[i].target_generation;record.attempted=request.generation;record.preserved=p.pcie_preserved(prepared.before[i]);}else record.before=prepared.owners[i].owned?prepared.owners[i].mode:Mode::released;
    std::optional<size_t> entry;bool issued=false;
    p.catalog_launch=[&]{if(!entry){entry=receipt.state->changes.size();const auto original=n<3?prepared.owners[i]:OwnerStamp{};receipt.state->changes.push_back({record,original,original,false});try{if(journal)journal(receipt);}catch(...){receipt.state->changes.pop_back();entry.reset();throw;}}};
    p.catalog_finish=[&](bool dispatched,bool unknown_allocation){if(dispatched){issued=true;result.may_have_changed=true;if(entry&&unknown_allocation)receipt.state->changes[*entry].unknown_allocation=true;}else if(!issued&&entry){receipt.state->changes.pop_back();entry.reset();}};

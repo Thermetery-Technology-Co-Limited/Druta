@@ -571,6 +571,23 @@ std::string differing_fans_text(const dc_fan_state& fans) {
     return out + tr("\nThe draft starts at fan 1. Apply sets every fan to one value.");
 }
 
+void end_draft(ControlDraft& draft) {
+    if (draft.baseline) draft.value = *draft.baseline;
+    draft.dirty = draft.editing = false;
+}
+
+// 1.9.1 sync_sliders_from_gpu: after Reset all, Undo and a full profile load every
+// row shows the card again, whatever was typed into it before.
+bool command_resyncs_drafts(const ViewState& state, const SessionSnapshot& snapshot) {
+    if (!snapshot.last_action_operation) return false;
+    switch (*snapshot.last_action_operation) {
+    case Command::Operation::reset_controls: case Command::Operation::load_profile: return true;
+    case Command::Operation::apply_catalog_profile: return state.classic_catalog_rereads;
+    case Command::Operation::undo: return !state.classic_undo_metadata_only;
+    default: return false;
+    }
+}
+
 void sync_live_drafts(ViewState& state) {
     if (!state.live) return;
     const auto& snapshot = *state.live;
@@ -581,6 +598,14 @@ void sync_live_drafts(ViewState& state) {
         state.generation_initialized = true;
         // Unlock is a presentation preference. Discard adapter-specific drafts,
         // but preserve an explicit lock choice across session changes.
+        state.draft_actions = snapshot.completed_actions;
+    }
+    if (!snapshot.busy && state.draft_actions != snapshot.completed_actions) {
+        state.draft_actions = snapshot.completed_actions;
+        if (command_resyncs_drafts(state, snapshot)) {
+            for (auto& draft : state.drafts) end_draft(draft);
+            for (auto& entry : state.advanced_view.drafts) entry.second.dirty = entry.second.editing = false;
+        }
     }
     for (size_t i = 0; i < state.drafts.size(); ++i) {
         auto& draft = state.drafts[i];
@@ -1177,6 +1202,7 @@ void live_control_row(ViewState& state, ControlId id, const char* name, bool cla
     ImGui::BeginDisabled(!control.stock_writable || !snapshot.data.connected || snapshot.opening || snapshot.busy || !state.controls_unlocked || hold);
     if (ImGui::Button(id == ControlId::fan ? tr("Auto") : tr("Stock"), ImVec2(classic ? -1.0f : 0.0f, 0))) {
         state.commands.push_back({Command::Operation::stock, id, control.stock.value_or(0)});
+        end_draft(draft); // 1.9.1 stock_knob: the row follows the card again
         if (control.stock) power_request(*control.stock);
     }
     ImGui::EndDisabled();
@@ -1701,7 +1727,7 @@ void classic_log(const ViewState& state);
 // receipt at it.
 CurvePlanBanner classic_plan(const ViewState& state) {
     CurvePlanBannerInput input;
-    input.cap_mv = state.curve_cap_mv;
+    input.cap_mv = state.curve_cap_mv; input.freq_div = state.curve_draft.freq_div();
     // 1.9.1 _plan_note: the ramp or hard de-flatten that was staged last, for as long as edits stay staged.
     input.note_hard = state.hard_plan_staged && state.curve_draft.dirty();
     if (state.curve_draft.dirty()) input.note = state.curve_plan_note;
@@ -3837,9 +3863,7 @@ bool ViewState::has_draft() const {
 void ViewState::revert_draft() {
     if (!preview) {
         for (auto& draft : drafts) {
-            if (draft.baseline) draft.value = *draft.baseline;
-            draft.dirty = false;
-            draft.editing = false;
+            end_draft(draft);
         }
         pascal_clock_view.discard();
         return;

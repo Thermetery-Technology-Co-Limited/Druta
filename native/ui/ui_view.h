@@ -186,6 +186,7 @@ struct ViewState {
     // the newest one, and whether the catalog profile applied last is a full
     // profile (1.9.1 refresh_full_profile re-reads the curve, scoped loads do not).
     uint64_t curve_read_actions = 0;
+    uint64_t draft_actions = 0; // the same for the knob rows' drafts
     bool classic_undo_metadata_only = false, classic_catalog_rereads = false;
     // 1.9.1 _discard_armed: Read curve over staged edits asks twice.
     bool classic_discard_armed = false;
