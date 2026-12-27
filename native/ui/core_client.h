@@ -110,6 +110,7 @@ struct CoreApi {
     decltype(&dc_cpc_live_state_get) cpc_live_state = nullptr;
     decltype(&dc_cl_power_policies_read) policy_read = nullptr;
     decltype(&dc_cl_set_power_policy) policy_set = nullptr;
+    decltype(&dc_pl_stock_power_policy) policy_stock = nullptr;
     decltype(&dc_cl_policy_message_get) policy_message = nullptr;
     decltype(&dc_cl_pins_get) pins_get = nullptr;
     decltype(&dc_cl_pins_set) pins_set = nullptr;

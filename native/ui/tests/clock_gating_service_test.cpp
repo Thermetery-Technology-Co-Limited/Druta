@@ -14,7 +14,7 @@ template<class F>static void rejects(F f){bool rejected=false;try{f();}catch(con
 namespace {
 using Family=ClockGatingFamily;using Mode=ClockGatingMode;using Bytes=std::vector<uint8_t>;
 dc_gpu_identity device{};uint32_t generation=10;uint32_t native_arch=0x1B0,native_impl=5,parent=0x5678,next_id=0x60000001;uint64_t supported=7,eligible=7;
-uint32_t pcie_target=1,pcie_gpu=1,pcie_root=1,pcie_width=16,pcie_other=0x80001060,gpu_max=4,root_max=4;
+uint32_t link_cap=9;uint32_t pcie_target=1,pcie_gpu=1,pcie_root=1,pcie_width=16,pcie_other=0x80001060,gpu_max=4,root_max=4;
 bool foreign=false,stub=false,free_fails=false,bad_register_geometry=false,ignore_pcie=false,opaque_pcie=false,reject_arb=true;
 bool allocation_nt=false,free_after_delete_error=false,malformed_allocation=false,malformed_free=false;
 bool fail_reads_after_release=false;
@@ -41,7 +41,7 @@ dc_status DC_CALL escape(dc_gpu*,uint8_t* raw,size_t size,const dc_escape_fields
   object.feature=feature;object.enabled=enabled;object.requested=true;const auto old_eligible=eligible;if(feature==1)for(const auto& pair:blcg())object.old_values[pair.first]=values[pair.first];
   if(!stub){if(feature==0)eligible=enabled?supported:eligible&~uint64_t{3};else if(feature==1)for(const auto& pair:blcg())values[pair.first]&=~pair.second;else for(const auto& pair:slcg())values[pair.first]=enabled?0:pair.second;}object.old_eligible=old_eligible&~eligible;return DC_OK;}
  if(command==0xB0CC0302){CHECK(objects.count(p[13])&&p[15]==4);++releases;restore_object(objects.at(p[13]));if(fail_reads_after_release)failed_reads=2;return DC_OK;}
- if(command==0x20801805){++pcie_sets;const auto gen=word(b,0);if(!ignore_pcie)pcie_target=pcie_gpu=pcie_root=gen;if(opaque_pcie)pcie_other^=0x100;return DC_OK;}
+ if(command==0x20801805){++pcie_sets;const auto gen=word(b,0);if(!ignore_pcie){pcie_target=gen;pcie_gpu=pcie_root=std::min(gen,link_cap);}if(opaque_pcie)pcie_other^=0x100;return DC_OK;}
  if(failed_reads){--failed_reads;*nt=-1;return DC_OK;}
  if(command==0x20801701){CHECK(p[15]==16);put(b,0,native_arch);put(b,4,native_impl);put(b,8,0xB2);put(b,12,0x1357);}
  else if(command==0x2080A801){CHECK(p[15]==0x404&&word(b,0)==4);for(uint32_t i=0;i<4;++i){const size_t at=4+16*i;const uint16_t available=1;std::memcpy(b+at+6,&available,2);const auto bitmap=i<2?supported:eligible;put(b,at+8,uint32_t(bitmap>>(32*(i%2))));}}
@@ -284,5 +284,10 @@ int main(){
  fresh();{ClockGatingService service(api(),reinterpret_cast<dc_gpu*>(1),device);service.read();auto first=request(service,Family::engine,Mode::disabled),bad=request(service,Family::block,Mode::enabled);CHECK(!service.apply(std::vector<ClockGatingRequest>{first,bad}).ok&&allocations==0);ignore_pcie=true;CHECK(!service.apply(std::vector<ClockGatingRequest>{first,request(service,Family::pcie,Mode::released,2)}).ok&&eligible==4);ignore_pcie=false;CHECK(service.undo().ok&&eligible==7&&objects.empty());}
  fresh();{device.uuid[0]=0;ClockGatingService service(api(),reinterpret_cast<dc_gpu*>(1),device);service.read();CHECK(service.apply(request(service,Family::pcie,Mode::released,2)).ok);rejects([&]{capture_clock_gating_profile(service.state(),{Family::pcie});});}
  fresh();{ClockGatingService service(api(),reinterpret_cast<dc_gpu*>(1),device);service.read();auto document=capture_clock_gating_profile(service.state(),{Family::engine,Family::pcie});document["entries"][0]["mode"]=1;document["entries"][1]["generation"]=2;auto staged=stage_clock_gating_profile(document,service.state());CHECK(staged.size()==2&&allocations==0&&pcie_sets==0);CHECK(service.apply(staged).ok);CHECK(service.close().ok&&pcie_target==2);document["entries"][0]["mode"]=1.5;rejects([&]{stage_clock_gating_profile(document,service.state());});}
+ {// A link that never trained to its target: Undo restores the target and later requests stay possible.
+  fresh();link_cap=2;pcie_target=4;pcie_gpu=pcie_root=2;ClockGatingService service(api(),reinterpret_cast<dc_gpu*>(1),device);service.read();
+  CHECK(service.apply(request(service,Family::pcie,Mode::released,1)).ok&&pcie_target==1);CHECK(service.undo().ok&&pcie_target==4&&!service.state().families[3].uncertain);
+  CHECK(service.apply(request(service,Family::pcie,Mode::released,2)).ok&&pcie_target==2);
+  ignore_pcie=true;CHECK(!service.undo().ok&&pcie_target==2);ignore_pcie=false;link_cap=9;}
  std::printf("Clock gating service: %u checks\n",checks);return 0;
 }

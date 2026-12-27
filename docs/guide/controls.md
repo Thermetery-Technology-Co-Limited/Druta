@@ -39,8 +39,9 @@ each within its own range.
 - When you raise the board limit, the driver recalculates several of the others.
   A policy you set by hand is pinned: Druta applies it again after its own
   board-limit writes and marks it with `*`.
-- **Stock** hands a policy back to the driver. **Max all** raises the board limit
-  and every writable policy to its maximum.
+- **Stock** hands a policy back to the driver. **Max all** opens the policy
+  workspace with the board limit and every writable policy set to its maximum,
+  for you to review and apply.
 - **Policy workspace...** lets you name each channel after its connector.
   Currents are then coloured by the average per 12 V wire. That is a division,
   not a measurement of each wire.

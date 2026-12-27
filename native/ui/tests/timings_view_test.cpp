@@ -300,6 +300,15 @@ static void apply_button_and_profile_lines(){
  TimingsViewState legacy;CHECK(stage_timing_profile(python,data,legacy,true,"t.json"));
  CHECK(legacy.profile_status=="Loaded 1 fields; 1 changes staged. Review the preview before Apply. t.json Captured on GP102 at 7000 MHz reported memory clock (P0).");
  // A bare field list records nothing; values equal to the capture are no change, and Apply stays neutral.
+ {// An edit ends when a capture holds it, so Undo and Restore cannot bring it back.
+  TimingsViewState landed;sync_timings_view(landed,&data,30);auto card=data;const auto* f=&card.snapshot.fields.front();for(const auto& x:card.snapshot.fields)if(x.name=="FAW")f=&x;
+  const auto find=[&](TimingViewData& d)->TimingWord&{for(auto& w:d.snapshot.broadcast)if(w.name==f->reg)return w;std::abort();};
+  const auto original=(find(card).value>>f->lo)&f->maximum;const uint32_t wanted=original+1;
+  CHECK(stage_timing_field(landed,card,"FAW",wanted)&&landed.staged.size()==1);sync_timings_view(landed,&card,30);CHECK(landed.staged.size()==1);
+  auto applied=card;++applied.capture_revision;auto& word=find(applied);word.value=(word.value&~(f->maximum<<f->lo))|(wanted<<f->lo);
+  auto unsure=applied;unsure.snapshot.top_band=false;auto low=landed;sync_timings_view(low,&unsure,30);CHECK(low.staged.size()==1);
+  sync_timings_view(landed,&applied,30);CHECK(landed.staged.empty());
+  auto undone=card;undone.capture_revision=applied.capture_revision+1;sync_timings_view(landed,&undone,30);CHECK(landed.staged.empty()&&timing_pending_changes(landed,undone)==0);}
  ProfileJson bare={{"fields",{{"FAW",24}}}};TimingsViewState same;sync_timings_view(same,&data,30);CHECK(stage_timing_profile(bare,data,same,true,"b.json")&&same.staged.size()==1);
  CHECK(same.profile_status=="Loaded 1 fields; 0 changes staged. Review the preview before Apply. b.json Source GPU and clock band were not recorded.");
  CHECK(timing_pending_changes(same,data)==0);log=draw_frame(same,data,true);CHECK(has(log,"[ Apply to memory controller ]")&&!red());

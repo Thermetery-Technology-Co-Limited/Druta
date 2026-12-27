@@ -151,6 +151,8 @@ struct ViewState {
     bool hold_headroom = true;
     double headroom_margin_mv = 25;
     std::optional<std::string> select_slot;
+    // The card whose choice was answered with a warning about staged edits.
+    std::string switch_armed;
     std::vector<Command> commands;
     std::array<ControlDraft, static_cast<size_t>(ControlId::count)> drafts{};
     uint64_t draft_generation = 0;

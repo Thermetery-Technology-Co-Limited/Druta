@@ -60,6 +60,10 @@ void observe(ViewState& state,const I2cViewData& data) {
         else *found=field;
     }
 }
+void drop_nct_drafts(ViewState& state) {
+    // druta.py _show_current_dac_settings: the boxes follow the registers after a read, zero or release.
+    if (state.live->data.i2c.family==I2cFamily::nct3933) for (auto& entry : state.i2c_field_drafts) entry.second.dirty=false;
+}
 ControlDraft& field_draft(ViewState& state,const I2cField& field) {
     auto found=std::find_if(state.i2c_field_drafts.begin(),state.i2c_field_drafts.end(),
         [&](const auto& entry){return entry.first==field.key;});
@@ -68,6 +72,9 @@ ControlDraft& field_draft(ViewState& state,const I2cField& field) {
         found=state.i2c_field_drafts.end()-1;
     }
     auto& draft=found->second;
+    // A request that reads back is no longer an edit; iCX values stay staged for its preset.
+    if (state.live->data.i2c.family!=I2cFamily::icx && draft.dirty && !draft.editing && !field.stale && field.value &&
+        std::abs(draft.value-*field.value)<=(field.step && *field.step>0 ? *field.step*0.25 : 1e-6)) draft.dirty=false;
     if (!draft.initialized) {
         draft.value=field.value.value_or(field.key=="nvvdd"?950:field.key=="fbvdd"?1300:field.minimum.value_or(0));
         draft.baseline=field.value; draft.initialized=true;
@@ -261,7 +268,7 @@ void draw_fields(ViewState& state,const I2cViewData& data) {
         if (classic) ImGui::TableSetColumnIndex(5);
         if (field.resettable) {
             if (!classic) ImGui::SameLine(); ImGui::BeginDisabled(!apply);
-            if (ImGui::Button(field.reset_label.c_str(), ImVec2(classic?-1.0f:0.0f,0))) { auto c=command(state,Command::Operation::i2c_reset); c.i2c_field=field.key; state.commands.push_back(c); }
+            if (ImGui::Button(field.reset_label.c_str(), ImVec2(classic?-1.0f:0.0f,0))) { auto c=command(state,Command::Operation::i2c_reset); c.i2c_field=field.key; state.commands.push_back(c); if (data.family==I2cFamily::nct3933) draft.dirty=false; }
             flash_gate_attempt(state,gated);
             ImGui::EndDisabled();
         }
@@ -435,7 +442,7 @@ void draw_i2c_panel(ViewState& state) {
         }
         const bool icx=data.family==I2cFamily::icx;
         ImGui::BeginDisabled(!can);
-        if (ImGui::Button(icx || data.family==I2cFamily::nct3933?tr("Read settings"):tr("Read controller"))) queue(state,Command::Operation::i2c_read);
+        if (ImGui::Button(icx || data.family==I2cFamily::nct3933?tr("Read settings"):tr("Read controller"))) { queue(state,Command::Operation::i2c_read); drop_nct_drafts(state); }
         ImGui::EndDisabled(); ImGui::SameLine();
         const bool verification_readonly=icx || !data.controller.needs_verification;
         const bool manual_ready=data.control_profile!="mp2888a-pmbus" || (status.capable && profile && profile->available);
@@ -449,7 +456,7 @@ void draw_i2c_panel(ViewState& state) {
         if (data.family==I2cFamily::nct3933) {
             draw_nct_mapping(state);
             ImGui::BeginDisabled(!can || !state.controls_unlocked || !data.gate || data.controller.recovery);
-            if (ImGui::Button(tr_label("Zero all outputs"))) queue(state,Command::Operation::i2c_zero_nct_outputs);
+            if (ImGui::Button(tr_label("Zero all outputs"))) { queue(state,Command::Operation::i2c_zero_nct_outputs); drop_nct_drafts(state); }
             flash_gate_attempt(state,can && !data.gate);
             ImGui::EndDisabled();
         }
@@ -476,7 +483,7 @@ void draw_i2c_panel(ViewState& state) {
     }
     // Recovery remains reachable when the connection or user unlock was lost.
     ImGui::BeginDisabled(!idle(state) || !owned);
-    if (ImGui::Button(tr_label("Release / restore captured state"))) queue(state,Command::Operation::i2c_release);
+    if (ImGui::Button(tr_label("Release / restore captured state"))) { queue(state,Command::Operation::i2c_release); drop_nct_drafts(state); }
     ImGui::EndDisabled();
     if (data.clock_owned) ImGui::Text(tr("Owned graphics clamp: %u MHz"),data.clock_mhz);
     if (!data.message.empty()) ImGui::TextWrapped("%s",data.message.c_str());

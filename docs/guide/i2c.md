@@ -49,7 +49,8 @@ a calibrated measurement.
 
 **Release / restore captured state** puts back what Druta found when it
 connected. Turning off **I2C rail** and closing Druta do the same. If the restore
-fails, Druta stays open and offers it again.
+fails, Druta stays open and offers it again. When it fails twice in a row, Druta
+asks whether to close anyway.
 
 A verified response at one operating point says nothing about stability.
 

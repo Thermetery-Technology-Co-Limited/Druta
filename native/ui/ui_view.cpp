@@ -162,6 +162,18 @@ void navigation(ViewState& state, bool horizontal) {
 void select_adapter(ViewState& state, const SessionSnapshot& snapshot, const std::string& slot) {
     if (slot == snapshot.selected_slot) return;
     if (!snapshot.data.tuning.owned) {
+        // druta.py on_gpu_pick: staged edits belong to this card; the same choice again discards them.
+        std::string staged;
+        if (const auto edits = curve_pending_edits(state.curve_draft.baseline(), state.curve_draft.draft()))
+            staged = std::to_string(edits) + " staged V/F edit(s)";
+        if (const auto writes = state.timings_view.staged.size())
+            staged += (staged.empty() ? "" : " and ") + std::to_string(writes) + " staged timing write(s)";
+        if (!staged.empty() && state.switch_armed != slot) {
+            state.switch_armed = slot;
+            state.app_actions.status = "Switching to " + slot + " discards " + staged + ". Choose it again to confirm.";
+            return;
+        }
+        state.switch_armed.clear();
         state.select_slot = slot;
         return;
     }

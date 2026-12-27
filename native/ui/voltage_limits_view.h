@@ -9,6 +9,8 @@ struct VoltageLimitsIntent {
     std::vector<VoltageLimitRequest> requests;std::vector<VoltageLimitKey> selection;
 };
 struct VoltageLimitsDraft {VoltageLimitKey key;int64_t value=0,lower=0;bool dirty=false,include=true;std::string binding;std::optional<int64_t> expected_value,expected_lower;
+    // What Apply last asked for. The draft ends when it reads back; a refused one stays.
+    std::optional<int64_t> sent_value,sent_lower;
     // Classic edits in mV (switch delays in us); an entry that does not parse to a
     // whole microvolt (or microsecond) blocks Apply and keeps value / lower as they were.
     std::array<char,32> value_text{},lower_text{};bool value_invalid=false,lower_invalid=false;};
@@ -17,7 +19,7 @@ struct VoltageLimitsDraft {VoltageLimitKey key;int64_t value=0,lower=0;bool dirt
 // the control and the value it asked for, so its status reads as registry_panel.py's.
 struct VoltageLimitsLastAction {bool read=false;uint64_t revision=0;std::optional<std::string> outcome;
     std::optional<VoltageLimitKey> key;std::optional<int64_t> value,lower;};
-struct VoltageLimitsViewState {bool initialized=false;uint64_t generation=0;std::vector<VoltageLimitsDraft> drafts;std::vector<VoltageLimitRequest> staged;std::string status;
+struct VoltageLimitsViewState {bool initialized=false;uint64_t generation=0;std::vector<VoltageLimitsDraft> drafts;std::vector<VoltageLimitRequest> staged,staged_sent;std::string status;
     std::array<std::optional<VoltageLimitKey>,4> choice; // classic selector per part
     // Classic per part: the read failure last seen, and whether a row was picked since
     // (registry_panel.py then prefixes the row's status with "Previous read is stale. ").

@@ -93,6 +93,28 @@ TimingsHelperSuggestion suggest_timing_helper(const TimingHelperConfigPaths* pat
     if (count && count<found.size()) { auto path=executable(std::wstring(found.data(),count)); if (!path.empty()) return result(path,"nvtune found on PATH"); }
     return result({},tr("Choose an installed nvtune.exe to read memory timings"));
 }
+namespace {
+// druta.py tw_reconcile_capture: an edit is done once a stable top-band read shows it on every partition.
+void retire_landed_edits(TimingsViewState& state,const TimingViewData& data) {
+    const auto& s=data.snapshot;
+    if(!s.memory_clock_stable||!s.top_band)return;
+    state.staged.erase(std::remove_if(state.staged.begin(),state.staged.end(),[&](const TimingRequest& r){
+        const auto* f=field(data,r.field);const auto* w=f?word(data,*f):nullptr;
+        if(!f||!w||f->lo>f->hi||f->hi>=32)return false;
+        const auto holds=[&](const TimingWord& x){return ((x.value>>f->lo)&f->maximum)==r.value;};
+        if(!holds(*w))return false;
+        if(s.diagnostic_evidence.partitions_stale)return true;
+        return std::all_of(s.diagnostic_evidence.partitions.begin(),s.diagnostic_evidence.partitions.end(),[&](const TimingPartition& p){
+            return std::all_of(p.words.begin(),p.words.end(),[&](const TimingWord& x){return x.name!=f->reg||holds(x);});});
+    }),state.staged.end());
+}
+// Leaving an edit drops what the card holds now, even when the last read could not confirm it.
+void drop_applied_edits(TimingsViewState& state,const TimingViewData& data) {
+    state.staged.erase(std::remove_if(state.staged.begin(),state.staged.end(),[&](const TimingRequest& r){
+        const auto* f=field(data,r.field);const auto* w=f?word(data,*f):nullptr;
+        return f&&w&&f->lo<=f->hi&&f->hi<32&&((w->value>>f->lo)&f->maximum)==r.value;}),state.staged.end());
+}
+}
 void sync_timings_view(TimingsViewState& state,const TimingViewData* data,std::uint64_t generation) {
     if (!state.initialized || state.generation!=generation) { const auto registered=state.helper_registration_present;const auto armed=state.classic_auto_capture;auto note=std::move(state.helper_registration_message);
         // The driver service is machine-wide, not per adapter: kept like the registration.
@@ -119,7 +141,7 @@ void sync_timings_view(TimingsViewState& state,const TimingViewData* data,std::u
             (data->snapshot.memory_before_mhz?std::to_string(*data->snapshot.memory_before_mhz):std::string("-"));
         for(const auto& w:data->snapshot.broadcast)signature+="|"+w.name+"="+std::to_string(w.value);
         if(signature!=state.filed_signature||!state.titled){
-            state.filed_signature=std::move(signature);state.titled=data->snapshot;
+            state.filed_signature=std::move(signature);state.titled=data->snapshot;retire_landed_edits(state,*data);
             if(auto capture=timing_capture_for_comparison(data->snapshot)){
                 const auto existing=std::find_if(state.captures.begin(),state.captures.end(),[&](const TimingCapture& c){return c.memory_mhz==capture->memory_mhz;});
                 if(existing!=state.captures.end())*existing=std::move(*capture);else state.captures.push_back(std::move(*capture));
@@ -494,11 +516,11 @@ void draw_edit_block(TimingsViewState& state,const TimingViewData& data,bool bus
         state.result_cleared=TimingsViewState::ClearedResult{data.message,data.message_ok,data.message_source,data.capture_revision,state.timing_actions};}
     ImGui::SameLine(0,gap);
     ImGui::BeginDisabled(busy||!unlocked||!data.initial_available);
-    if(ImGui::Button(tr_label("Restore captured initial"),way_back(tr("Restore captured initial")))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);}ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Restore captured initial"),way_back(tr("Restore captured initial")))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);state.staged.clear();}ImGui::EndDisabled();
     tip(tr("Captured initial means this connection's first qualified capture, not factory defaults."));
     ImGui::SameLine(0,gap);
     ImGui::BeginDisabled(busy||!unlocked||!data.undo_available);
-    if(ImGui::Button(tr_label("Undo timing write"))){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);}ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Undo timing write"))){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);drop_applied_edits(state,data);}ImGui::EndDisabled();
     // Released 1.9.1 never disables these: the host refuses in tw_profile_status
     // (classic_timing_profile_refusal) while a read runs or before one.
     if(ImGui::Button(tr_label("Save timing profile...")))out.save_profile=true;ImGui::SameLine();
@@ -949,10 +971,10 @@ TimingsViewOutput draw_timings(TimingsViewState& state,const TimingViewData* dat
     if(!data->helper_path.empty()) {const auto path=utf8(data->helper_path); ImGui::TextWrapped(tr("Helper: %s"),path.c_str());}
     if(!data->message.empty()) ImGui::TextWrapped("%s",data->message.c_str());
     ImGui::BeginDisabled(busy||!unlocked||!data->undo_available);
-    if(ImGui::Button(tr_label("Undo timing write"))){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);} ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Undo timing write"))){Command c{};c.operation=Command::Operation::timings_undo;out.commands.push_back(c);drop_applied_edits(state,*data);} ImGui::EndDisabled();
     if(!state.message.empty())ImGui::TextWrapped("%s",state.message.c_str());
     ImGui::BeginDisabled(busy||!unlocked||!data->initial_available);
-    if(ImGui::Button(tr_label("Restore captured initial"))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);}ImGui::EndDisabled();
+    if(ImGui::Button(tr_label("Restore captured initial"))){Command c{};c.operation=Command::Operation::timings_restore_initial;out.commands.push_back(c);state.staged.clear();}ImGui::EndDisabled();
     ImGui::TextWrapped(tr("Captured initial means this connection's first qualified capture, not factory defaults. Values originate from captured broadcast fields; units and partition agreement require independent evidence."));
     if(!data->snapshot.ok)ImGui::TextDisabled(tr("No current timing capture. Read timings to retry; staged edits are retained."));
     ImGui::Text(tr("Adapter %s | %s | memory %s | top band %s"),data->snapshot.slot.c_str(),data->snapshot.codename.c_str(),

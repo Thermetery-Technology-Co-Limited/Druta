@@ -175,7 +175,8 @@ struct App {
     std::optional<druta::ui::SessionJournal> journal;
     druta::ui::SafetyLog safety_log;
     druta::ui::HeadroomSetting saved_headroom;
-    bool restart_shutdown = false;
+    bool restart_shutdown = false, windows_ending = false;
+    unsigned refused_closes = 0;
     void follow_safety() {
         for (const auto& [ok, message] : safety_log.update(*view.live, view.presentation == druta::ui::Presentation::classic))
             session->note(ok, message);
@@ -194,7 +195,17 @@ struct App {
         if (!confirmed) return;
         // Windows may not let the loop end. A profile still waiting has changed nothing.
         if (!startup_launch.waiting().empty()) try { druta::ui::finish_profile_startup(); } catch (const std::exception&) {}
+        windows_ending = true;
         if (!closing) request_close();
+    }
+    // A driver that no longer answers would refuse every close, so the second refusal in a row asks.
+    void close_refused() {
+        closing=false;
+        SetWindowTextW(window,L"Druta - recovery required before closing");
+        if (++refused_closes < 2 || windows_ending) return;
+        const auto question=dialog_text("Druta could not hand its settings back to the driver:")+L"\n\n"+dialog_text(view.live->status.c_str())+L"\n\n"+
+            dialog_text("Close anyway? What Druta still holds stays on the card until the graphics driver or the PC restarts.");
+        if (MessageBoxW(window,question.c_str(),L"Druta",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)==IDYES) request_close(true);
     }
     // After the window loop. The core's own close has taken back what the session held; a close
     // for a device restart leaves that to the restart.
@@ -2625,10 +2636,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if(app.weight_prepare_pending||app.canceled_clock_refresh||!app.weight_initial_receipt.empty())app.consume_power_weights();
             if(app.mode_restore)app.consume_mode_restore();
             if (app.closing && app.session->finished()) break;
-            if (app.closing && app.view.live->close_refused) {
-                app.closing=false;
-                SetWindowTextW(app.window,L"Druta - recovery required before closing");
-            }
+            if (app.closing && app.view.live->close_refused) app.close_refused();
         }
         if (testing) {
             smoke.advance(app, options.smoke_dir);

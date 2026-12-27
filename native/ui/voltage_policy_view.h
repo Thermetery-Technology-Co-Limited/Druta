@@ -20,6 +20,7 @@ struct VoltagePolicyViewState {
     std::array<std::optional<bool>,3> draft_baseline{};
     std::array<bool,3> included{};
     std::optional<VoltagePolicyRequest> staged;
+    bool staged_sent=false;
     std::string status;
     std::array<std::optional<VoltagePolicyLastAction>,2> last; // classic: 0 gate, 1 VF checks
 };

@@ -1077,20 +1077,30 @@ class Client final : public IBackend {
         const int64_t target = static_cast<int64_t>(std::nearbyint(raw)); result.requested = target / 1000.0;
         const auto old_pin = std::find(before.pin_ids.begin(), before.pin_ids.end(), *cmd.power_policy);
         const bool stock = cmd.operation == Command::Operation::stock;
-        if (it->requested == target && ((stock && old_pin == before.pin_ids.end()) || (!stock && old_pin != before.pin_ids.end() && before.pin_values[static_cast<size_t>(old_pin - before.pin_ids.begin())] == target))) { result.ok = true; result.readback = target / 1000.0; result.message = "Policy request and pin already match"; return result; }
+        // The core's Stock also sends the board request again, so that the driver derives the policy anew.
+        const bool hand_back = stock && api_.policy_stock;
+        if (!hand_back && it->requested == target && ((stock && old_pin == before.pin_ids.end()) || (!stock && old_pin != before.pin_ids.end() && before.pin_values[static_cast<size_t>(old_pin - before.pin_ids.begin())] == target))) { result.ok = true; result.readback = target / 1000.0; result.message = "Policy request and pin already match"; return result; }
         before_history("power-policy",[this]{return history_power();},!stock);
         // A derived named current is not restorable, so Undo leaves the edited request until a board
         // request derives it again. A pinned one stays selected, and Undo refuses its derived value.
         Undo saved{}; saved.control = ControlId::power; saved.power = before;
         if (!derived_named(*it) || old_pin != before.pin_ids.end()) saved.power.selected_policy = *cmd.power_policy;
         remember(saved);
-        if (stock && old_pin != before.pin_ids.end()) {
+        if (stock && !hand_back && old_pin != before.pin_ids.end()) {
             const size_t pos = static_cast<size_t>(old_pin - before.pin_ids.begin());
             auto ids = before.pin_ids; auto values = before.pin_values; ids.erase(ids.begin() + pos); values.erase(values.begin() + pos);
             if (api_.pins_set(gpu_, ids.data(), values.data(), static_cast<uint32_t>(ids.size())) != DC_OK) { result.message = "Could not remove selected policy pin; Undo retained"; return result; }
             result.may_have_changed = true;
         }
-        dc_policy_row desired = *it; desired.requested = target; std::string message; const bool wrote = set_policy(desired, message, !stock); result.may_have_changed = true;
+        std::string message; bool wrote = false;
+        if (hand_back) {
+            auto statics = power_statics(); const auto name = std::to_string(*cmd.power_policy);
+            std::vector<char> text(4096); size_t needed = 0; int32_t ok = 0;
+            const auto status = api_.policy_stock(gpu_, &statics, *cmd.power_policy, 1, name.data(), name.size(), &ok, text.data(), text.size(), &needed);
+            wrote = status == DC_OK && ok; text.back() = 0;
+            message = status == DC_OK ? std::string(text.data()) : "Stock did not finish; the policy's default may already be written";
+        } else { dc_policy_row desired = *it; desired.requested = target; wrote = set_policy(desired, message, !stock); }
+        result.may_have_changed = true;
         PowerSnapshot after;
         if (!power_capture(after, why) || !power_geometry(before, after)) { result.message = "Policy readback or geometry unavailable; Undo retained"; return result; }
         auto selected = std::find_if(after.rows.begin(), after.rows.end(), [&](const dc_policy_row& r) { return r.policy == *cmd.power_policy; });
@@ -1102,9 +1112,11 @@ class Client final : public IBackend {
         if (stock ? selected_pin != after.pin_ids.end() : (selected_pin == after.pin_ids.end() || after.pin_values[static_cast<size_t>(selected_pin - after.pin_ids.begin())] != target)) pins_same = false;
         bool peers_changed = after.board != before.board;
         for (size_t i = 0; i < before.rows.size(); ++i) if (before.rows[i].policy != *cmd.power_policy && before.rows[i].requested != after.rows[i].requested) peers_changed = true;
-        result.ok = wrote && selected->requested == target && pins_same;
+        const bool settled = hand_back || selected->requested == target;
+        if (hand_back) result.requested = result.readback;
+        result.ok = wrote && settled && pins_same;
         result.message = message.empty() ? (result.ok ? "Policy request applied" : "Policy request failed") : message;
-        if (selected->requested != target) result.message += "; selected request readback differs";
+        if (!settled) result.message += "; selected request readback differs";
         if (!pins_same) result.message += "; policy pins changed; Undo retained";
         if (peers_changed) result.message += "; coupled requests also changed; Undo can restore the captured state";
         return result;
@@ -3082,6 +3094,12 @@ class Client final : public IBackend {
         }catch(const std::exception& e){finish();result.message=std::string("Catalog profile failed: ")+e.what()+(result.may_have_changed?"; grouped Undo retains issued or uncertain requests":"; no selected hardware writes issued")+annotation_message;return result;}
     }
 
+    // Undo of a request another tool left between two clock steps ends on the step below it.
+    bool core_restored(int32_t saved, const dc_offset_range& range) {
+        uint32_t grid = 0; int32_t measured = 0;
+        return range.current == saved || (api_.clock_step && retry(api_.clock_step, gpu_, &grid, &measured) == DC_OK && grid &&
+            range.current == core_bin(saved, grid, range.low));
+    }
     bool verify_profile_undo(const Undo& saved) {
         dc_gpu_identity id{};if(!identity(id))return false;
         if(!saved.group.empty()||!saved.completed.empty()){for(const auto& child:saved.group)if(!verify_profile_undo(child))return false;for(const auto& child:saved.completed)if(!verify_profile_undo(child))return false;return true;}
@@ -3101,10 +3119,10 @@ class Client final : public IBackend {
         if(saved.advanced_entry){auto current=std::make_unique<Undo>();std::string why;return advanced_capture(saved.advanced,*current,why)&&current->value==saved.value&&layout_equal(current->advanced_layout,saved.advanced_layout);}
         if(saved.curve_entry||(saved.control==ControlId::core&&saved.core_curve_captured)){dc_vf_delta_snapshot curve{};dc_vf_layout layout{};std::vector<dc_vf_point> points;std::string why;
             if(!curve_table(curve,points,why,&layout)||!same_curve(curve,saved.curve)||!same_curve_layout(layout,saved.curve_layout)||!same_curve_mapping(saved.curve_points,points,curve.freq_div))return false;
-            if(saved.control==ControlId::core){dc_offset_range range{};if(retry(api_.range,gpu_,0u,&range)!=DC_OK||!range.present||range.current!=saved.value)return false;}return true;
+            if(saved.control==ControlId::core){dc_offset_range range{};if(retry(api_.range,gpu_,0u,&range)!=DC_OK||!range.present||!core_restored(saved.value,range))return false;}return true;
         }
-        if(saved.control==ControlId::core){dc_offset_range range{};return retry(api_.range,gpu_,0u,&range)==DC_OK&&range.present&&range.current==saved.value;}
-        if(saved.control==ControlId::memory){dc_offset_range range{};dc_mem_offset_scale scale{};return retry(api_.range,gpu_,2u,&range)==DC_OK&&range.present&&range.current==saved.value&&retry(api_.scale,gpu_,&scale)==DC_OK&&scale.scale==saved.scale;}
+        if(saved.control==ControlId::core){dc_offset_range range{};return retry(api_.range,gpu_,0u,&range)==DC_OK&&range.present&&core_restored(saved.value,range);}
+        if(saved.control==ControlId::memory){dc_offset_range range{};dc_mem_offset_scale scale{};const auto step=api_.step?static_cast<int32_t>(api_.step(gpu_)):0;return retry(api_.range,gpu_,2u,&range)==DC_OK&&range.present&&(range.current==saved.value||(step&&range.current==saved.value/step*step))&&retry(api_.scale,gpu_,&scale)==DC_OK&&scale.scale==saved.scale;}
         if(saved.control==ControlId::boost){int32_t current=0;return retry(api_.boost,gpu_,&current)==DC_OK&&current==saved.value;}
         if(saved.control==ControlId::fan){
             dc_gpu_identity fan_id{};dc_fan_state live{};live.size=sizeof(live);

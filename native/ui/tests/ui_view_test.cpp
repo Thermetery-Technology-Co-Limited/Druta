@@ -483,9 +483,13 @@ void adapter_selection_with_curve_hold(Presentation presentation) {
     choose(live->devices.front());
     check(!state.select_slot && !state.app_actions.second_window,
         "selecting the current adapter is a no-op without a curve hold");
+    state.app_actions.status.clear();
+    choose(other);
+    check(!state.select_slot && !state.app_actions.second_window && state.app_actions.status.find("1 staged V/F edit") != std::string::npos,
+        "a staged edit makes the first choice of another adapter a warning");
     choose(other);
     check(state.select_slot == other.slot && !state.app_actions.second_window,
-        "a draft without a live curve hold keeps normal in-place adapter selection");
+        "the same choice again keeps normal in-place adapter selection");
 }
 
 void curve_workspace(Presentation presentation) {

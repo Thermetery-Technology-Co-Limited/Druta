@@ -123,6 +123,8 @@ dc_status DC_CALL power_set(dc_gpu*, dc_cl_statics*, int64_t value, int32_t xoc,
 dc_status DC_CALL message(dc_gpu*, char* out, size_t, size_t* n) { out[0] = 0; *n = 1; return DC_OK; }
 dc_status DC_CALL pins_get(dc_gpu*, uint32_t* ids, int64_t* vals, uint32_t, uint32_t* n) { *n = pin_present ? 1 : 0; if (*n) { ids[0] = derived_index; vals[0] = pinned_value; } return DC_OK; }
 dc_status DC_CALL pins_set(dc_gpu*, const uint32_t* ids, const int64_t* values, uint32_t n) { ++pin_writes; if (n) { CHECK(n == 1 && ids[0] == derived_index); pinned_value = values[0]; } pin_present = n != 0; return DC_OK; }
+dc_status DC_CALL stock_policy_derives(dc_gpu*, dc_cl_statics*, int64_t policy, int32_t, const char*, size_t, int32_t* ok, char* text, size_t, size_t* needed) {
+    CHECK(policy == derived_index); pin_present = false; peer = 300; *ok = 1; text[0] = 0; *needed = 1; return DC_OK; }
 dc_status DC_CALL policies(dc_gpu*, dc_cl_confirm_fn confirm, void* confirm_context, dc_cl_policy_inputs_fn input, void* context, dc_policy_row* rows, uint32_t, uint32_t* n, dc_error* error) {
     ++policy_reads; if (mutate_power_at_policy_read==policy_reads) peer=101;
     CHECK(confirm != nullptr);
@@ -876,7 +878,13 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     peer = 100; pin_present = false; policy_external_test = true; policy_cmd.power_policy = 1; policy_cmd.expected_binding.reset(); policy_cmd.value = 0.1;
     CHECK(derived->execute(policy_cmd).ok && pin_present && pinned_value == 100);
     policy_cmd.operation = Command::Operation::stock; CHECK(derived->execute(policy_cmd).ok && !pin_present && peer == 0);
-    CHECK(derived->execute(undo).ok && pin_present && pinned_value == 100 && peer == 100); policy_external_test = false;
+    CHECK(derived->execute(undo).ok && pin_present && pinned_value == 100 && peer == 100);
+    {   // The core's Stock sends the board request again; the value the driver then derives is the result.
+        CoreApi handing = derived_api; handing.policy_stock = stock_policy_derives; auto client = create_core_backend_for_test(handing); CHECK(client->open("0000:02:00.0", error)); client->read(true);
+        const auto handed = client->execute(policy_cmd); CHECK(handed.ok && !pin_present && peer == 300 && handed.readback == 0.3 && handed.message.find("differs") == std::string::npos);
+        CHECK(client->execute(undo).ok && pin_present && peer == 100);
+    }
+    policy_external_test = false;
     CoreApi actions = pa; actions.max_rise = model_rise; actions.planner.ramp = test_ramp; actions.planner.predict = test_predict; actions.reset_all = test_reset;
     actions.clkdom_flags = flags_get; actions.tuning.lock = lock_gpu; actions.tuning.unlock = unlock_gpu; actions.tuning.identity = identity;
     actions.tuning.vf_status = tuning_vf_status; actions.tuning.clock_status = tuning_clock_status; actions.tuning.vf_set = tuning_vf_set; actions.tuning.vf_clear = tuning_vf_clear;
@@ -934,6 +942,9 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     CHECK(reset_ok.ok && reset_calls == calls_before_ok + 1 && reset_ok.steps.size() == 2 && reset_ok.steps[0].ok && reset_ok.steps[1].ok
         && reset_ok.steps[1].message == "fixture fan to auto" && reset_ok.message.rfind("Reset controls completed\ncore offset: fixture offset zeroed\nfan: fixture fan to auto", 0) == 0);
     CHECK(action_client->execute(undo).ok && core_value == 30 && delta == 123 && delta2 == 456);
+    // A core request another tool left between two steps: a grouped Undo ends on the step below and is done.
+    test_clock_step = 15000; core_value = 100; CHECK(action_client->execute(reset_command).ok && core_value == 0);
+    CHECK(action_client->execute(undo).ok && core_value == 90 && !action_client->read(false).undo_available); test_clock_step = 1000; core_value = 30;
     reset_api_failure = true; reset_failed = action_client->execute(reset_command); CHECK(!reset_failed.ok && reset_failed.may_have_changed && action_client->read(false).undo_available); reset_api_failure = false;
     board = 200000; peer = 100; pin_present = false; action_client->read(true); const int policy_before_power = policy_reads;
     Command refresh_power{}; refresh_power.operation = Command::Operation::apply; refresh_power.control = ControlId::power; refresh_power.value = 250;

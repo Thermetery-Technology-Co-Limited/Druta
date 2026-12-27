@@ -9,7 +9,10 @@ struct ClockGatingIntent {
     ClockGatingFamily family=ClockGatingFamily::engine;
     std::vector<ClockGatingRequest> requests;std::vector<ClockGatingFamily> selection;
 };
-struct ClockGatingViewState {bool initialized=false;uint64_t generation=0;uint32_t pcie_generation=1;bool pcie_dirty=false;std::optional<uint32_t> pcie_baseline;std::string pcie_binding;std::array<bool,4> included{};std::vector<ClockGatingRequest> staged;std::string status;
+struct ClockGatingViewState {bool initialized=false;uint64_t generation=0;uint32_t pcie_generation=1;bool pcie_dirty=false;std::optional<uint32_t> pcie_baseline;std::string pcie_binding;
+    // The generation last asked for: the draft ends when it is the target. A Read moves an edited draft to the target it finds.
+    std::optional<uint32_t> pcie_sent;std::optional<uint64_t> pcie_read;
+    std::array<bool,4> included{};std::vector<ClockGatingRequest> staged,staged_sent;std::string status;
     // Classic "Request previous speed" (pcie_speed_panel.py): the target that a verified
     // Request speed replaced. pcie_pending holds {data revision, from, to} until the
     // next published readback confirms or refutes that request.

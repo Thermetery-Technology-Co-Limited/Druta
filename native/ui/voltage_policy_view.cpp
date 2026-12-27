@@ -7,13 +7,16 @@
 #include <imgui.h>
 namespace druta::ui {
 bool stage_voltage_policy_document(VoltagePolicyViewState& state,const ProfileJson& document,const VoltagePolicyData& data){
-    try{const auto request=stage_voltage_policy_profile(document,data);state.staged=request;state.status="Policy profile staged; review and explicitly Apply";return true;}
+    try{const auto request=stage_voltage_policy_profile(document,data);state.staged=request;state.staged_sent=false;state.status="Policy profile staged; review and explicitly Apply";return true;}
     catch(const std::exception& e){state.status=e.what();return false;}
 }
 void sync_voltage_policy_view(VoltagePolicyViewState& state,const VoltagePolicyData* data,uint64_t generation){
     if(!state.initialized||state.generation!=generation){state={};state.initialized=true;state.generation=generation;}
     // Classic: the first revision published after an action carries that action's result.
     if(data)for(auto& last:state.last)if(last&&!last->outcome&&data->revision!=last->revision)last->outcome=data->message;
+    // An applied profile is no longer staged once every flag reads back.
+    if(data&&state.staged&&state.staged_sent){bool landed=true;for(size_t i=0;i<3;++i)if(state.staged->selection&(1u<<i))landed=landed&&data->rows[i].current==((state.staged->values&(1u<<i))!=0);
+        if(landed){state.staged.reset();state.staged_sent=false;}}
     if(data)for(size_t i=0;i<3;++i){if(!state.dirty[i]){state.draft_baseline[i].reset();if(data->rows[i].current)state.drafts[i]=*data->rows[i].current;}
         else if(!state.draft_baseline[i]&&data->rows[i].current)state.draft_baseline[i]=data->rows[i].current;}
 }
@@ -85,7 +88,7 @@ VoltagePolicyViewOutput draw_voltage_policy(VoltagePolicyViewState& state,const 
     // A part applies a staged profile only when every staged flag is its own.
     if(state.staged&&(shared||(state.staged->selection&shown))){const auto request=*state.staged;ImGui::TextUnformatted(tr("Staged policy requests:"));for(size_t i=0;i<3;++i)if(request.selection&(1u<<i))ImGui::Text("%s: %s",names[i],(request.values&(1u<<i))?tr("On"):tr("Off"));
         bool ready=connected&&!busy&&unlocked&&data&&!data->recovery_pending;for(size_t i=0;i<3;++i)if(request.selection&(1u<<i))ready=ready&&data&&data->rows[i].writable&&data->rows[i].current.has_value()&&data->rows[i].availability==VoltagePolicyAvailability::available;
-        if(!shared&&!(request.selection&~shown)){ImGui::BeginDisabled(!ready);if(ImGui::Button(tr_label("Apply staged policy profile")))output.intents.push_back({VoltagePolicyIntent::Operation::apply,request});ImGui::EndDisabled();ImGui::SameLine();}
+        if(!shared&&!(request.selection&~shown)){ImGui::BeginDisabled(!ready);if(ImGui::Button(tr_label("Apply staged policy profile"))){output.intents.push_back({VoltagePolicyIntent::Operation::apply,request});state.staged_sent=true;}ImGui::EndDisabled();ImGui::SameLine();}
         if(!in_part&&ImGui::Button(tr_label("Discard staged policy profile")))state.staged.reset();
     }
     if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());
@@ -222,7 +225,7 @@ VoltagePolicyViewOutput draw_voltage_policy_part(VoltagePolicyViewState& state,c
         const char* names[]={tr("Allow voltage requests"),tr("Enforce VF monotonicity"),tr("Enforce VF smoothing")};
         ImGui::TextUnformatted(tr("Staged policy requests:"));for(size_t i=0;i<3;++i)if(request.selection&(1u<<i))ImGui::Text("%s: %s",names[i],(request.values&(1u<<i))?tr("On"):tr("Off"));
         bool ready=connected&&!busy&&unlocked&&data&&!data->recovery_pending;for(size_t i=0;i<3;++i)if(request.selection&(1u<<i))ready=ready&&data&&data->rows[i].writable&&data->rows[i].current.has_value()&&data->rows[i].availability==VoltagePolicyAvailability::available;
-        if(!(request.selection&~shown)){ImGui::BeginDisabled(!ready);if(ImGui::Button(tr_label("Apply staged policy profile")))output.intents.push_back({VoltagePolicyIntent::Operation::apply,request});ImGui::EndDisabled();}
+        if(!(request.selection&~shown)){ImGui::BeginDisabled(!ready);if(ImGui::Button(tr_label("Apply staged policy profile"))){output.intents.push_back({VoltagePolicyIntent::Operation::apply,request});state.staged_sent=true;}ImGui::EndDisabled();}
     }
     if(!state.status.empty())ImGui::TextUnformatted(state.status.c_str());
     ImGui::PopTextWrapPos();

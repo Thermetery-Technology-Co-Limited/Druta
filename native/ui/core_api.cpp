@@ -30,6 +30,7 @@ CoreApi core_api() {
     api.unlock = dc_gpu_unlock; api.power_bounds = dc_pl_bounds; api.power_set = dc_pl_set;
     api.power_message = dc_pl_message_get; api.current_limits = dc_cl_get_current_limits;
     api.policy_read = dc_cl_power_policies_read; api.policy_set = dc_cl_set_power_policy;
+    api.policy_stock = dc_pl_stock_power_policy;
     api.policy_message = dc_cl_policy_message_get; api.pins_get = dc_cl_pins_get;
     api.current_limit_error = dc_cl_error_get; api.pins_set = dc_cl_pins_set;
     api.envelopes = dc_request_envelopes_get; api.reset_curve = dc_gpu_vf_curve_reset;

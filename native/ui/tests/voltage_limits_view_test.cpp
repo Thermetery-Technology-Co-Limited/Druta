@@ -25,6 +25,16 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
  {// A second edit after an applied one starts from the applied value.
   state.drafts[0].dirty=true;state.drafts[0].value=14;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].expected_value==12);data.rows[0].value=14;frame(state,&data,true);
   state.drafts[0].dirty=true;state.drafts[0].value=12;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].value==12&&out[0].requests[0].expected_value==14);data.rows[0].value=12;frame(state,&data,true);}
+ {// A refused request keeps the typed value; a staged profile ends once it reads back.
+  state.drafts[0].dirty=true;state.drafts[0].value=14;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1);++data.revision;frame(state,&data,true);CHECK(state.drafts[0].dirty&&state.drafts[0].value==14);
+  frame(state,&data,true,false,"Use current",0);CHECK(!state.drafts[0].dirty&&state.drafts[0].value==12);
+  VoltageLimitRequest r;r.key=device.key;r.value=15;r.binding=device.binding;r.expected_value=12;state.staged={r};out=frame(state,&data,true,false,"Apply staged voltage profile");CHECK(out.size()==1&&state.staged.size()==1);frame(state,&data,true);CHECK(state.staged.size()==1);
+  data.rows[0].value=15;frame(state,&data,true);CHECK(state.staged.empty());data.rows[0].value=12;frame(state,&data,true);}
+ {// Apply upper leaves a lower bound that was typed but not sent.
+  VoltageLimitsViewState two;VoltageLimitsData rel;rel.identity=data.identity;auto row=device;row.key={VoltageLimitKind::rel,0,1};row.value=900000;row.lower=800000;rel.rows={row};frame(two,&rel,true);
+  two.drafts[0].dirty=true;two.drafts[0].value=910000;two.drafts[0].lower=810000;out=frame(two,&rel,true,false,"Apply upper",0);CHECK(out.size()==1&&!out[0].requests[0].lower);
+  rel.rows[0].value=910000;frame(two,&rel,true);CHECK(two.drafts[0].dirty&&two.drafts[0].lower==810000&&two.drafts[0].expected_value==910000);
+  out=frame(two,&rel,true,false,"Apply both bounds",0);CHECK(out.size()==1&&out[0].requests[0].lower==810000&&out[0].requests[0].expected_lower==800000);rel.rows[0].lower=810000;frame(two,&rel,true);CHECK(!two.drafts[0].dirty);}
  out=frame(state,&data,false,false,"Save selected voltage profile...");CHECK(out.size()==1&&out[0].selection.size()==1);out=frame(state,&data,false,false,"Load voltage profile...");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::load_profile);
  auto doc=capture_voltage_limits_profile(data,{device.key});doc["entries"][0]["value"]=35;CHECK(stage_voltage_limits_document(state,doc,data)&&state.staged.size()==1);CHECK(frame(state,&data,false,false,"Apply staged voltage profile").empty());out=frame(state,&data,true,false,"Apply staged voltage profile");CHECK(out.size()==1&&out[0].requests[0].value==35&&out[0].requests[0].expected_value==12);
  data.recovery_pending=true;data.undo_available=true;CHECK(frame(state,&data,true,false,"Apply selected",0).empty());CHECK(frame(state,&data,true,false,"Undo voltage limits").empty());out=frame(state,&data,true,false,"Recover selected voltage limit");CHECK(out.size()==1&&out[0].operation==VoltageLimitsIntent::Operation::recover);

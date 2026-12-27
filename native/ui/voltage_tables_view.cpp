@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "voltage_tables_view.h"
+#include "staged_requests.h"
 #include "translations.h"
 #include "voltage_offsets_profile.h"
 #include "classic_layout.h"
@@ -42,13 +43,16 @@ void sync_voltage_tables_view(VoltageTablesViewState& state,const VoltageTablesD
     // Classic: the first revision published after an action carries that action's result,
     // which replaces the host's "queued" note for it.
     for(auto& last:state.last)if(last&&!last->outcome&&data->revision!=last->revision){last->outcome=data->message;state.status.clear();}
+    const auto reached=[&](const auto& r){return std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& row){return row.key==r.key&&!row.stale&&row.value&&*row.value==r.value;});};
+    const auto same=[](const auto& a,const auto& b){return a.key==b.key&&a.value==b.value;};
+    retire_landed(state.staged,state.staged_sent,reached,same);retire_landed(state.offsets_staged,state.offsets_sent,reached,same);
     for(const auto& row:data->rows){auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});
         if(draft==state.drafts.end()){state.drafts.push_back({});draft=state.drafts.end()-1;draft->key=row.key;seed(*draft,row);}
         else if(!draft->dirty&&!row.stale)seed(*draft,row);
     }
 }
 bool stage_voltage_tables_document(VoltageTablesViewState& state,const ProfileJson& document,const VoltageTablesData& data){
-    try{const bool offsets=document.value("format",ProfileJson())=="druta-native-voltage-offsets"||document.value("scope",ProfileJson())=="voltage_offsets";auto staged=offsets?stage_voltage_offsets_profile(document,data):stage_voltage_tables_profile(document,data);if(offsets)state.offsets_staged=std::move(staged);else state.staged=std::move(staged);state.status=offsets?"Offset profile staged; review and press Apply staged offsets":"Profile staged; review selected requests and press Apply staged profile";return true;}
+    try{const bool offsets=document.value("format",ProfileJson())=="druta-native-voltage-offsets"||document.value("scope",ProfileJson())=="voltage_offsets";auto staged=offsets?stage_voltage_offsets_profile(document,data):stage_voltage_tables_profile(document,data);if(offsets){state.offsets_staged=std::move(staged);state.offsets_sent.clear();}else{state.staged=std::move(staged);state.staged_sent.clear();}state.status=offsets?"Offset profile staged; review and press Apply staged offsets":"Profile staged; review selected requests and press Apply staged profile";return true;}
     catch(const std::exception& error){state.status=error.what();return false;}
 }
 namespace {
@@ -240,7 +244,7 @@ void draw_offsets_part(VoltageTablesViewState& state,const VoltageTablesData* da
         ImGui::Text(tr("Staged offsets: %zu selected fields"),state.offsets_staged.size());
         for(const auto& r:state.offsets_staged)ImGui::Text(tr("Rail %u %s: %s mV"),r.key.rail,r.key.field<4?std::array<const char*,4>{"REL","ALT","OV","VMIN"}[r.key.field]:tr("unknown"),mv_text(r.value).c_str());
         const bool staged_ready=!busy&&unlocked&&data&&data->offsets_recognized&&!data->offset_recovery_pending&&std::all_of(state.offsets_staged.begin(),state.offsets_staged.end(),[&](const auto& r){return std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& x){return x.key==r.key&&x.writable&&!x.stale;});});
-        ImGui::BeginDisabled(!staged_ready||hold);if(ImGui::Button(tr_label("Apply staged offsets")))out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged offsets")))state.offsets_staged.clear();
+        ImGui::BeginDisabled(!staged_ready||hold);if(ImGui::Button(tr_label("Apply staged offsets"))){out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});state.offsets_sent=state.offsets_staged;}ImGui::EndDisabled();hold_hint(hold);ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged offsets")))state.offsets_staged.clear();
     }
     status_line(voltage_offsets_status(state,data),data?data->offsets_message:std::string());
     if(data&&data->offset_recovery_pending)ImGui::TextUnformatted(tr("An offset request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
@@ -329,7 +333,7 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
         ImGui::Text(tr("Staged profile: %zu selected fields"),state.staged.size());
         if(ImGui::CollapsingHeader(tr_label("Staged voltage requests")))for(const auto& request:state.staged)ImGui::Text(tr("Rail %u %s: %s mV"),request.key.rail,request.key.field<6?std::array<const char*,6>{"REL","ALT/OP","OV","VMIN",tr("VCRIT low"),tr("VCRIT high")}[request.key.field]:tr("unknown"),mv(static_cast<int32_t>(request.value)).c_str());
         ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||!data->requests_complete||data->gate_enabled!=true||hold_blocker);
-        if(ImGui::Button(tr_label("Apply staged profile")))out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+        if(ImGui::Button(tr_label("Apply staged profile"))){out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});state.staged_sent=state.staged;}ImGui::EndDisabled();hold_hint(hold_blocker);
         ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged profile")))state.staged.clear();
     }
     ImGui::BeginDisabled(busy||!data||!data->undo_available||data->recovery_pending||hold_blocker);
@@ -361,7 +365,7 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
         if(!state.offsets_staged.empty()){
             ImGui::Text(tr("Staged offsets: %zu selected fields"),state.offsets_staged.size());if(ImGui::CollapsingHeader(tr_label("Review staged offsets")))for(const auto& r:state.offsets_staged)ImGui::Text(tr("Rail %u %s: %s mV"),r.key.rail,r.key.field<4?std::array<const char*,4>{"REL","ALT","OV","VMIN"}[r.key.field]:tr("unknown"),mv(static_cast<int32_t>(r.value)).c_str());
             const bool ready=!busy&&unlocked&&data&&data->offsets_recognized&&!data->offset_recovery_pending&&std::all_of(state.offsets_staged.begin(),state.offsets_staged.end(),[&](const auto& r){return std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& row){return row.key==r.key&&row.writable&&!row.stale;});});
-            ImGui::BeginDisabled(!ready||hold_blocker);if(ImGui::Button(tr_label("Apply staged offsets")))out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged offsets")))state.offsets_staged.clear();
+            ImGui::BeginDisabled(!ready||hold_blocker);if(ImGui::Button(tr_label("Apply staged offsets"))){out.push_back({VoltageTablesIntent::Operation::apply,2,state.offsets_staged,{}});state.offsets_sent=state.offsets_staged;}ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged offsets")))state.offsets_staged.clear();
         }
         ImGui::BeginDisabled(busy||!data||!data->offset_undo_available||data->offset_recovery_pending||hold_blocker);if(ImGui::Button(tr_label("Undo installed offsets")))out.push_back({VoltageTablesIntent::Operation::undo,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(busy||!data||!data->offset_recovery_pending||hold_blocker);if(ImGui::Button(tr_label("Recover installed offsets")))out.push_back({VoltageTablesIntent::Operation::recover,2,{},{}});ImGui::EndDisabled();hold_hint(hold_blocker);
         ImGui::TextDisabled(tr("Signed definition requests; reported policy is not measured voltage."));ImGui::PopID();
@@ -415,7 +419,7 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_shared_controls(VoltageTabl
         ImGui::Text(tr("Staged profile: %zu selected fields"),state.staged.size());
         for(const auto& request:state.staged)ImGui::Text(tr("Rail %u %s: %s mV"),request.key.rail,request.key.field<6?tr(request_fields[request.key.field]):tr("unknown"),mv_text(request.value).c_str());
         ImGui::BeginDisabled(busy||!unlocked||!data||data->recovery_pending||!data->requests_complete||data->gate_enabled!=true||hold_blocker);
-        if(ImGui::Button(tr_label("Apply staged profile")))out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});ImGui::EndDisabled();hold_hint(hold_blocker);
+        if(ImGui::Button(tr_label("Apply staged profile"))){out.push_back({VoltageTablesIntent::Operation::apply,1,state.staged,{}});state.staged_sent=state.staged;}ImGui::EndDisabled();hold_hint(hold_blocker);
         ImGui::SameLine();if(ImGui::Button(tr_label("Discard staged profile")))state.staged.clear();
     }
     restore(tr("Restore initial requests"),VoltageTableFamily::requests,1,data&&data->recovery_pending);

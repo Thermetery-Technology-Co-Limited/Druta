@@ -158,6 +158,17 @@ int main() {
     activate(state,row_button("out2","Apply"));
     check(state.commands.size()==1 && state.commands.back().i2c_field=="out2" && std::abs(state.commands.back().value+40)<1e-8,
         "typing a mapped 264 mV request converts back to -40 nominal uA for the selected output");
+    {   // The row keeps an unanswered request, then follows the register again once it reads back.
+        auto& fields=data.controller.fields; const auto entry=[&]()->const ControlDraft& { for (const auto& e : state.i2c_field_drafts) if (e.first=="out2") return e.second; std::abort(); };
+        frame(state); check(entry().dirty,"an unanswered request stays an edit");
+        fields[1].value=-40; frame(state); fields[1].value=0; frame(state);
+        check(!entry().dirty && entry().value==0,"a zero after an applied request reaches the row");
+        activate(state,row_button("out2","##number")); io.AddInputCharactersUTF8("264"); frame(state);
+        io.AddKeyEvent(ImGuiKey_Enter,true); frame(state); io.AddKeyEvent(ImGuiKey_Enter,false); frame(state);
+        check(entry().dirty,"typing starts an edit"); activate(state,button("Zero all outputs")); frame(state);
+        check(!entry().dirty && entry().value==0,"Zero all outputs drops typed offsets");
+        fields[1].value=-20; frame(state);
+    }
     state.commands.clear(); data.gate=false; frame(state);
     const auto table_id=ImHashStr("i2c-knobs",0,button(""));
     auto* table=ImGui::TableFindByID(table_id);

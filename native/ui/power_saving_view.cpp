@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_saving_view.h"
+#include "staged_requests.h"
 #include "translations.h"
 #include "classic_layout.h"
 #include "classic_section.h"
@@ -11,8 +12,11 @@
 #include <cstdio>
 namespace druta::ui {
 std::optional<uint32_t> parse_power_saving_us(const std::string& text){const auto begin=text.find_first_not_of(" \t\r\n"),end=text.find_last_not_of(" \t\r\n");if(begin==std::string::npos)return {};uint64_t value=0;for(size_t n=begin;n<=end;++n){if(text[n]<'0'||text[n]>'9')return {};value=value*10+static_cast<uint32_t>(text[n]-'0');if(value>UINT32_MAX)return {};}return value?std::optional<uint32_t>(static_cast<uint32_t>(value)):std::nullopt;}
-void sync_power_saving_view(PowerSavingViewState& state,const PowerSavingData* data,uint64_t generation){if(!state.initialized||state.generation!=generation){state={};state.initialized=true;state.generation=generation;}if(!data)return;for(const auto& row:data->rows){auto it=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(it==state.drafts.end()){state.drafts.push_back({});it=state.drafts.end()-1;it->key=row.key;}if(!it->dirty&&!row.stale){it->binding=row.binding;it->expected=row.value;if(row.value)std::snprintf(it->text.data(),it->text.size(),"%u",*row.value);}}}
-bool stage_power_saving_document(PowerSavingViewState& state,const ProfileJson& document,const PowerSavingData& data){try{state.staged=stage_power_saving_profile(document,data);state.status="Profile staged; review and explicitly Apply";return true;}catch(const std::exception& e){state.status=e.what();return false;}}
+void sync_power_saving_view(PowerSavingViewState& state,const PowerSavingData* data,uint64_t generation){if(!state.initialized||state.generation!=generation){state={};state.initialized=true;state.generation=generation;}if(!data)return;
+    retire_landed(state.staged,state.staged_sent,[&](const auto& r){return std::any_of(data->rows.begin(),data->rows.end(),[&](const auto& row){return row.key==r.key&&!row.stale&&!row.uncertain&&row.value==r.value;});},
+        [](const auto& a,const auto& b){return a.key==b.key&&a.value==b.value;});
+    for(const auto& row:data->rows){auto it=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(it==state.drafts.end()){state.drafts.push_back({});it=state.drafts.end()-1;it->key=row.key;}if(!it->dirty&&!row.stale){it->binding=row.binding;it->expected=row.value;if(row.value)std::snprintf(it->text.data(),it->text.size(),"%u",*row.value);}}}
+bool stage_power_saving_document(PowerSavingViewState& state,const ProfileJson& document,const PowerSavingData& data){try{state.staged=stage_power_saving_profile(document,data);state.staged_sent.clear();state.status="Profile staged; review and explicitly Apply";return true;}catch(const std::exception& e){state.status=e.what();return false;}}
 namespace {
 enum class Scope {all,family,shared};
 // One undo stack, one recovery and every owned hold span all families, so classic
@@ -35,7 +39,7 @@ std::vector<PowerSavingIntent> draw_power_saving(PowerSavingViewState& state,con
     if(!shared){std::vector<PowerSavingKey> selection;for(const auto& d:state.drafts)if(d.include&&shown(d.key.family))selection.push_back(d.key);ImGui::BeginDisabled(busy||!data||selection.empty());if(ImGui::Button(tr_label("Save power-saving profile")))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},selection});ImGui::EndDisabled();}
     if(all)ImGui::SameLine();
     if(!in_family){ImGui::BeginDisabled(busy);if(ImGui::Button(tr_label("Load power-saving profile")))out.push_back({PowerSavingIntent::Operation::load_profile,31,{},{}});ImGui::EndDisabled();}
-    if(!shared&&std::any_of(state.staged.begin(),state.staged.end(),[&](const auto& r){return shown(r.key.family);})){ImGui::TextDisabled(tr("Staged requests apply individually; Undo restores the previous edit"));for(size_t n=0;n<state.staged.size();++n){const auto& r=state.staged[n];if(!shown(r.key.family))continue;ImGui::PushID(static_cast<int>(n));ImGui::Text(tr("Staged family %u / controller %u: %u"),static_cast<uint32_t>(r.key.family),r.key.index,r.value);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||(data->recovery_pending&&r.key.family!=PowerSavingFamily::adaptive));if(ImGui::Button(tr_label("Apply staged request")))out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});ImGui::EndDisabled();ImGui::PopID();}if(all&&ImGui::Button(tr_label("Discard staged power-saving profile")))state.staged.clear();}
+    if(!shared&&std::any_of(state.staged.begin(),state.staged.end(),[&](const auto& r){return shown(r.key.family);})){ImGui::TextDisabled(tr("Staged requests apply individually; Undo restores the previous edit"));for(size_t n=0;n<state.staged.size();++n){const auto& r=state.staged[n];if(!shown(r.key.family))continue;ImGui::PushID(static_cast<int>(n));ImGui::Text(tr("Staged family %u / controller %u: %u"),static_cast<uint32_t>(r.key.family),r.key.index,r.value);ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||(data->recovery_pending&&r.key.family!=PowerSavingFamily::adaptive));if(ImGui::Button(tr_label("Apply staged request"))){out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});state.staged_sent={r};}ImGui::EndDisabled();ImGui::PopID();}if(all&&ImGui::Button(tr_label("Discard staged power-saving profile")))state.staged.clear();}
     if(shared&&!state.staged.empty()){ImGui::Text(tr("%u staged requests; apply each under its family."),unsigned(state.staged.size()));if(ImGui::Button(tr_label("Discard staged power-saving profile")))state.staged.clear();}
     if(data&&!data->message.empty())ImGui::TextWrapped("%s",data->message.c_str());if(!state.status.empty())ImGui::TextWrapped("%s",state.status.c_str());    // Classic's shared subsection is native-only already, so its notes are plain text there,
     // not another collapsed header; a saved selection spanning families is folded beneath.
@@ -304,7 +308,7 @@ std::vector<PowerSavingIntent> draw_power_saving_family(PowerSavingViewState& st
             else if(adaptive)ImGui::Text(tr("Staged %s: %s"),name.c_str(),r.value?tr("Allow"):tr("Disable"));
             else ImGui::Text(tr("Staged %s: %s"),name.c_str(),r.value?tr("hold disabled"):tr("release"));
             ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||(data->recovery_pending&&!adaptive));
-            if(ImGui::Button(tr_label("Apply staged request"))){out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});
+            if(ImGui::Button(tr_label("Apply staged request"))){out.push_back({PowerSavingIntent::Operation::apply,31,{r},{}});state.staged_sent={r};
                 const auto current=row!=rows.end()?(*row)->aggregate_enabled:std::nullopt;
                 remember(state,data,r.key,idle||adaptive?Kind::set:r.value?Kind::hold:Kind::release,r.value,current);}
             ImGui::EndDisabled();ImGui::PopID();}

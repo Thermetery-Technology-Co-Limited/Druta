@@ -26,7 +26,7 @@ struct VoltageDefinitions {
 };
 struct VoltageTablesViewState {
     bool initialized=false;uint64_t generation=0;
-    std::vector<VoltageTablesDraft> drafts;std::vector<VoltageTableRequest> staged,offsets_staged;
+    std::vector<VoltageTablesDraft> drafts;std::vector<VoltageTableRequest> staged,offsets_staged,staged_sent,offsets_sent;
     std::string status;
     VoltageDefinitions definitions;
     // Classic selectors: the offset and the rail whose request fields are shown.
