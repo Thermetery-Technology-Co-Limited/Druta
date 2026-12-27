@@ -2,11 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "appearance.h"
 #include "ui_view.h"
+#include "file_update_lock.h"
 #include "profile_io.h"
 #include "imgui.h"
 #include <algorithm>
 
 namespace druta::ui {
+namespace {
+std::map<std::string, std::string> choices(const Appearance& prefs) {
+    std::map<std::string, std::string> values{{"language", languages[static_cast<unsigned>(prefs.language)].code},
+                                              {"theme", prefs.skin_path.u8string()}};
+    if (prefs.focused) values["layout"] = *prefs.focused ? "focused" : "classic";
+    return values;
+}
+}
 bool Appearance::load(const std::filesystem::path& path) {
     if (!load_custom_skin(path, skin, error)) return false;
     skin_path = path;
@@ -14,6 +23,7 @@ bool Appearance::load(const std::filesystem::path& path) {
 }
 
 void Appearance::restore(const std::filesystem::path& preferences) {
+    stored = choices(*this);
     if (!std::filesystem::exists(preferences)) return;
     const auto document = read_profile(preferences.wstring());
     language = language_from_code(document.value("language", ""));
@@ -27,15 +37,19 @@ void Appearance::restore(const std::filesystem::path& preferences) {
         language = Language::english;
         error = "Install a Chinese font in Windows to display Chinese.";
     }
+    stored = choices(*this);
 }
-void Appearance::save(const std::filesystem::path& preferences) const {
-    std::filesystem::create_directories(preferences.parent_path());
+void Appearance::save(const std::filesystem::path& preferences) {
+    const FileUpdateLock lock(preferences.wstring());
     ProfileJson document = std::filesystem::exists(preferences)
         ? read_profile(preferences.wstring()) : ProfileJson::object();
-    document["language"] = languages[static_cast<unsigned>(language)].code;
-    document["theme"] = skin_path.u8string();
-    if (focused) document["layout"] = *focused ? "focused" : "classic";
+    auto values = choices(*this);
+    for (const auto& [key, value] : values) {
+        const auto before = stored.find(key);
+        if (before == stored.end() || before->second != value) document[key] = value;
+    }
     write_profile(preferences.wstring(), document);
+    stored = std::move(values);
 }
 
 namespace {

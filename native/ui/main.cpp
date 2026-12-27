@@ -238,6 +238,12 @@ struct App {
                 show_startup_binding(binding);
                 view.startup_profile_status = binding.name + " will load at Windows sign-in." + earlier;
             } else {
+                // Another window may have chosen another profile since; its task is not this window's to remove.
+                const auto registered = druta::ui::registered_startup_profile();
+                if (registered && (registered->id != view.startup_profile_id || registered->uuid != view.startup_profile_uuid)) {
+                    show_startup_binding(registered);
+                    throw std::runtime_error("Another Druta window made '" + registered->name + "' the sign-in profile. Nothing was changed.");
+                }
                 const auto earlier = druta::ui::unregister_startup_profile();
                 show_startup_binding({});
                 view.startup_profile_status = "Windows sign-in loading turned off." + earlier;
@@ -498,12 +504,11 @@ struct App {
         return text;
     }
     std::wstring policy_notes_path;
-    bool policy_notes_writable=true;
     void save_policy_notes() {
         if(!view.save_policy_annotations)return;
         view.save_policy_annotations=false;view.policy_workspace.annotations_dirty=true;
         try {
-            if(!policy_notes_writable||policy_notes_path.empty())throw std::runtime_error("Existing annotations could not be loaded; the file is preserved");
+            if(policy_notes_path.empty())throw std::runtime_error("No settings folder is available");
             druta::ui::save_policy_annotations(policy_notes_path,view.policy_annotations);
             view.policy_workspace.annotations_dirty=false;view.policy_workspace.annotations_save_failed=false;
             view.policy_workspace.status="Policy labels saved; tuning requests are unchanged.";
@@ -511,14 +516,12 @@ struct App {
     }
     void initialize_policy_notes() {
         const auto& config=view.shunt.config.path;
-        if(config.empty()) {policy_notes_writable=false;return;}
+        if(config.empty())return;
         policy_notes_path=config.substr(0,config.find_last_of(L"\\/"))+L"\\policy-annotations-native.json";
-        if(GetFileAttributesW(policy_notes_path.c_str())==INVALID_FILE_ATTRIBUTES) {
-            if(GetLastError()!=ERROR_FILE_NOT_FOUND && GetLastError()!=ERROR_PATH_NOT_FOUND) policy_notes_writable=false;
-            return;
-        }
+        if(GetFileAttributesW(policy_notes_path.c_str())==INVALID_FILE_ATTRIBUTES)return;
+        // A save reads the file again and leaves one it cannot read alone.
         try {view.policy_annotations=druta::ui::PolicyAnnotations(druta::ui::read_profile(policy_notes_path));}
-        catch(const std::exception& e){policy_notes_writable=false;view.policy_workspace.status=std::string("Existing annotations preserved; could not load: ")+e.what();}
+        catch(const std::exception& e){view.policy_workspace.status=std::string("Existing annotations preserved; could not load: ")+e.what();}
     }
     void voltage_profile_or_command(druta::ui::Command command,bool tables,bool save,bool load) {
         using namespace druta::ui;

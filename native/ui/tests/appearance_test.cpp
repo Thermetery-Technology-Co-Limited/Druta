@@ -50,6 +50,16 @@ int wmain(int argc, wchar_t** argv) {
         loaded.restore(file);
         expect(loaded.focused == focused, "layout round trip");
     }
+    {
+        Appearance first, second;
+        first.restore(file); second.restore(file);
+        first.language = Language::simplified; first.save(file);
+        second.focused = true; second.save(file);
+        Appearance next;
+        next.restore(file);
+        expect(next.language == Language::simplified && next.focused == true, "each window writes only what was changed in it");
+        next.language = Language::traditional; next.save(file);
+    }
     Appearance no_font;
     no_font.chinese_font = false;
     no_font.restore(file);

@@ -3,7 +3,9 @@
 #pragma once
 #include "custom_skin.h"
 #include "translations.h"
+#include <map>
 #include <optional>
+#include <string>
 
 namespace druta::ui {
 struct ViewState;
@@ -20,7 +22,9 @@ struct Appearance {
     std::string error;
     bool load(const std::filesystem::path& path);
     void restore(const std::filesystem::path& preferences);
-    void save(const std::filesystem::path& preferences) const;
+    // Writes what changed here since the last restore or save; another window may have changed the rest.
+    void save(const std::filesystem::path& preferences);
+    std::map<std::string, std::string> stored;
 };
 void draw_appearance(ViewState& state);
 }
