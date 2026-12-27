@@ -128,6 +128,7 @@ struct PerfRequest {
     const std::uint32_t* header = nullptr;
     std::uint32_t header_count = 0;
     EscapeFields fields;
+    std::optional<LinkedAdapter> linked;  // from a live capture only
 };
 
 struct PerfGetResult {

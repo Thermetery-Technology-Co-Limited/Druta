@@ -70,7 +70,7 @@ std::optional<ClockLock> VfLock::read_raw() {
     return cl;
 }
 
-std::optional<ClkLockRange> VfLock::legacy_clk_lock() {
+std::optional<ClkLockRange> VfLock::legacy_clk_lock(bool* answered) {
     // This private ABI is a Turing-generation fallback. Runtime record identifiers, modes,
     // units and lengths decide whether the live driver actually has it; device ids, VBIOS
     // and driver strings do not. Pascal's NVML frequency-lock setter remains unsupported.
@@ -78,6 +78,7 @@ std::optional<ClkLockRange> VfLock::legacy_clk_lock() {
     if (!gpu_.nvapi.ok || !arch || *arch != kArchTuring) return std::nullopt;
     auto records = legacy_clk_limit_records();
     if (!records || records->size() != 2) return std::nullopt;
+    if (answered) *answered = true;
     const std::uint32_t idents[2] = {0x4C, 0x4B};
     std::uint32_t values[2];
     for (std::size_t i = 0; i < 2; ++i) {
@@ -92,6 +93,18 @@ std::optional<ClkLockRange> VfLock::legacy_clk_lock() {
     }
     if (values[0] > values[1]) return std::nullopt;
     return ClkLockRange{values[0], values[1]};
+}
+
+std::optional<ClkLockRange> VfLock::telemetry_legacy_clk_lock() {
+    if (legacy_command_unsupported_) return std::nullopt;
+    const auto now = std::chrono::steady_clock::now();
+    if (!legacy_answered_ && now < legacy_retry_at_) return std::nullopt;
+    bool answered = false;
+    auto lock = legacy_clk_lock(&answered);
+    if (!answered && legacy_answered_ && !legacy_command_unsupported_) lock = legacy_clk_lock(&answered);
+    legacy_answered_ = answered;
+    if (!answered) legacy_retry_at_ = now + std::chrono::seconds(5);
+    return lock;
 }
 
 std::optional<std::vector<std::vector<std::uint32_t>>> VfLock::legacy_clk_limit_records() {

@@ -317,7 +317,10 @@ DC_API dc_status DC_CALL dc_gpu_read_vcore_mv(dc_gpu* handle, int32_t* has, doub
 
 DC_API dc_status DC_CALL dc_gpu_read_telemetry(dc_gpu* handle, dc_telemetry* out) {
     if (!handle || !out || out->size != sizeof(dc_telemetry)) return DC_E_ARGUMENT;
+    druta::LockGuard guard(handle->gpu.lock());
     druta::backend::Snapshot d = handle->telemetry.read();
+    if (!d.clk_lock_mhz)
+        if (const auto legacy = handle->vflock.telemetry_legacy_clk_lock()) d.clk_lock_mhz = {legacy->min_mhz, legacy->max_mhz};
     dc_telemetry t{};
     t.size = sizeof(dc_telemetry);
     auto set = [&](uint64_t bit, bool present) { if (present) t.present |= bit; };

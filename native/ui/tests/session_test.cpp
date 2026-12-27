@@ -33,6 +33,7 @@ struct Fake : IBackend {
     std::atomic<int> maintenance_count{0}, total_reads{0}, detail_reads{0}, board_w{200}, core_ma{100};
     std::atomic<int> fan_mode{0}, readout_hint{-1}, hinted_reads{0}, policy_hint{-1};
     std::atomic<int> rediscoveries{0};
+    std::atomic<int> locks{0};  // 1: both locks held, 2: none, 3: the lock table does not answer
     bool xoc = false, rails = false;
     void set_live_readouts(bool shown) override { readout_hint = shown ? 1 : 0; ++hinted_reads; }
     void set_policy_readouts(bool open) override { policy_hint = open ? 1 : 0; }
@@ -91,6 +92,13 @@ struct Fake : IBackend {
         if (d.telemetry_valid) { d.telemetry.fan_count = 1; d.telemetry.fans[0].has_duty = 1; d.telemetry.fans[0].duty = 40; }
         d.telemetry.present = DC_T_CORE | (is_partial ? 0 : DC_T_POWER_W);
         d.telemetry.core = 100; d.telemetry.power_w = 80;
+        if (const int held = locks.load(); held == 1 || held == 2) {
+            d.telemetry.present |= DC_T_VF_LOCKED;
+            if (held == 1) {
+                d.telemetry.present |= DC_T_VF_LOCK_MV | DC_T_CLK_LOCK; d.telemetry.vf_locked_count = 1;
+                d.telemetry.vf_lock_mv = 900; d.telemetry.clk_lock_min_mhz = d.telemetry.clk_lock_max_mhz = 1500;
+            }
+        }
         const int fans=fan_mode.load();
         if(fans){
             std::fill(std::begin(d.telemetry.fans),std::end(d.telemetry.fans),dc_fan_reading{});
@@ -382,6 +390,20 @@ int main() {
     s.request_poll();
     CHECK(until([&] { return s.snapshot()->history.size() == 3; }));
     CHECK(s.snapshot()->data.controls[0].detail == partial->data.controls[0].detail);
+    {   // An unreadable lock table keeps the last lock, marked stale; a readable one without it has released it.
+        auto lock_owned = std::make_unique<Fake>(); auto* reading = lock_owned.get(); reading->locks = 1;
+        Session lock_session(std::move(lock_owned), [] {}); lock_session.start("a");
+        const auto tick = [&](int next) {
+            const auto had = lock_session.snapshot()->history.size(); reading->locks = next; lock_session.request_poll();
+            CHECK(until([&] { return lock_session.snapshot()->history.size() == had + 1; })); return lock_session.snapshot();
+        };
+        CHECK(until([&] { return !lock_session.snapshot()->history.empty(); }));
+        constexpr auto both = DC_T_VF_LOCK_MV | DC_T_CLK_LOCK;
+        const auto unread = tick(3);
+        CHECK((unread->telemetry_stale_mask & both) == both && unread->data.telemetry.clk_lock_max_mhz == 1500);
+        const auto released = tick(2);
+        CHECK(!(released->telemetry_stale_mask & both) && !(released->data.telemetry.present & both));
+    }
     CHECK(initial->history.size() == 1); // immutable prior publication
     s.set_paused(true); auto revision = s.snapshot()->revision; s.request_poll(true); Sleep(40);
     CHECK(s.snapshot()->revision == revision);

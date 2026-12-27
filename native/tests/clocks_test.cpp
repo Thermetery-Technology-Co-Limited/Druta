@@ -76,6 +76,32 @@ TEST(clocks_core_offset_is_verified_and_keeps_the_curve_shape) {
     CHECK((writes[0].values == std::vector<std::int64_t>{nv::nvml_ver<nv::ClockOffset>(1), 0, 0, 60}));
 }
 
+TEST(clocks_curve_reads_that_fail_do_not_cost_the_shape) {
+    // Two failed reads at any point of the change: before it, or between the write and its check.
+    std::size_t reads = 1;
+    for (std::size_t at = 0; at <= reads; ++at) {
+        Bench bench;
+        bench.curve.deltas[100] = 45000;
+        auto* const plain = reinterpret_cast<int(DC_CALL*)(void*, void*)>(bench.card.nvapi[id::BoostTableGet]);
+        std::size_t seen = 0;
+        bench.card.nvapi_struct<nv::BoostTable>(id::BoostTableGet, [&](nv::BoostTable& table) {
+            const auto now = ++seen;
+            return at && now >= at && now < at + 2 ? -1 : plain(nullptr, &table);
+        });
+        const dc_outcome out = offset(bench.card.open(), 0, 60);
+        if (!at) reads = seen;
+        CHECK_EQ(words(out), "core offset set to +60 MHz; V/F shape kept");
+        CHECK(out.ok && bench.curve.deltas[100] == 105000 && bench.curve.deltas[99] == 60000);
+    }
+    CHECK(reads >= 3);
+    // A curve that never answers is not passed over in silence.
+    Bench bench;
+    bench.curve.get_status = -1;
+    const dc_outcome out = offset(bench.card.open(), 0, 60);
+    CHECK(out.ok);
+    CHECK_EQ(words(out), "core offset set to +60 MHz; the V/F curve could not be read first, so check that its shape is unchanged");
+}
+
 TEST(clocks_core_offset_snaps_to_the_grid) {
     Bench bench;
     CHECK_EQ(words(offset(bench.card.open(), 0, 52, false)), "core offset set to +45 MHz");
@@ -408,6 +434,9 @@ TEST(clocks_turing_reads_the_separate_legacy_frequency_request) {
     };
     seed();
     CHECK_EQ(lock_status(gpu), "1200..1500");  // though every BoostLock entry reads unlocked
+    auto tick = sized<dc_telemetry>();
+    CHECK(dc_gpu_read_telemetry(gpu, &tick) == DC_OK && tick.present & DC_T_CLK_LOCK);
+    CHECK(tick.clk_lock_min_mhz == 1200 && tick.clk_lock_max_mhz == 1500);
     mode = 0;
     CHECK_EQ(lock_status(gpu), "unlocked");
     unit = 0;  // neither an explicit unit nor the captured inactive form
@@ -426,6 +455,8 @@ TEST(clocks_turing_reads_the_separate_legacy_frequency_request) {
     seed();
     transport.packets.clear();
     CHECK_EQ(lock_status(gpu), "unlocked");
+    tick = sized<dc_telemetry>();
+    CHECK(dc_gpu_read_telemetry(gpu, &tick) == DC_OK && !(tick.present & DC_T_CLK_LOCK));
     CHECK(transport.packets.empty());  // the legacy request exists on Turing only
 }
 

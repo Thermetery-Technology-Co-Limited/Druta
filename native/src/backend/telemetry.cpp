@@ -762,8 +762,7 @@ void Telemetry::read_misc(Snapshot& d) {
             break;
         }
     }
-    // The Turing legacy clock-lock fallback (_read_legacy_clk_lock) needs the
-    // RM transport and is not part of this slice.
+    // The Turing legacy clock-lock fallback needs the RM transport: VfLock::telemetry_legacy_clk_lock.
 }
 
 std::optional<std::uint32_t> Telemetry::arch() {

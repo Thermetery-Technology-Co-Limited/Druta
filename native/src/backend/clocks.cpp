@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include "backend/nvapi.h"
 #include "backend/nvml.h"
@@ -299,7 +300,10 @@ Outcome Clocks::set_clock_offset(std::uint32_t ctype, double mhz, bool preserve_
     // Snapshot the graphics V/F shape only after the request is known to be
     // legal; put it back after the driver flattens it, shifted when the core
     // offset changed. A curve already flat matches the driver's write.
-    std::optional<DeltaSnapshot> shape = preserve_curve ? curve_.vf_delta_snapshot() : std::nullopt;
+    constexpr int kCurveTries = 3;
+    const bool keep_curve = preserve_curve && curve_.vf_curve_offered();
+    std::optional<DeltaSnapshot> shape;
+    for (int i = 0; keep_curve && !shape && i < kCurveTries; ++i) shape = curve_.vf_delta_snapshot();
     std::optional<std::int64_t> old_core;
     if (shape && ctype == 0 && rng) old_core = rng->current;
     if (shape && ctype == 0 && !old_core) shape.reset();
@@ -351,12 +355,20 @@ Outcome Clocks::set_clock_offset(std::uint32_t ctype, double mhz, bool preserve_
             result.message += " (verified by NVAPI Pstates20)";
         }
     }
-    if (!shape) return result;
+    if (!shape) {
+        if (keep_curve && result.ok)
+            result.message += "; the V/F curve could not be read first, so check that its shape is unchanged";
+        return result;
+    }
     // A refused call can still flatten the table: put the saved points back
     // either way, shifted only when the core offset was accepted.
     std::int64_t shift = 0;
     if (result.ok && ctype == 0) shift = (static_cast<std::int64_t>(std::trunc(mhz)) - *old_core) * 1000 * shape->freq_div;
     auto [changed, note] = keep_vf_shape(shape->deltas, shift);
+    for (int i = 1; changed && !*changed && i < kCurveTries; ++i) {
+        std::tie(changed, note) = keep_vf_shape(shape->deltas, shift);
+        if (!changed) note = "V/F shape kept";  // the earlier write arrived; only its check had failed
+    }
     if (changed && !*changed) {
         const std::string extra = "the V/F curve was flattened and could not be restored: " + note;
         if (result.ok) return {false, result.message + ", but " + extra};

@@ -14,6 +14,7 @@
 int failures = 0, checks = 0, boost_writes = 0;
 #include <cstring>
 #include <algorithm>
+#include <tuple>
 using namespace druta::ui;
 namespace {
 int current = 40, writes = 0, mode = 0, range_fail = 0;
@@ -707,6 +708,36 @@ TEST_NOINLINE void model_input_inventory_tests(CoreApi base) {
     CHECK(client->read(false).model_inputs->error=="Fixture getter unavailable");
     CHECK(!client->rediscover_capabilities().model_inputs);
 }
+// What Reset changes has to come back with Undo: fans that differ from each other, a policy nobody
+// pinned in this session, and all of it when a few reads fail while Reset records the state.
+int reset_reads = 0, reset_fail_at = -1;
+bool reset_read_fails() { const int now = reset_reads++; return reset_fail_at >= 0 && now >= reset_fail_at && now < reset_fail_at + 3; }
+TEST_NOINLINE void reset_capture_tests(CoreApi actions, const Command& undo) {
+    actions.fan_state = [](dc_gpu* gpu, dc_fan_state* out) -> dc_status { return reset_read_fails() ? DC_E_UNAVAILABLE : fan_get(gpu, out); };
+    actions.boost = [](dc_gpu* gpu, int32_t* out) -> dc_status { return reset_read_fails() ? DC_E_UNAVAILABLE : boost_get(gpu, out); };
+    actions.curve = [](dc_gpu* gpu, dc_vf_curve* out) -> dc_status { return reset_read_fails() ? DC_E_UNAVAILABLE : curve_read(gpu, out); };
+    actions.reset_all = [](dc_gpu* gpu, dc_cl_confirm_fn confirm, void* a, dc_cl_policy_inputs_fn inputs, void* b, dc_reset_statics_fn statics, void* c, int32_t xoc,
+                           dc_reset_step* steps, uint32_t capacity, uint32_t* count, dc_rails_setter_writes* writes_out, dc_error* error) -> dc_status {
+        fan_mode = 0; fan_auto = true; fan_level = 20; boost_value = 0; peer = 400;
+        return test_reset(gpu, confirm, a, inputs, b, statics, c, xoc, steps, capacity, count, writes_out, error);
+    };
+    const auto before = std::make_tuple(board, peer, pin_present, fan_mode, fan_level, fan_auto, boost_value, core_value, delta, delta2);
+    std::string error; Command reset{}; reset.operation = Command::Operation::reset_controls;
+    int reads = 1;
+    for (int at = -1; at < reads; ++at) {
+        auto client = create_core_backend_for_test(actions); CHECK(client->open("0000:02:00.0", error));
+        board = 200000; peer = 100; pin_present = false; fan_mode = 1; fan_level = 40; fan_auto = false; boost_value = 10; core_value = 30; delta = 123; delta2 = 456;
+        reset_reads = 0; reset_fail_at = at; const auto done = client->execute(reset);
+        if (at < 0) reads = reset_reads;
+        reset_fail_at = -1;
+        CHECK(done.ok && done.message.find("uncaptured") == std::string::npos && fan_auto && peer == 400);
+        CHECK(client->execute(undo).ok && fan_mode == 1 && fan_level == 40 && !fan_auto && boost_value == 10 && peer == 100 && !pin_present);
+        CHECK(board == 200000 && core_value == 30 && delta == 123 && delta2 == 456 && !client->read(false).undo_available);
+        client->close();
+    }
+    CHECK(reads > 6);
+    std::tie(board, peer, pin_present, fan_mode, fan_level, fan_auto, boost_value, core_value, delta, delta2) = before;
+}
 TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& advanced_api, Command& undo, Command& power, Command& policy_cmd) {
     std::string error;
     CoreApi power_test = advanced_api; power_test.policy_read = alternate_policies; power_test.current_limits = core_current; power_test.pins_get = no_pins;
@@ -950,6 +981,7 @@ TEST_NOINLINE void power_and_actions_tests(const CoreApi& pa, const CoreApi& adv
     Command refresh_power{}; refresh_power.operation = Command::Operation::apply; refresh_power.control = ControlId::power; refresh_power.value = 250;
     CHECK(action_client->execute(refresh_power).ok && policy_reads > policy_before_power); const auto refreshed_power = action_client->read(false);
     CHECK(refreshed_power.power_policies.size() == 2 && refreshed_power.power_policies[1].state.current == 0.2);
+    reset_capture_tests(actions, undo);
     hold_gate_suite::max_target_tests(actions, max_cmd, undo);
     hold_gate_suite::own_frequency_max_tests(actions, max_cmd, undo);
     hold_gate_suite::release_result_tests(actions, max_cmd, undo);

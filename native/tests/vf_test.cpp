@@ -86,7 +86,26 @@ TEST(vf_layout_is_probed_from_the_drivers_answers) {
     CHECK_EQ(found.value.freq_div, 2u);
     CHECK_EQ(std::string(found.value.notes), "84 entries; 80 GPU points; 4 trailing rows (4 match mem_clocks); "
                                              "GPU frequency is GPC2CLK (halved); top raw 2278 vs gfx_max 2100");
-    CHECK(bench.card.count("VfpCurve") <= 10);  // a bounded search, not one probe per row
+    CHECK(bench.card.count("VfpCurve") <= 20);  // a bounded search, not one probe per row
+}
+
+TEST(vf_layout_is_whole_when_one_probe_fails) {
+    for (const bool pascal_card : {false, true}) {
+        std::size_t calls = 1;
+        for (std::size_t at = 0; at <= calls; ++at) {
+            Bench bench = pascal_card ? pascal() : Bench{};
+            auto* const plain = reinterpret_cast<int(DC_CALL*)(void*, void*)>(bench.card.nvapi[id::VfpCurve]);
+            std::size_t seen = 0;
+            bench.card.nvapi_struct<nv::VfpCurve>(id::VfpCurve, [&](nv::VfpCurve& curve) {
+                return ++seen == at ? -1 : plain(nullptr, &curve);
+            });
+            const Layout found = layout(bench.card.open());
+            if (!at) calls = seen;
+            // A failed read is reported as one; it never shortens the table.
+            CHECK(found.status != DC_OK || found.value.n_entries == (pascal_card ? 84u : 128u));
+            CHECK(found.status == DC_OK || at == calls);
+        }
+    }
 }
 
 TEST(vf_layout_survives_a_driver_that_answers_any_width) {

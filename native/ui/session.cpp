@@ -52,6 +52,8 @@ void merge_telemetry(const LiveData& old, LiveData& next, std::uint64_t& stale) 
     const std::uint64_t fresh = next.telemetry_valid ? n.present : 0;
     const std::uint64_t previous = old.telemetry_valid ? o.present : 0;
     stale = previous & ~fresh;
+    // The lock table was read: a lock it no longer lists was released.
+    if (fresh & DC_T_VF_LOCKED) stale &= ~(DC_T_VF_LOCK_MV | DC_T_CLK_LOCK);
 #define KEEP(bit, field) if ((stale & (bit)) != 0) n.field = o.field
     KEEP(DC_T_CORE, core); KEEP(DC_T_MEM, mem); KEEP(DC_T_VIDEO, video); KEEP(DC_T_XBAR, xbar);
     KEEP(DC_T_CORE_OFF, core_off); KEEP(DC_T_MEM_OFF, mem_off);

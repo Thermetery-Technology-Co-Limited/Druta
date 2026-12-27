@@ -11,6 +11,7 @@
 // produced: one entry's lockMode and volt_uV change, every other byte stays.
 #pragma once
 
+#include <chrono>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -69,6 +70,9 @@ public:
     Status<PointLock> read_vf_lock_status(std::optional<std::int64_t> domain);
     std::optional<PointLock> read_vf_lock();
     std::optional<ClkLockRange> read_clk_lock();
+    // The Turing legacy request alone, for the telemetry tick. A driver that answered that it has
+    // no such command is not asked again, and one that does not answer only every few seconds.
+    std::optional<ClkLockRange> telemetry_legacy_clk_lock();
     Status<ClkLockRange> read_clk_lock_status();
 
     Outcome set_vf_lock(std::int64_t volt_uv, std::optional<std::int64_t> domain);
@@ -91,7 +95,7 @@ private:
     using Recovery = RecoveryRecord;
     // The Turing legacy fallback: RM performance-limit records (GET 0x20802077) through
     // the escape transport captured once from VoltRailsCtlGet; never its paired SET.
-    std::optional<ClkLockRange> legacy_clk_lock();  // _read_legacy_clk_lock
+    std::optional<ClkLockRange> legacy_clk_lock(bool* answered = nullptr);  // _read_legacy_clk_lock
 
 public:
     // _legacy_clk_limit_records: [2][82] words, or nullopt (the cached transport is then dropped).
@@ -109,6 +113,8 @@ private:
     // via a current rail envelope distinguishes an absent old channel from a
     // transient or malformed read.
     bool legacy_command_unsupported_ = false;
+    bool legacy_answered_ = false;  // the last telemetry read got records
+    std::chrono::steady_clock::time_point legacy_retry_at_{};
 };
 
 // nvbackend's VF_LOCK_* envelope, in microvolts.

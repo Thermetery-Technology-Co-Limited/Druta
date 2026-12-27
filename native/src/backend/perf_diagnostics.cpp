@@ -345,7 +345,7 @@ PerfGetResult PerfDiagnostics::get(std::uint32_t command, std::uint32_t size, co
     if (mask_kind == PerfMask::bytes && mask_size)
         std::memcpy(reinterpret_cast<std::uint8_t*>(packet.data()) + kMaskOffset, mask, mask_size);
 
-    EscapeResult escape = escape_raw(gpu_, packet.data(), packet_bytes, transport->fields);
+    EscapeResult escape = escape_raw(gpu_, packet.data(), packet_bytes, transport->fields, transport->linked);
     bound = binding_.bind();
     if (!bound.target) {
         out.error = bound.error;
@@ -408,6 +408,7 @@ PerfDiagnostics::GroupRead PerfDiagnostics::read_group(const PerfGroupLayout& la
                 request.header = t.transport->header.data();
                 request.header_count = t.transport->header_count;
                 request.fields = t.transport->fields;
+                request.linked = t.transport->linked;
                 // Python's `except Exception` branch (a non-PerfDiagnosticError from the binding, the
                 // capture or the escape: reported as transient "PERF read failed (Type): msg" with the
                 // transport dropped) has no native counterpart: the core reports every failure as a

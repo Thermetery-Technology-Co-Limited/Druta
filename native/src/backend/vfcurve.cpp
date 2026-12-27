@@ -69,6 +69,11 @@ bool VfCurve::vf_curve_applicable() {
     return !(arch && *arch == kArchKepler);
 }
 
+bool VfCurve::vf_curve_offered() {
+    Nvapi& a = gpu_.nvapi;
+    return vf_curve_applicable() && a.ok && a.interface(VfpCurveGet) && a.interface(BoostTableGet);
+}
+
 std::string VfCurve::curve_error(const VfpCurve& cv, std::uint32_t n) {
     // A driver can accept every mask bit and return only a placeholder row:
     // all requested rows must carry voltage and frequency before the
@@ -101,7 +106,7 @@ std::uint32_t VfCurve::probe_entry_count() {
     auto fn = a.get<HandlePtrFn>(VfpCurveGet);
     marked_width_limit_ = false;
     enum class Reply { accepted, rejected, marker, invalid };
-    auto read = [&](std::uint32_t n) {
+    auto read_once = [&](std::uint32_t n) {
         VfpCurve cv{};
         cv.version = nvapi_ver<VfpCurve>(1);
         set_point_masks(cv.masks, n);
@@ -111,6 +116,11 @@ std::uint32_t VfCurve::probe_entry_count() {
             return e.u0 == 1 && !e.freq_kHz && !e.volt_uV && !e.u3 && !e.u4 && !e.u5 && !e.u6;
         });
         return markers ? Reply::marker : Reply::accepted;
+    };
+    // One failed call must not pass for a width the driver refuses: the table would come out short.
+    auto read = [&](std::uint32_t n) {
+        const auto reply = read_once(n);
+        return reply == Reply::rejected ? read_once(n) : reply;
     };
     const auto widest = read(kVfpPoints);
     if (widest == Reply::accepted) return kVfpPoints;

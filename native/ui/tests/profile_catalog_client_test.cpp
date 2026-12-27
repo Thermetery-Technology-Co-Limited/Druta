@@ -67,6 +67,13 @@ static void fan_catalog_tests(){std::string error;reset_catalog_fans();catalog_f
  CHECK(client->execute(catalog_command(profile)).ok);std::swap(catalog_fans.fans[0],catalog_fans.fans[1]);
  CHECK(client->execute(undo).ok&&catalog_fans.fans[0].id==19&&!catalog_fans.fans[0].manual&&catalog_fans.fans[1].id==7&&catalog_fans.fans[1].level==40);
  std::swap(catalog_fans.fans[0],catalog_fans.fans[1]);CHECK(!client->read(false).undo_available);
+ // The other fan interface answers when Undo runs: its IDs and policy numbers differ, the fans are the same.
+ {const auto other=[](bool classic){std::strcpy(catalog_fans.source,classic?"nvapi_cooler":"nvapi_client");
+   for(unsigned i=0;i<2;++i){auto& f=catalog_fans.fans[i];f.id=classic?i:(i?19:7);f.default_policy=classic?16:0;f.policy=f.manual?1:f.default_policy;}};
+  CHECK(client->execute(catalog_command(profile)).ok&&catalog_fans.fans[1].manual);other(true);
+  catalog_fans.fans[0].level=80;CHECK(!client->execute(undo).ok&&catalog_fans.fans[0].level==80);catalog_fans.fans[0].level=60;
+  CHECK(client->execute(undo).ok&&catalog_fans.fans[0].level==40&&!catalog_fans.fans[1].manual&&catalog_fans.fans[1].policy==16&&!client->read(false).undo_available);
+  other(false);}
  // A success flag without full restoration must retain the original receipt.
  CHECK(client->execute(catalog_command(profile)).ok);fan_false_success=true;
  CHECK(!client->execute(undo).ok&&catalog_fans.fans[0].level==60&&client->read(false).undo_available);

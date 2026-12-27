@@ -3128,7 +3128,8 @@ class Client final : public IBackend {
             dc_gpu_identity fan_id{};dc_fan_state live{};live.size=sizeof(live);
             if(!identity(fan_id)||retry(api_.fan_state,gpu_,&live)!=DC_OK||!identity(fan_id))return false;
             try{FanProfile original;original.slot=fan_id.slot;original.uuid=fan_id.uuid;original.requests=saved.fan;
-                if(!std::memchr(live.source,0,sizeof(live.source))||std::strcmp(live.source,saved.fan.source))return false;
+                // Another interface may answer now; the saved requests are staged for it.
+                if(!std::memchr(live.source,0,sizeof(live.source)))return false;
                 return fan_profile_matches(stage_fan_profile(original,fan_id,live),live);
             }catch(...){return false;}
         }
@@ -3523,14 +3524,19 @@ class Client final : public IBackend {
         bool xoc=false; if (!effective_xoc(xoc)) { out.ok=false; out.message="XOC state unavailable"; return out; }
         const auto fresh=read(true); Undo saved{}; saved.control=ControlId::count; std::string omitted;
         bool core_captured=false;
+        // What is not captured here cannot be undone, so one failed read must not decide it.
+        const auto captured=[](const auto& read) { for (int i=0;i<3;++i) if (read()) return true; return false; };
         for (auto c:{ControlId::core,ControlId::memory,ControlId::power,ControlId::fan,ControlId::boost}) {
-            ProfileItem item; if (profile_item(c,nullptr,item,why)) saved.group.push_back(item.undo);
+            // Fans are kept row by row: a profile item cannot describe requests that differ between fans.
+            Undo fan{}; fan.control=c; ProfileItem item;
+            if (c==ControlId::fan ? api_.fan_restore && captured([&]{ return capture_fan(fan.fan); }) : captured([&]{ return profile_item(c,nullptr,item,why); }))
+                saved.group.push_back(c==ControlId::fan ? fan : item.undo);
             else { if (!omitted.empty()) omitted+=", "; omitted+=label(c); }
             if (c==ControlId::core) core_captured=!saved.group.empty();
         }
         Undo curve{}; curve.control=ControlId::count; curve.curve_entry=true;
-        if (!core_captured) { if (curve_table(curve.curve,curve.curve_points,why,&curve.curve_layout)) saved.group.push_back(curve); else omitted+=", V/F curve"; }
-        for (const auto& a:fresh.advanced_controls) { Undo u{}; if (advanced_capture(a.id,u,why) && advanced_preflight(a.id,u.value,u,why)) saved.group.push_back(u); else omitted+=", "+a.label; }
+        if (!core_captured) { if (captured([&]{ return curve_table(curve.curve,curve.curve_points,why,&curve.curve_layout); })) saved.group.push_back(curve); else omitted+=", V/F curve"; }
+        for (const auto& a:fresh.advanced_controls) { Undo u{}; if (captured([&]{ return advanced_capture(a.id,u,why) && advanced_preflight(a.id,u.value,u,why); })) saved.group.push_back(u); else omitted+=", "+a.label; }
         if (rail_service_) { const auto rows=rail_service_->read();
             for (uint32_t rail=0;rail<DC_RAILS_COUNT;++rail) for (uint32_t field=0;field<DC_RAILS_LIMIT_FIELDS;++field) {
                 const auto& r=rows[rail]; if (!r.type || !r.fields[field].requested_uv || r.fields[field].stale) continue;
@@ -3557,14 +3563,20 @@ class Client final : public IBackend {
                 if (before.advanced_entry) { Undo after{}; return advanced_capture(before.advanced,after,why) && layout_equal(before.advanced_layout,after.advanced_layout) && before.value==after.value; }
                 if (before.curve_entry) { dc_vf_delta_snapshot after{}; std::vector<dc_vf_point> points;
                     dc_vf_layout layout{}; return curve_table(after,points,why,&layout) && same_curve(before.curve,after) && same_curve_layout(before.curve_layout,layout) && same_curve_mapping(before.curve_points,points,after.freq_div); }
+                if (before.control==ControlId::fan) { dc_fan_snapshot after{}; return capture_fan(after) && std::memcmp(&before.fan,&after,sizeof(after))==0; }
                 ProfileItem after; if (!profile_item(before.control,nullptr,after,why)) return false;
-                if (before.control==ControlId::power) return before.power.board==after.undo.power.board && before.power.pin_ids==after.undo.power.pin_ids && before.power.pin_values==after.undo.power.pin_values;
-                if (before.control==ControlId::fan) return std::memcmp(&before.fan,&after.undo.fan,sizeof(before.fan))==0;
+                if (before.control==ControlId::power) return before.power.board==after.undo.power.board && before.power.pin_ids==after.undo.power.pin_ids && before.power.pin_values==after.undo.power.pin_values && power_geometry(before.power,after.undo.power) &&
+                    std::equal(before.power.rows.begin(),before.power.rows.end(),after.undo.power.rows.begin(),[](const auto& a,const auto& b){ return a.board || a.requested==b.requested; });
                 if (before.control==ControlId::core) return before.value==after.undo.value && before.core_curve_captured==after.undo.core_curve_captured && (!before.core_curve_captured || (same_curve(before.curve,after.undo.curve) && same_curve_mapping(before.curve_points,after.undo.curve_points,after.undo.curve.freq_div)));
                 return before.value==after.undo.value && before.scale==after.undo.scale;
             };
             auto& group=undo_.back().group;
             group.erase(std::remove_if(group.begin(),group.end(),unchanged),group.end());
+            // Reset also returned policies nobody had pinned in this session. Undo sends those that can be sent back.
+            for (auto& item:group) if (item.control==ControlId::power)
+                for (const auto& row:item.power.rows)
+                    if (!row.board && !derived_named(row) && (row.writable || row.named_current) && row.consistent && row.requested>=row.minimum && row.requested<=row.maximum)
+                        item.power.selected_policies.push_back(row.policy);
             if (group.empty()) undo_.pop_back();
         }
         if (!omitted.empty()) out.message+="\nUndo unavailable for uncaptured controls: "+omitted;
@@ -4681,12 +4693,15 @@ public:
             std::optional<dc_fan_snapshot> rebased_fan_undo;bool fan_undo_noop=false;
             if(undoing && undo_.back().fan_after){
                 dc_fan_state live{};live.size=sizeof(live);const auto& original=undo_.back().fan;const auto& requested=*undo_.back().fan_after;
-                if(retry(api_.fan_state,gpu_,&live)!=DC_OK||!identity(id)||live.count!=original.count||!std::memchr(live.source,0,sizeof(live.source))||std::strcmp(live.source,original.source)){result.message="Fan Undo binding unavailable or changed";return result;}
+                if(retry(api_.fan_state,gpu_,&live)!=DC_OK||!identity(id)||live.count!=original.count||!std::memchr(live.source,0,sizeof(live.source))){result.message="Fan Undo binding unavailable or changed";return result;}
+                dc_fan_snapshot before_edit=original,after_edit=requested;
                 try{FanProfile original_profile;original_profile.slot=id.slot;original_profile.uuid=id.uuid;original_profile.requests=original;
                     rebased_fan_undo=stage_fan_profile(original_profile,id,live);
+                    // Fan IDs and policy numbers belong to one interface: compare in the one that answers now.
+                    if(std::strcmp(live.source,original.source)){before_edit=*rebased_fan_undo;original_profile.requests=requested;after_edit=stage_fan_profile(original_profile,id,live);}
                 }catch(const std::exception& e){result.message=std::string("Fan Undo binding unavailable: ")+e.what();return result;}
                 for(uint32_t i=0;i<live.count;++i){const auto& f=live.fans[i];auto matches=[&](const dc_fan_snapshot& state){for(uint32_t j=0;j<state.count;++j){const auto& r=state.fans[j];if(r.id==f.id&&r.manual==f.manual&&r.policy==f.policy&&(!r.manual||r.level==int32_t(f.level)))return true;}return false;};
-                    if(!matches(original)&&!matches(requested)){result.message="Fan Undo conflicts with an external request";return result;}}
+                    if(!matches(before_edit)&&!matches(after_edit)){result.message="Fan Undo conflicts with an external request";return result;}}
                 fan_undo_noop=fan_profile_matches(*rebased_fan_undo,live);
             }
             if(undoing&&rebased_fan_undo&&fan_undo_noop){status=DC_OK;out.ok=1;}
