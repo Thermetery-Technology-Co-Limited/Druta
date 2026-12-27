@@ -45,7 +45,8 @@ bool stage_profile_catalog_selection(ProfileCatalogViewState& state);
 void record_profile_library(ProfileCatalogViewState&,std::vector<ProfileLibraryEntry>,const std::string& status={});
 bool stage_profile_library_item(ProfileCatalogViewState&,const std::string& id);
 // Clear any previous staged profile and stage only the newest autosave.
-bool stage_newest_profile_history(ProfileCatalogViewState&);
+// With a uuid, snapshots another card saved are passed over.
+bool stage_newest_profile_history(ProfileCatalogViewState&,const std::string& uuid={});
 void record_profile_catalog_preflight(ProfileCatalogViewState& state,uint64_t generation,const ProfileJson& document,bool ok,const std::string& message);
 // hold_blocker: the owned V/F hold's reason, or null. It refuses Apply for a staged
 // profile with a target that can move the held point (hold_compatible_targets).

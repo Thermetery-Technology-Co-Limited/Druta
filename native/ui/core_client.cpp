@@ -604,7 +604,7 @@ class Client final : public IBackend {
             return observation;
         };
         callbacks.hold_state=[&] {
-            if(i2c_session_&&i2c_session_->owned())return TimingHoldState::foreign;
+            if(i2c_session_&&i2c_session_->holds_clock())return TimingHoldState::foreign;
             const auto t=tuning_?tuning_->state():TuningState{};
             if(t.recovery || t.headroom || (t.owned&&!t.confirmed))return TimingHoldState::uncertain;
             if(t.owned)return TimingHoldState::owned;
@@ -1437,7 +1437,13 @@ class Client final : public IBackend {
             } return; }
             if (it == rows.end()) { rows.push_back({}); it = rows.end() - 1; it->id = id; it->label = label; }
             it->binding = advanced_binding(id, capture.advanced_layout, capture.clock_mode);
-            auto& state = it->state; const bool previous_writable = state.writable, previous_stock = state.stock_writable; state.availability = Availability::available; state.current = capture.value / 1000.0; state.stock = 0; state.unit = id.kind == AdvancedKind::clock_domain ? "MHz" : "mV"; state.step = id.kind == AdvancedKind::clock_domain ? 1.0 : 0.001;
+            auto& state = it->state; const bool previous_writable = state.writable, previous_stock = state.stock_writable; state.availability = Availability::available; state.current = capture.value / 1000.0; state.stock = 0; state.unit = id.kind == AdvancedKind::clock_domain ? "MHz" : "mV"; state.step = 0.001;
+            // Blackwell takes whole MHz per domain. Older drivers run a request at the clock bin below it.
+            if (uint32_t grid = 0; id.kind == AdvancedKind::clock_domain && !clock_step_khz_) {
+                int32_t measured = 0;
+                if (retry(api_.clock_step, gpu_, &grid, &measured) == DC_OK && grid) { clock_step_khz_ = grid; clock_step_measured_ = measured != 0; }
+            }
+            if (id.kind == AdvancedKind::clock_domain) state.step = clock_architecture_.value_or(10) >= 10 || !clock_step_khz_ ? 1.0 : std::max(1.0, std::round(clock_step_khz_ / 1000.0));
             state.writable = api_.lock && api_.unlock; state.stock_writable = state.writable; state.detail = id.kind == AdvancedKind::clock_domain ? "Requested offset; physical response may differ" : "Stored request; physical voltage response is unverified";
             if (id.kind == AdvancedKind::clock_domain && id.domain == 2) { bool xoc = false; if (!current_xoc(xoc)) { state.availability = Availability::transient; state.writable = previous_writable; state.stock_writable = previous_stock; state.detail = "XOC session state unreadable"; } else if (!xoc) { state.writable = false; state.stock_writable = true; state.detail = "Additional memory offset requires XOC session mode; Stock remains available"; } }
             if (id.kind == AdvancedKind::nvvdd && (!api_.envelopes || !api_.clkdom_flags)) { state.writable = false; state.stock_writable = false; state.detail = "Rail request envelope or XOC state unavailable"; }
@@ -1538,7 +1544,7 @@ class Client final : public IBackend {
         if (!api_.clock_test_wait) { result.message = "P0 wait interface unavailable"; return result; }
         try {
             if (!clock_test_hold_) {
-                if ((i2c_session_ && i2c_session_->owned()) || (frequency_ && frequency_->needs_cleanup()) ||
+                if ((i2c_session_ && i2c_session_->holds_clock()) || (frequency_ && frequency_->needs_cleanup()) ||
                     (tuning_ && tuning_->state().maintenance_needed())) {
                     result.message = "An existing hold is active. Keep the selected GPU at P0 or release the hold and retry.";
                     return result;
@@ -2897,7 +2903,7 @@ class Client final : public IBackend {
             }
             const bool timing_memory=timing&&memory;const bool freeze_memory=timing_memory||has_voltage_controller;
             const bool hardware=std::any_of(components.begin(),components.end(),[](const auto& p){return !annotation_only(p.document);});
-            if(hardware&&i2c_session_&&i2c_session_->owned())throw std::runtime_error("Release the owned I2C request and clock clamp before other catalog tuning");
+            if(hardware&&i2c_session_&&i2c_session_->holds_clock())throw std::runtime_error("Release the owned I2C request and clock clamp before other catalog tuning");
             // Board power, policies, fan and memory keep the hold; anything else needs it released first.
             if(hardware&&hold_owned())for(const auto& component:components){if(annotation_only(component.document))continue;const auto info=inspect_profile(component.document);
                 const auto gated=std::find_if(info.targets.begin(),info.targets.end(),[](const std::string& t){return !hold_compatible_target(t);});
@@ -3287,16 +3293,18 @@ class Client final : public IBackend {
             }
         }
         if(legacy)before_history("p0-max-fan",[this]{return history_fan();});
-        if (i2c_session_ && i2c_session_->owned()) {
+        std::string i2c_released;
+        if (i2c_session_ && i2c_session_->holds_clock()) {
             out=i2c_session_->release(); last_.i2c=i2c_session_->data(); if (!out.ok) return out;
+            i2c_released="I2C: "+out.message+"; ";
         }
-        if (tuning_ && tuning_->state().maintenance_needed()) { out=release_hold(); if (!out.ok) return out; drop_released_hold_entries(); }
+        if (tuning_ && tuning_->state().maintenance_needed()) { out=release_hold(); if (!out.ok) { out.message=i2c_released+out.message; return out; } drop_released_hold_entries(); }
         const bool retained_legacy=frequency_->data().ownership.mode==FrequencyLockMode::legacy_p0 &&
             frequency_->data().ownership.confirmed && !frequency_->data().ownership.recovery;
         const auto r=legacy ? frequency_->hold_legacy_p0() :
             cmd.operation==Command::Operation::frequency_lock_max ? frequency_->lock_max() :
             frequency_->apply(cmd.frequency_min_mhz,cmd.frequency_max_mhz);
-        last_.frequency=frequency_->data(); out.ok=r.ok; out.may_have_changed|=r.may_have_changed; out.message=r.message;
+        last_.frequency=frequency_->data(); out.ok=r.ok; out.may_have_changed|=r.may_have_changed; out.message=i2c_released+r.message;
         if (legacy && out.ok) {
             // The established fan path independently captures and verifies its
             // request immediately before writing, retaining its typed Undo.
@@ -4589,10 +4597,13 @@ public:
             result.ok=false;
         }
         if (cmd.operation==Command::Operation::reset_controls) return carry(reset_action());
-        if (i2c_session_ && i2c_session_->owned()) {
-            // Only the current, fully preflighted catalog may follow its own
-            // exact controller request with another selected typed writer.
-            if(!catalog_grouping_||!catalog_i2c_plan_||i2c_session_->data().needs_clock_clamp){result.message="Release the owned I2C request and clock clamp before other tuning writes";return result;}
+        if (i2c_session_ && i2c_session_->holds_clock()) {
+            // Fan, power and memory requests leave the clamped clock alone.
+            const bool tuning=cmd.operation==Command::Operation::apply || cmd.operation==Command::Operation::stock || cmd.operation==Command::Operation::undo;
+            if(!(tuning && hold_compatible(cmd)) && cmd.operation!=Command::Operation::timings_read && cmd.operation!=Command::Operation::save_profile){
+                result.message="Release the owned I2C request and clock clamp before other tuning writes";return result;}
+        } else if (catalog_grouping_ && catalog_i2c_plan_ && i2c_session_ && i2c_session_->owned()) {
+            // A profile's later parts follow its own controller request only while that still reads back.
             const auto verified=i2c_session_->verify_i2c_profile(*catalog_i2c_plan_);last_.i2c=i2c_session_->data();
             if(!verified.ok){result.message="Controller request changed before dependent tuning: "+verified.message;return result;}
         }

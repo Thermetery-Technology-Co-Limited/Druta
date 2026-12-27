@@ -75,6 +75,9 @@ public:
     ActionResult verify_i2c_profile(const I2cProfilePlan&);
     ActionResult verify_i2c_profile(const I2cProfileReceipt&,bool original=false);
     ActionResult restore_i2c_profile(const I2cProfileReceipt&);
+    // A request that keeps the graphics clock clamped, or needs it clamped to be restored.
+    // Controllers without that need leave fan, power, clock and timing requests alone.
+    bool holds_clock() const { return owned() && (icx_receipt_ || data_.needs_clock_clamp || data_.clock_owned || (verify_hold_ && verify_hold_->owned())); }
     bool owned() const { return bool(icx_receipt_) || service_->has_owned_control() || (controller_ && controller_->owned()) || data_.clock_owned || (verify_hold_ && verify_hold_->owned()); }
 private:
     std::function<void()> history_callback_;

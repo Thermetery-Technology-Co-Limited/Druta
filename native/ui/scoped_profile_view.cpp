@@ -83,7 +83,7 @@ std::string scoped_profile_apply_blocker(const SessionSnapshot& s,const ScopedPl
     if(plan&&hold_write_blocker(s.data.tuning)&&std::any_of(plan->steps.begin(),plan->steps.end(),[](const ScopedStep& step){
         return step.execute_required&&step.key.kind==ScopedKey::Kind::rail;}))return "Release the V/F hold before applying rail limits.";
     const auto& i=s.data.i2c;
-    if(i.status.owned||i.status.recovery_pending||i.clock_owned||i.controller.owned||i.controller.recovery)
+    if(i.clock_owned||(i.needs_clock_clamp&&(i.status.owned||i.status.recovery_pending||i.controller.owned||i.controller.recovery)))
         return "Release the I2C request and clock clamp before applying.";
     return {};
 }

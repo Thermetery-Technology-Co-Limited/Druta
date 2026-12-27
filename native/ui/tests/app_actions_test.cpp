@@ -53,6 +53,11 @@ void targets_and_reports() {
         "clock evidence absence and exact I2C route/recipe/stale telemetry are explicit");
     s.data.controls[0].availability=Availability::transient;s.data.controls[0].current=12.5;s.data.controls[0].unit="MHz";
     s.data.telemetry_valid=true;s.data.telemetry.present=DC_T_CORE|DC_T_TEMP_EDGE;s.data.telemetry.core=0;
+    check(has(report.text,"Memory technology: unknown; true-clock divisor=unavailable") && has(report.text,"(not a boost ceiling): unavailable"),"unread memory and clock lists are named as such");
+    s.data.memory_type="GDDR6";s.data.memory_divisor=8;s.data.frequency.tables_current=true;s.data.frequency.rows={{7001,{2100,300,315}},{405,{300}}};
+    report=selected_device_report(s);
+    check(has(report.text,"Memory technology: GDDR6; true-clock divisor=8") && has(report.text,"memory 7001 MHz: 3 clocks, 300-2100 MHz") && has(report.text,"memory 405 MHz: 1 clocks, 300-300 MHz"),
+        "the report states the memory type, divisor and lockable clocks");
     s.telemetry_stale_mask=DC_T_CORE;report=selected_device_report(s);
     check(has(report.text,"configured=12.5") && has(report.text,"transient / last confirmed request"),"captured configured request is labelled separately from physical readings");
     check(has(report.text,"CORE CLOCK: 0 MHz driver [stale") && has(report.text,"HOTSPOT: unavailable"),"present zero, stale reading and missing unrelated telemetry remain distinct");

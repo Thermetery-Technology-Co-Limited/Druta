@@ -244,6 +244,15 @@ void exact_row_commands(bool verbose) {
         && h.commands[0].expected_binding == "clock-seven-layout",
         "clock Apply selects the intended nonzero domain and exact pending request");
     h.commands.clear();
+    // Before Blackwell the driver runs the clock bin below a request, so the row asks for that one.
+    for (auto& row : h.s.data.advanced_controls) if (row.id.kind == AdvancedKind::clock_domain) row.state.step = 15;
+    for (const auto& [typed, sent] : {std::pair<double, double>{100, 90}, {-50, -60}, {45, 45}}) {
+        h.state.drafts[clock].value = typed; h.state.drafts[clock].dirty = true;
+        h.activate_row("advanced-offsets", clock, "Apply", verbose);
+        check(h.commands.size() == 1 && near(h.commands[0].value, sent) && near(h.state.drafts[clock].value, sent), "a clock offset is rounded down to the card's clock step");
+        h.commands.clear();
+    }
+    for (auto& row : h.s.data.advanced_controls) row.state.step.reset();
     h.activate_row("advanced-offsets", secondary, "Stock", verbose);
     check(h.commands.size() == 1 && h.commands[0].operation == Command::Operation::stock
         && h.commands[0].advanced && h.commands[0].advanced->domain == 21,

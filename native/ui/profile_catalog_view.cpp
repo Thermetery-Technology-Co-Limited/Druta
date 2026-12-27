@@ -41,9 +41,9 @@ bool stage_profile_library_item(ProfileCatalogViewState& state,const std::string
  add_profile_catalog_item(state,found->id,found->name,*found->document);for(auto& item:state.items)item.included=item.id==id;
  return stage_profile_catalog_selection(state);
 }
-bool stage_newest_profile_history(ProfileCatalogViewState& state){
+bool stage_newest_profile_history(ProfileCatalogViewState& state,const std::string& uuid){
  state.staged.reset();state.preflight_ok=false;for(auto& item:state.items)item.included=false;
- const auto* newest=newest_profile_autosave(state.library);if(!newest){state.status="No Undo snapshots found.";return false;}
+ const auto* newest=newest_profile_autosave(state.library,uuid);if(!newest){state.status="No Undo snapshots found.";return false;}
  const auto name=newest->name;if(!newest->error.empty()||!newest->document){state.status=tr("Newest Undo snapshot '")+name+tr("' is unreadable: ")+(newest->error.empty()?std::string(tr("no profile document")):newest->error);return false;}
  const auto description=inspect_profile(*newest->document);if(!description.valid){state.status=tr("Newest Undo snapshot '")+name+tr("' cannot be staged: ")+description.error;return false;}
  if(!stage_profile_library_item(state,newest->id)){state.status=tr("Newest Undo snapshot '")+name+tr("' cannot be staged: ")+state.status;return false;}

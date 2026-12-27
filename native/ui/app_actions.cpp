@@ -106,7 +106,13 @@ DeviceReport selected_device_report(const SessionSnapshot& s) {
     out << "\nCurve: " << d.curve.size() << " points; stale=" << s.curve_stale << "; writable=" << d.curve_writable
         << "; step=" << (d.curve_step_khz?std::to_string(d.curve_step_khz):"unavailable")
         << " kHz; wire divisor=" << (d.curve_freq_div?std::to_string(d.curve_freq_div):"unavailable") << "\nCurve detail: " << d.curve_error
-        << "\nMemory technology/divisor and per-memory lockable-clock list: not published by this native snapshot\n";
+        << "\nMemory technology: " << (d.memory_type.empty()?"unknown":d.memory_type) << "; true-clock divisor="
+        << (d.memory_divisor?std::to_string(*d.memory_divisor):"unavailable") << "\nLockable graphics clocks per memory clock (not a boost ceiling): "
+        << (d.frequency.rows.empty()?"unavailable":d.frequency.tables_current?"":"[last confirmed read]") << '\n';
+    for(const auto& row:d.frequency.rows)if(!row.graphics_mhz.empty()) {
+        const auto range=std::minmax_element(row.graphics_mhz.begin(),row.graphics_mhz.end());
+        out << "  memory " << row.memory_mhz << " MHz: " << row.graphics_mhz.size() << " clocks, " << *range.first << "-" << *range.second << " MHz\n";
+    }
     const auto model=build_monitor_model(s);
     auto reading=[&](const MonitorReading& r) {
         out << r.label << ": ";

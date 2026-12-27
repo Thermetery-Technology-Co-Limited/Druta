@@ -22,7 +22,8 @@ struct ProfileLibraryEntry {
 std::vector<ProfileLibraryDirectory> discover_profile_directories(const ProfileLibraryPaths& paths={});
 std::vector<ProfileLibraryEntry> list_profile_library(const std::vector<ProfileLibraryDirectory>&);
 // Select first autosave from an already newest-first listing, even if unreadable.
-const ProfileLibraryEntry* newest_profile_autosave(const std::vector<ProfileLibraryEntry>& newest_first);
+// With a uuid, entries that name another card are passed over.
+const ProfileLibraryEntry* newest_profile_autosave(const std::vector<ProfileLibraryEntry>& newest_first,const std::string& uuid={});
 // Exact typed JSON is preserved. Only the native destination is written.
 // Named saves replace the same sanitized name atomically; autosaves never collide.
 std::string profile_library_named_stem(const std::string& name);

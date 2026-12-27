@@ -821,7 +821,7 @@ struct App {
                 if(library_read_for_history&&history_stage_generation){
                     const auto expected=*history_stage_generation;history_stage_generation.reset();
                     if(session&&session->snapshot()->generation==expected)
-                        stage_newest_profile_history(view.profile_catalog_view);
+                        stage_newest_profile_history(view.profile_catalog_view,session->snapshot()->data.identity.uuid);
                     else view.profile_catalog_view.status="Adapter changed while reading history; choose Undo from history again.";
                 }
             }
@@ -1355,7 +1355,8 @@ struct App {
     }
     void collect_job(std::shared_ptr<OverrideJob>& pending) {
         const auto current = session ? session->snapshot() : nullptr;
-        if (!pending || !current || current->completed_actions <= pending->completed_actions) return;
+        // The full read after the action must end too: the helper is not started while the session is busy.
+        if (!pending || !current || current->busy || current->completed_actions <= pending->completed_actions) return;
         const auto job = std::move(pending);
         pending.reset();
         if (job->deliver) job->deliver();

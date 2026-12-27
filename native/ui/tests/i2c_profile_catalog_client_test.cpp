@@ -28,7 +28,8 @@ void run_nct_catalog(){
  auto unsupported=doc;unsupported["i2c"]={{"profile","unsupported"},{"offset_mv",1}};CHECK(!client->execute(profile(unsupported)).ok&&nct_writes==initial);
  nct_regs[5]=1;CHECK(!client->execute(profile(selected)).ok&&nct_writes==initial);nct_regs[5]=0;
  nct_fail=2;nct_fail_after=true;auto partial=client->execute(profile(selected));CHECK(!partial.ok&&partial.may_have_changed&&client->read(false).undo_available);CHECK(client->execute(undo).ok&&nct_regs[1]==0&&nct_regs[2]==2);
- CHECK(client->execute(profile(selected)).ok);const auto old_writes=writes;CHECK(!client->execute(profile(select_python_full_profile(doc,{"clock:memory"}))).ok&&writes==old_writes);nct_regs[1]=7;const auto prior=nct_writes;CHECK(!client->execute(undo).ok&&nct_writes==prior&&client->read(false).undo_available);nct_regs[1]=128;
+ CHECK(client->execute(profile(selected)).ok);const auto old_writes=writes;// This controller needs no clock clamp, so its request leaves other tuning alone.
+ CHECK(client->execute(profile(select_python_full_profile(doc,{"clock:memory"}))).ok&&writes>old_writes&&nct_regs[1]==128);CHECK(client->execute(undo).ok&&nct_regs[1]==128);nct_regs[1]=7;const auto prior=nct_writes;CHECK(!client->execute(undo).ok&&nct_writes==prior&&client->read(false).undo_available);nct_regs[1]=128;
  Command release;release.operation=Command::Operation::i2c_release;CHECK(client->execute(release).ok);CHECK(client->execute(undo).ok);
  client->close();
 }

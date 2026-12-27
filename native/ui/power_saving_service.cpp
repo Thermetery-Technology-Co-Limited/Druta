@@ -212,6 +212,14 @@ struct PowerSavingService::Impl {
     void selected_raw(PowerSavingKey key,const Sample& baseline,uint32_t raw){const auto current=sample(key);
         check(current.row.binding==baseline.row.binding&&current.row.scale==baseline.row.scale&&current.row.supported&&current.row.writable,"Selected idle capability, scale or binding changed");
         check(current.row.raw_first==raw,"Selected idle request changed outside the coupled transaction");}
+    // A request its own panel already put back is what Undo would restore: take over its lifecycle.
+    void adopt_original(PowerSavingReceipt::State& state,const Receipt& record){
+        const auto key=id(record.key);auto& epoch=state.epochs.at(key);
+        if(epoch==epochs[key]||!record.before||owners[key].uncertain||(pending&&pending->key==record.key))return;
+        const auto current=sample(record.key);if(current.row.binding!=record.sample.row.binding)return;
+        const bool original=record.key.family==PowerSavingFamily::idle_threshold?current.row.scale==record.sample.row.scale&&current.row.raw_first==record.sample.row.raw_first:row(record.key).value==record.before;
+        if(original)epoch=epochs[key];
+    }
     void observe_effects(PowerSavingReceipt::State& state){std::string failure;
         for(const auto& [key,baseline]:state.coupled_idle)try{const auto current=sample(baseline.row.key);
             check(current.row.binding==baseline.row.binding&&current.row.scale==baseline.row.scale&&current.row.supported&&current.row.writable,"Adaptive effect changed selected idle layout or scale");
@@ -361,6 +369,7 @@ PowerSavingResult PowerSavingService::verify(const PowerSavingPlan& plan){auto& 
 PowerSavingResult PowerSavingService::verify(const PowerSavingReceipt& receipt,bool original){auto& p=*impl_;PowerSavingResult result;Lock lock(p.api.transport,p.gpu);
     try{check(lock.held,"GPU lock unavailable");check(receipt.state&&!receipt.state->issued.empty(),"Power-saving receipt has no issued changes");p.paired(receipt.state->session,receipt.state->target);
         check(!p.pending&&!p.allocation_uncertain,"Power-saving outcome is uncertain; explicit recovery required");
+        if(original)for(const auto& record:receipt.state->issued)p.adopt_original(*receipt.state,record);
         for(const auto& record:receipt.state->issued){check(p.epochs[id(record.key)]==receipt.state->epochs.at(id(record.key)),"Issued request lifecycle has been replaced");p.selected({record.key,record.wanted,record.sample.row.binding,{}},record.sample,original?*record.before:record.wanted);}
         result.ok=true;result.message="Issued power-saving request intent and witnesses verified";
     }catch(const std::exception& error){result.message=error.what();}p.data.message=result.message;p.flags();return result;
@@ -370,7 +379,7 @@ PowerSavingResult PowerSavingService::restore(const PowerSavingReceipt& receipt)
         check(!p.allocation_uncertain,"Profiler object outcome unknown; driver reset required");
         check(!p.pending||std::any_of(state.issued.begin(),state.issued.end(),[&](const auto& r){return r.key==p.pending->key;}),"Another selected recovery is pending");
         // Whole-candidate preflight prevents partial Undo on an existing conflict.
-        for(const auto& record:state.issued){check(p.epochs[id(record.key)]==state.epochs.at(id(record.key)),"Issued request lifecycle has been replaced");const auto current=p.sample(record.key);
+        for(const auto& record:state.issued){p.adopt_original(state,record);check(p.epochs[id(record.key)]==state.epochs.at(id(record.key)),"Issued request lifecycle has been replaced");const auto current=p.sample(record.key);
             check(current.row.binding==record.sample.row.binding&&current.row.supported&&current.row.writable,"Selected capability or binding changed");
             const bool pending=p.pending&&p.pending->key==record.key;const auto family=record.key.family;
             if(family==PowerSavingFamily::idle_threshold){check(current.row.scale==record.sample.row.scale,"Selected idle scale changed");const auto original=std::max<uint64_t>(1,uint64_t(*record.before)*current.row.scale/1000),wanted=std::max<uint64_t>(1,uint64_t(record.wanted)*current.row.scale/1000);

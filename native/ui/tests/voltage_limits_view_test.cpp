@@ -36,7 +36,9 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   out=frame(mixed,&both,true,false,"Save selected voltage profile...");CHECK(out.size()==1&&out[0].selection.size()==1&&out[0].selection[0]==device.key&&(capture_voltage_limits_profile(both,out[0].selection),true));
   // Undo gives up a value that was sent and never read back, not one only typed.
   both.undo_available=true;mixed.drafts[0].dirty=true;mixed.drafts[0].value=99;frame(mixed,&both,true,false,"Undo voltage limits");CHECK(mixed.drafts[0].dirty);
-  mixed.drafts[0].sent_value=99;frame(mixed,&both,true,false,"Undo voltage limits");frame(mixed,&both,true);CHECK(!mixed.drafts[0].dirty&&mixed.drafts[0].value==device.value);}
+  mixed.drafts[0].sent_value=99;frame(mixed,&both,true,false,"Undo voltage limits");frame(mixed,&both,true);CHECK(!mixed.drafts[0].dirty&&mixed.drafts[0].value==device.value);
+  // Nor one typed after the refused one.
+  mixed.drafts[0].dirty=true;mixed.drafts[0].sent_value=99;mixed.drafts[0].value=88;frame(mixed,&both,true,false,"Undo voltage limits");frame(mixed,&both,true);CHECK(mixed.drafts[0].dirty&&mixed.drafts[0].value==88);}
  {// Apply upper leaves a lower bound that was typed but not sent.
   VoltageLimitsViewState two;VoltageLimitsData rel;rel.identity=data.identity;auto row=device;row.key={VoltageLimitKind::rel,0,1};row.value=900000;row.lower=800000;rel.rows={row};frame(two,&rel,true);
   two.drafts[0].dirty=true;two.drafts[0].value=910000;two.drafts[0].lower=810000;out=frame(two,&rel,true,false,"Apply upper",0);CHECK(out.size()==1&&!out[0].requests[0].lower);

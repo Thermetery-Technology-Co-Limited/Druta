@@ -250,7 +250,11 @@ void row(uint64_t key, const char* label, const ControlState& c, const char* sto
     if (ImGui::Button(tr_label("Apply"), ImVec2(verbose ? -1 : button_width(tr("Apply"), 64), 0))) {
         // Python apply_vlim: with the gate off nothing is written; the gate flashes.
         if (!gate) (xoc_gate ? state.xoc_gate_flash_until : state.rail_gate_flash_until) = ImGui::GetTime() + 0.8;
-        else { action.operation = Command::Operation::apply; action.value = d.value; commands.push_back(action); }
+        else {
+            // The number in the row is the clock the card will run.
+            if (action.advanced && action.advanced->kind == AdvancedKind::clock_domain && c.step && *c.step > 1) d.value = std::floor(d.value / *c.step) * *c.step;
+            action.operation = Command::Operation::apply; action.value = d.value; commands.push_back(action);
+        }
     }
     if (!hold) flash_gate();
     ImGui::EndDisabled(); hint(held_detail);

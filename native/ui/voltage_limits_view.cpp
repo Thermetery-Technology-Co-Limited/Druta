@@ -53,8 +53,9 @@ bool savable(const VoltageLimitRow& row){return row.value&&!row.binding.empty()&
 bool selectable(const VoltageLimitRow& row){return savable(row)||(row.stale&&row.value);}
 void include_box(const char* label,const VoltageLimitRow& row,VoltageLimitsDraft& draft){
  bool shown=draft.include&&selectable(row);ImGui::BeginDisabled(!selectable(row));if(ImGui::Checkbox(label,&shown))draft.include=shown;ImGui::EndDisabled();}
-// Undo and Recover give up what was sent; a value typed and not sent stays.
-void end_sent_drafts(VoltageLimitsViewState& state){for(auto& d:state.drafts)if(d.sent_value||d.sent_lower)d.dirty=false;}
+// Undo and Recover give up what was sent; a value typed since then, or never sent, stays.
+void end_sent_drafts(VoltageLimitsViewState& state){for(auto& d:state.drafts)
+ if(d.sent_value&&!d.value_invalid&&!d.lower_invalid&&d.value==*d.sent_value&&(!d.sent_lower||d.sent_lower==d.lower||d.sent_lower==d.value))d.dirty=false;}
 }
 bool voltage_limits_part_has(VoltageLimitsPart part,VoltageLimitKind kind){
  switch(part){

@@ -418,6 +418,11 @@ void draft_resync() {
             check(!core.dirty && core.value==10 && !v.advanced_view.drafts[77].dirty,"the rows follow the card after the action");
         }
         type(); done(Command::Operation::apply); check(core.dirty && core.value==55,"another action leaves a typed value alone");
+        // A core offset between two clock bins runs as the bin below it, and the row says so.
+        type(); s->last_action_requested=55; s->last_action_readback=45; s->data.controls[static_cast<size_t>(ControlId::core)].current=45; done(Command::Operation::apply);
+        check(!core.dirty && core.value==45,"an applied core offset shows the clock bin it was rounded down to");
+        core.value=60; core.dirty=true; frame(v); done(Command::Operation::apply); check(core.dirty && core.value==60,"a value typed since then stays");
+        s->last_action_requested.reset(); s->last_action_readback.reset(); s->data.controls[static_cast<size_t>(ControlId::core)].current=10; core.dirty=false; frame(v);
         type(); s->data.undo_metadata_only=true; frame(v); frame(v); done(Command::Operation::undo); check(core.dirty,"undoing a label leaves it too");
     }
 }

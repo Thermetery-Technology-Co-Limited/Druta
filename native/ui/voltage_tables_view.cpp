@@ -20,7 +20,7 @@ void seed(VoltageTablesDraft& draft,const VoltageTableRow& row){if(row.value){co
 }
 namespace {
 // Undo and Recover give up what was sent; a value typed and not sent stays.
-void end_sent_drafts(VoltageTablesViewState& state,bool offsets){for(auto& d:state.drafts)if(d.sent&&(d.key.family==VoltageTableFamily::offsets)==offsets)d.dirty=false;}
+void end_sent_drafts(VoltageTablesViewState& state,bool offsets){for(auto& d:state.drafts)if(d.sent&&(d.key.family==VoltageTableFamily::offsets)==offsets&&parse_voltage_table_mv(d.text.data())==d.sent)d.dirty=false;}
 }
 std::optional<int32_t> parse_voltage_table_mv(const std::string& text){
     size_t start=text.find_first_not_of(" \t\r\n"),end=text.find_last_not_of(" \t\r\n");if(start==std::string::npos||end-start>100)return {};

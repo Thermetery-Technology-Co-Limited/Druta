@@ -40,7 +40,7 @@ std::vector<ProfileLibraryEntry> list_profile_library(const std::vector<ProfileL
  for(auto& entry:out)
      if(entry.document&&entry.error.empty())entry.description=inspect_profile(*entry.document);
  std::sort(out.begin(),out.end(),[](const auto& a,const auto& b){if(a.timestamp!=b.timestamp)return a.timestamp>b.timestamp;if(a.saved_at!=b.saved_at)return a.saved_at>b.saved_at;return a.id>b.id;});return out;}
-const ProfileLibraryEntry* newest_profile_autosave(const std::vector<ProfileLibraryEntry>& entries){const auto it=std::find_if(entries.begin(),entries.end(),[](const auto& entry){return entry.autosave;});return it==entries.end()?nullptr:&*it;}
+const ProfileLibraryEntry* newest_profile_autosave(const std::vector<ProfileLibraryEntry>& entries,const std::string& uuid){const auto it=std::find_if(entries.begin(),entries.end(),[&](const auto& entry){return entry.autosave&&(uuid.empty()||entry.description.uuid.value_or(uuid)==uuid);});return it==entries.end()?nullptr:&*it;}
 std::string profile_library_id(const std::wstring& path) { return utf8(fold(absolute(path).wstring())); }
 std::string profile_library_named_stem(const std::string& name) {
     require(name.find_first_not_of(" \t\r\n") != std::string::npos, "Enter a profile name");

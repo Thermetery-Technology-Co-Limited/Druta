@@ -606,6 +606,12 @@ void sync_live_drafts(ViewState& state) {
             for (auto& draft : state.drafts) end_draft(draft);
             for (auto& entry : state.advanced_view.drafts) entry.second.dirty = entry.second.editing = false;
         }
+        // A core offset between two clock bins was applied as the bin below it; the row shows that one.
+        auto& core = state.drafts[static_cast<size_t>(ControlId::core)];
+        if (snapshot.last_action_ok && snapshot.last_action_operation == Command::Operation::apply && snapshot.last_action_requested &&
+            snapshot.last_action_readback && snapshot.last_action_requested != snapshot.last_action_readback && !core.editing &&
+            core.value == *snapshot.last_action_requested && snapshot.data.controls[static_cast<size_t>(ControlId::core)].current == snapshot.last_action_readback)
+            core.dirty = false;
     }
     for (size_t i = 0; i < state.drafts.size(); ++i) {
         auto& draft = state.drafts[i];

@@ -157,6 +157,13 @@ static void coupled_transactions(){
     }
 }
 static void catalog_transactions(){
+    // A request put back in its own panel is already undone; the rest of the profile still can be.
+    {Fake f;PowerSavingService s(api(),f.gpu(),f.identity);s.read();const auto plan=s.preview({request(s,PowerSavingFamily::individual,0,1),request(s,PowerSavingFamily::idle_threshold,0,6000)});
+        PowerSavingReceipt receipt;CHECK(s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok);CHECK(s.apply(request(s,PowerSavingFamily::individual,0,0)).ok&&f.reasons[0]==0);
+        CHECK(s.restore(receipt).ok&&s.verify(receipt,true).ok&&f.reasons[0]==0&&f.raw[0]==2000&&!s.has_owned_requests());}
+    {Fake f;PowerSavingService s(api(),f.gpu(),f.identity);s.read();const auto plan=s.preview({request(s,PowerSavingFamily::idle_threshold,0,6000)});PowerSavingReceipt receipt;
+        CHECK(s.apply_profile(plan,[&](const auto& r){receipt=r;}).ok&&s.apply(request(s,PowerSavingFamily::idle_threshold,0,7000)).ok);const auto sets=f.sets;CHECK(!s.restore(receipt).ok&&f.sets==sets&&f.raw[0]==7000);
+        CHECK(s.restore_initial({PowerSavingFamily::idle_threshold,0}).ok&&f.raw[0]==2000);CHECK(s.verify(receipt,true).ok&&s.restore(receipt).ok&&f.raw[0]==2000);}
     {Fake f;PowerSavingService s(api(),f.gpu(),f.identity);s.read();CHECK(s.apply(request(s,PowerSavingFamily::idle_threshold,12,8000)).ok);
         const auto plan=s.preview({request(s,PowerSavingFamily::individual,0,1),request(s,PowerSavingFamily::idle_threshold,0,6000),request(s,PowerSavingFamily::idle_threshold,4,2000)});CHECK(plan.ok&&f.sets==1);
         PowerSavingReceipt receipt;int journals=0;CHECK(s.apply_profile(plan,[&](const auto& r){receipt=r;++journals;CHECK(f.sets==journals);}).ok);CHECK(journals==2&&s.verify(plan).ok&&s.verify(receipt).ok);

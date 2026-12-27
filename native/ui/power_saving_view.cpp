@@ -26,6 +26,8 @@ void sync_power_saving_view(PowerSavingViewState& state,const PowerSavingData* d
 bool stage_power_saving_document(PowerSavingViewState& state,const ProfileJson& document,const PowerSavingData& data){try{state.staged=stage_power_saving_profile(document,data);state.staged_sent.clear();state.status="Profile staged; review and explicitly Apply";return true;}catch(const std::exception& e){state.status=e.what();return false;}}
 namespace {
 enum class Scope {all,family,shared};
+// Undo and Recover give up what was sent; a value typed since then stays.
+void end_sent_drafts(PowerSavingViewState& state){for(auto& d:state.drafts)if(d.sent&&parse_power_saving_us(d.text.data())==d.sent)d.dirty=false;}
 // One undo stack, one recovery and every owned hold span all families, so classic
 // draws those actions once in a shared subsection, never under one family heading.
 std::vector<PowerSavingIntent> draw_power_saving(PowerSavingViewState& state,const PowerSavingData* data,uint64_t generation,bool busy,bool unlocked,Scope scope,std::optional<PowerSavingFamily> only){sync_power_saving_view(state,data,generation);std::vector<PowerSavingIntent> out;ImGui::PushID("power-saving");if(scope==Scope::family)ImGui::PushID(100+static_cast<int>(*only));else if(scope==Scope::shared)ImGui::PushID(200);
@@ -41,7 +43,7 @@ std::vector<PowerSavingIntent> draw_power_saving(PowerSavingViewState& state,con
     if(in_family&&data&&data->recovery_pending)ImGui::TextWrapped(tr("A power-saving request needs recovery. Recover it under Undo, recovery and profiles at the end of this section."));
     if(!in_family){
         ImGui::BeginDisabled(busy||!unlocked||!data||!data->owned_requests);if(ImGui::Button(tr_label("Release owned power-saving requests")))out.push_back({PowerSavingIntent::Operation::release_owned,31,{},{}});ImGui::EndDisabled();
-        ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available);if(ImGui::Button(tr_label("Undo power-saving request"))){out.push_back({PowerSavingIntent::Operation::undo,31,{},{}});for(auto& d:state.drafts)if(d.sent)d.dirty=false;}ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending);if(ImGui::Button(tr_label("Recover power-saving request"))){out.push_back({PowerSavingIntent::Operation::recover,31,{},{}});for(auto& d:state.drafts)if(d.sent)d.dirty=false;}ImGui::EndDisabled();
+        ImGui::BeginDisabled(busy||!unlocked||!data||!data->undo_available);if(ImGui::Button(tr_label("Undo power-saving request"))){out.push_back({PowerSavingIntent::Operation::undo,31,{},{}});end_sent_drafts(state);}ImGui::EndDisabled();ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!data||!data->recovery_pending);if(ImGui::Button(tr_label("Recover power-saving request"))){out.push_back({PowerSavingIntent::Operation::recover,31,{},{}});end_sent_drafts(state);}ImGui::EndDisabled();
     }
     if(!shared){std::vector<PowerSavingKey> selection;for(const auto& d:state.drafts)if(d.include&&shown(d.key.family))selection.push_back(d.key);ImGui::BeginDisabled(busy||!data||selection.empty());if(ImGui::Button(tr_label("Save power-saving profile")))out.push_back({PowerSavingIntent::Operation::save_profile,31,{},selection});ImGui::EndDisabled();}
     if(all)ImGui::SameLine();
