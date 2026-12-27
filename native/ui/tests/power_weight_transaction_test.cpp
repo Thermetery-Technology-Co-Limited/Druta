@@ -386,6 +386,20 @@ void single_writer_checks(){
                removed.message.find("new driver key")!=std::string::npos,"Nothing is written to the new key");
  }
  {
+  // The card moved to another board where it has the same bus number: a new device to Windows, without the records.
+  TransactionFake f;auto api=f.api();
+  const auto before=*f.weights.current.registry;
+  PowerWeightTransaction txn(api,nullptr,f.weights.current.adapter);
+  const auto applied=txn.run(PowerWeightOperation::apply,f.receipt());
+  f.weights.current.windows->instance_id+="9";
+  f.weights.current.windows->driver_key.back()='9';
+  f.weights.current.registry=before;
+  const auto writes=f.writes,restarts=f.restarts;
+  const auto removed=txn.run(PowerWeightOperation::remove,*applied.receipt);
+  weight_check(removed.ok && removed.no_change && !f.active && f.writes==writes && f.restarts==restarts,
+               "An override that stayed behind with the old board can be closed");
+ }
+ {
   // The same for a feedback default, whose undo is otherwise held to the exact registry from before.
   TransactionFake f;f.weights.current=feedback_fixture();auto api=f.api();
   f.weights.current.registry->push_back(record(f,L"romOverride00"));

@@ -22,7 +22,8 @@ uint16_t word16(const Bytes& b,size_t at){require(at<=b.size()&&2<=b.size()-at,"
 // The driver can relocate the FWSEC FRTS working region when a ROM override
 // record is present, even if that record writes the original weight. Accept
 // only the observed framebuffer-to-system-memory descriptor transition in a
-// recognized Turing FWSEC command. Every other image byte must still match.
+// recognized Turing FWSEC command, or another address in system memory when an
+// earlier record has already moved it. Every other image byte must still match.
 }
 bool frts_relocation_only(const Bytes& expected,const Bytes& actual,uint32_t architecture){
  if(architecture!=6 || expected.size()!=actual.size())return false;
@@ -37,7 +38,7 @@ bool frts_relocation_only(const Bytes& expected,const Bytes& actual,uint32_t arc
      word32(expected,cmd+8)||word32(expected,cmd+12)||
      word32(expected,cmd+16)||word32(expected,cmd+20)!=2||
      word32(expected,region)!=1||word32(expected,region+4)!=20||
-     word32(expected,region+12)!=0x100||word32(expected,region+16)!=2)continue;
+     word32(expected,region+12)!=0x100||(word32(expected,region+16)!=2&&word32(expected,region+16)!=1))continue;
   if(address)return false; // Ambiguous firmware command; retain strict proof.
   address=region+8;
  }

@@ -356,4 +356,33 @@ void registry_override_tests() {
  publish(clock_pointer,nullptr);
  replace_pascal_clock_receipt(clock_store,active,next);
 }
-int main(){registry_override_tests();original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}
+void moved_slot_tests() {
+ WeightFake fake;fake.current.registry=PowerWeightRegistrySnapshot{{L"EnableGpuFirmware",4,{0x11,0,0,0}}};
+ auto receipt=make_weight_receipt(fake.current,{{0,1.25,4096}});
+ receipt.phase="active";
+ const auto old_slot=receipt.identity.slot;
+ auto now=receipt.windows;now.slot="0000:7f:00.0";
+ Temp dir;
+ receipt_check(!weight_receipt_elsewhere(dir.path,now.slot,receipt.uuid)&&!move_weight_receipt(dir.path,now,receipt.uuid),
+               "An empty store has nothing to take over");
+ create_weight_receipt(dir.path,receipt);
+ receipt_check(!weight_receipt_elsewhere(dir.path,old_slot,receipt.uuid)&&!weight_receipt_elsewhere(dir.path,now.slot,"GPU-other")&&
+               weight_receipt_elsewhere(dir.path,now.slot,receipt.uuid),"Only the same GPU at another slot is elsewhere");
+ auto other=now;other.instance_id+="9";
+ receipt_check(!move_weight_receipt(dir.path,other,receipt.uuid),"Another Windows device does not take the override over");
+ other=now;other.driver_key.back()='9';
+ receipt_check(!move_weight_receipt(dir.path,other,receipt.uuid)&&discover_weight_receipt(dir.path,old_slot,receipt.uuid)->id==receipt.id,
+               "Another driver key does not either");
+ const auto moved=move_weight_receipt(dir.path,now,receipt.uuid);
+ const auto found=discover_weight_receipt(dir.path,now.slot,receipt.uuid);
+ receipt_check(moved&&found&&encode_weight_receipt(*found)==encode_weight_receipt(*moved)&&found->id!=receipt.id&&
+               found->identity.slot==now.slot&&found->windows.slot==now.slot,"The override is found at the new slot");
+ receipt_check(!discover_weight_receipt(dir.path,old_slot,receipt.uuid)&&active_weight_receipts(dir.path).size()==1,
+               "It is no longer found at the old one");
+ auto same=receipt;same.id=found->id;same.identity.slot=same.windows.slot=now.slot;
+ receipt_check(encode_weight_receipt(same)==encode_weight_receipt(*found),"What it wrote and what it restores stay the same");
+ auto removed=*found;removed.phase="removed";
+ save_weight_receipt(dir.path,removed);
+ receipt_check(clear_active_weight_receipt(dir.path,removed)&&active_weight_receipts(dir.path).empty(),"It can be removed there");
+}
+int main(){moved_slot_tests();registry_override_tests();original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}

@@ -265,10 +265,21 @@ void install_trial_boot(const PowerWeightReceipt& receipt) {
  }
 }
 
+// The driver key Windows uses for the saved device now. A driver reinstall can give it another one.
+std::wstring current_driver_key(const PowerWeightReceipt& receipt) {
+ const auto instance=L"SYSTEM\\CurrentControlSet\\Enum\\"+wide(receipt.windows.instance_id);
+ HKEY key=nullptr;
+ if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,instance.c_str(),0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS)
+  throw std::runtime_error("Saved PCI instance is unavailable. Clock recovery made no request to another GPU.");
+ struct CloseKey {HKEY key;~CloseKey(){RegCloseKey(key);}} close{key};
+ return L"SYSTEM\\CurrentControlSet\\Control\\Class\\"+enum_string(key,L"Driver");
+}
 bool clean_and_flush_clock_plan(const PowerWeightReceipt& receipt) {
- const auto registry=read_clock_recovery_binding(receipt);
- if(!power_weight_verify_registry(receipt,registry.registry,false,false))return false;
- const auto key_path=wide(receipt.windows.driver_key);
+ auto target=receipt.windows;
+ const auto key_path=current_driver_key(receipt);
+ if(!_wcsicmp(key_path.c_str(),wide(target.driver_key).c_str()))verify_clock_recovery_binding(receipt,false);
+ else target.driver_key=narrow(key_path.c_str());
+ if(!power_weight_verify_registry(receipt,read_power_weight_registry(target),false,false))return false;
  HKEY key=nullptr;
  if(RegOpenKeyExW(HKEY_LOCAL_MACHINE,key_path.c_str(),0,KEY_QUERY_VALUE|KEY_WOW64_64KEY,&key)!=ERROR_SUCCESS)return false;
  const auto rc=RegFlushKey(key);

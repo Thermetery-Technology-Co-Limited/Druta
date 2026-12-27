@@ -331,7 +331,7 @@ std::filesystem::path active_path(Host& host, const Target& target) {
 // Names the active weight, power or clock override of this GPU; empty when there is none.
 std::string other_override(Host& host, const Target& target) {
     const auto store = host.directory().parent_path() / "power-weights";
-    for (const PowerWeightReceipt& one : active_weight_receipts(store.wstring(), target.slot))
+    for (const PowerWeightReceipt& one : active_weight_receipts(store.wstring(), {}))
         if (one.phase != "removed" && fold(one.windows.instance_id) == fold(target.instance_id))
             return weight_override_name(one);
     return "";
@@ -952,12 +952,21 @@ Json active_receipt(Host& host, const Target& target) {
         return nullptr;
     }
     if (saved.slot != target.slot) {
-        const Json old = receipt;
-        move_slot(receipt, saved.slot, target.slot);
-        host.save(receipt["path"].get<std::string>(), receipt);
-        if (!group(receipt, kScaffoldChanges).empty() && remove_scaffold_profile(host, old).empty() &&
-            !std::filesystem::exists(scaffold_profile_path(host, target.slot)))
-            host.save(scaffold_profile_path(host, target.slot), scaffold_profile(receipt));
+        // The edits below come first: the active one names the slot that is still to be left.
+        std::vector<Json> chain{receipt};
+        while (member(chain.back(), "parent").is_string())
+            chain.push_back(load_receipt(host, std::filesystem::u8path(chain.back()["parent"].get<std::string>())));
+        for (auto one = chain.rbegin(); one != chain.rend(); ++one) {
+            const Json old = *one;
+            const std::string left = target_of(old).slot;
+            if (left == target.slot) continue;
+            move_slot(*one, left, target.slot);
+            if (!group(*one, kScaffoldChanges).empty() && remove_scaffold_profile(host, old).empty() &&
+                !std::filesystem::exists(scaffold_profile_path(host, target.slot)))
+                host.save(scaffold_profile_path(host, target.slot), scaffold_profile(*one));
+            host.save((*one)["path"].get<std::string>(), *one);
+        }
+        receipt = chain.front();
     }
     return receipt;
 }

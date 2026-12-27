@@ -69,6 +69,10 @@ void abandon_prepared_clock_receipt(const std::wstring& directory,const PowerWei
 void save_weight_receipt(const std::wstring& directory,const PowerWeightReceipt&);
 PowerWeightReceipt read_weight_receipt(const std::wstring& directory,const std::string& id);
 std::optional<PowerWeightReceipt> discover_weight_receipt(const std::wstring& directory,const std::string& slot,const std::string& uuid);
+// Bus numbers change when other devices are added. Takes over the one active override that was saved for this Windows
+// device and driver key at another slot; clock and timing records do not outlive the restart that renumbers the bus.
+bool weight_receipt_elsewhere(const std::wstring& directory,const std::string& slot,const std::string& uuid);
+std::optional<PowerWeightReceipt> move_weight_receipt(const std::wstring& directory,const VoltageScaffoldWindowsTarget& now,const std::string& uuid);
 // The active receipts of every kind, or those of one PCI slot.
 std::vector<PowerWeightReceipt> active_weight_receipts(const std::wstring& directory, const std::string& slot = {});
 std::vector<PowerWeightReceipt> active_clock_receipts(const std::wstring& directory, const std::string& slot = {});

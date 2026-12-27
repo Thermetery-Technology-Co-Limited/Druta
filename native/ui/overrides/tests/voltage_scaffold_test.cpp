@@ -361,6 +361,24 @@ TEST(scaffold_beside_other_transactions) {
     CHECK(machine.values == original.values && machine.running == machine.bios && !machine.has_profile());
 }
 
+TEST(scaffold_follows_the_gpu_to_another_slot) {
+    // The bus was renumbered while another edit is on top: both receipts and the file belong to the new slot.
+    Installer machine;
+    const Json below = machine.apply(kInstall);
+    const Json saved = machine.saved();
+    const Json above = machine.apply(kPowerEdit);
+    const std::string slot = "0000:02:00.0";
+    const Target moved{slot, machine.target.instance_id, machine.target.driver_key};
+    const Json found = active_receipt(machine, moved);
+    CHECK(path_of(found) == path_of(above) && target_of(found) == moved);
+    CHECK(target_of(load_receipt(machine, path_of(below))) == moved);
+    CHECK(load_receipt(machine, path_of(found)) == found);
+    CHECK(!machine.has_profile() && std::filesystem::exists(scaffold_profile_path(machine, slot)));
+    const Json file = read_profile(scaffold_profile_path(machine, slot).wstring(), voltage_scaffold_receipt_max_bytes);
+    CHECK(file["heads"] == saved["heads"] && file["slot"] == slot);
+    CHECK(active_receipt(machine, moved) == found);
+}
+
 TEST(scaffold_installed_by_the_former_frontend) {
     // It left the registry values and the file, but no receipt.
     Installer machine;

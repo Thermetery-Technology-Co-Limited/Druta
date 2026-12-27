@@ -3794,7 +3794,12 @@ public:
         auto weights_api=api_.power_weights;
         if(!weights_api.capture){PowerWeightCaptureApi capture;capture.evidence=api_.voltage_evidence;capture.abi=api_.power_integral.abi;capture.rm=api_.power_integral.rm;weights_api.capture=make_power_weight_capture(std::move(capture),opened_);
             if(!weights_api.create_receipt)weights_api.create_receipt=[](const PowerWeightReceipt& r){create_weight_receipt({},r);};
-            if(!weights_api.discover_receipt)weights_api.discover_receipt=[](const std::string& slot,const std::string& uuid){return discover_weight_receipt({},slot,uuid);};
+            if(!weights_api.discover_receipt)weights_api.discover_receipt=[this,capture=weights_api.capture](const std::string& slot,const std::string& uuid)->std::optional<PowerWeightReceipt>{
+                if(auto found=discover_weight_receipt({},slot,uuid))return found;
+                if(!weight_receipt_elsewhere({},slot,uuid))return {};
+                const auto now=capture(gpu_,true);
+                if(!now.windows||now.windows->slot!=slot)return {};
+                return move_weight_receipt({},*now.windows,uuid);};
             if(!weights_api.read_receipt)weights_api.read_receipt=[](const std::string& id){return read_weight_receipt({},id);};}
         if(!weights_api.feedback_capture)weights_api.feedback_capture=[this](dc_gpu*,bool registry){return capture_feedback_state(registry);};
         if(!weights_api.firmware_capture){PowerWeightCaptureApi capture;capture.evidence=api_.voltage_evidence;

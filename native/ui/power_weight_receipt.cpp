@@ -748,6 +748,36 @@ std::vector<PowerWeightReceipt> active_weight_receipts(const std::wstring& dir,c
  }
  return found;
 }
+namespace {
+std::vector<PowerWeightReceipt> receipts_elsewhere(const std::wstring& dir,const std::string& slot,const std::string& uuid) {
+ auto found=active_weight_receipts(dir,{});
+ found.erase(std::remove_if(found.begin(),found.end(),[&](const auto& r){
+  return r.uuid!=uuid||r.identity.slot==slot||r.is_pascal_clocks();}),found.end());
+ return found;
+}
+}
+bool weight_receipt_elsewhere(const std::wstring& dir,const std::string& slot,const std::string& uuid) {
+ return !uuid.empty()&&!receipts_elsewhere(dir,slot,uuid).empty();
+}
+std::optional<PowerWeightReceipt> move_weight_receipt(const std::wstring& dir,const VoltageScaffoldWindowsTarget& now,const std::string& uuid) {
+ auto found=receipts_elsewhere(dir,now.slot,uuid);
+ found.erase(std::remove_if(found.begin(),found.end(),[&](const auto& r){
+  return fold(r.windows.instance_id)!=fold(now.instance_id)||fold(r.windows.driver_key)!=fold(now.driver_key);}),found.end());
+ if(found.empty())return {};
+ require(found.size()==1,"Several saved overrides describe this GPU at other PCI slots");
+ auto moved=found.front();
+ moved.id=new_id();moved.identity.slot=moved.windows.slot=now.slot;
+ const auto bytes=encode_weight_receipt(moved);
+ const auto root=directory(dir,false);
+ StoreLock lock(root);
+ const auto path=active_path(root,now.slot,uuid);
+ require(!pointer_id(path,now.slot,uuid),"An active weight receipt already exists for this adapter");
+ // A copy under its own id: whichever pointer a crash leaves still names a complete receipt.
+ atomic_write(power_weight_receipt_path(root,moved.id),bytes,false);
+ atomic_write(path,pointer(moved).dump(),false);
+ win(DeleteFileW(active_path(root,found.front().identity.slot,uuid).c_str())!=0,"Retire the pointer of the previous PCI slot");
+ return moved;
+}
 std::vector<PowerWeightReceipt> active_clock_receipts(const std::wstring& dir,const std::string& slot) {
  auto found=active_weight_receipts(dir,slot);
  found.erase(std::remove_if(found.begin(),found.end(),[](const auto& r){return !r.is_pascal_clocks();}),found.end());

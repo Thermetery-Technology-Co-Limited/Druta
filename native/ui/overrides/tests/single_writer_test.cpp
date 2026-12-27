@@ -116,6 +116,16 @@ TEST(writer_editor_ignores_the_overrides_of_other_gpus) {
     machine.apply(kPowerEdit);
 }
 
+TEST(writer_editor_refuses_an_override_saved_at_another_slot) {
+    // The bus was renumbered: the other kind is still saved at the slot this GPU had before.
+    Shared machine;
+    machine.capture.windows->slot = machine.capture.identity.slot = "0000:02:00.0";
+    std::snprintf(machine.capture.adapter.slot, sizeof(machine.capture.adapter.slot), "0000:02:00.0");
+    std::snprintf(machine.capture.target.slot, sizeof(machine.capture.target.slot), "0000:02:00.0");
+    machine.add_receipt();
+    CHECK(contains(machine.next_edit(), kWeights));
+}
+
 TEST(writer_other_kind_refuses_while_this_editor_is_active) {
     Shared machine;
     const Json active = machine.apply(kPowerEdit);

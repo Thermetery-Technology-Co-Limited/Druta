@@ -158,6 +158,17 @@ void short_v30_tests() {
      dword(relocated_original,cmd+32,0x23456);dword(relocated_original,cmd+40,1);
      check(!verify_power_relationship_weights(frts_plan,identity,layout,info,&relocated_original,true).ok,
            "Restore still requires the exact original FWSEC descriptor");
+     // An earlier record had already moved the region: the next restart can choose another address.
+     const auto moved_plan=plan_power_relationship_weights(relocated_original,identity,layout,info,requests);
+     check(moved_plan.ok,"A relocated FWSEC region preserves the plan");
+     if(moved_plan.ok) {
+      auto again=*moved_plan.expected_image;dword(again,cmd+32,0x34567);
+      auto back=again;dword(back,cmd+40,2);
+      auto nowhere=again;dword(nowhere,cmd+32,0);
+      const auto proves=[&](const auto& image){return verify_power_relationship_weights(moved_plan,identity,layout,*moved_plan.expected_info,&image).ok;};
+      check(proves(again),"Another system-memory address is accepted");
+      check(!proves(back)&&!proves(nowhere),"The framebuffer type or an empty address is not");
+     }
     }
    }
   }
