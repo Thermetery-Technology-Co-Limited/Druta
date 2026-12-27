@@ -56,7 +56,7 @@ const ScopedCurrent& selected(const ScopedSnapshot& current,const ScopedKey& key
     for(const auto& row:current.entries)if(row.key==key){if(found)refuse(name(key)+": duplicate current identity");found=&row;}
     if(!found)refuse(name(key)+": selected capability/readback unavailable");
     if(!found->fresh)refuse(name(key)+": fresh selected readback unavailable");
-    if(writing&&!found->writable)refuse(name(key)+": selected write gate/capability unavailable");
+    if(writing&&!found->writable)refuse(name(key)+(key.kind==ScopedKey::Kind::rail?": rail writes are off or unavailable; tick Rail limits, then try again":": selected write capability unavailable"));
     string_value(found->binding,4096,"selected binding");unit_value(key,found->unit,found->value);
     if(found->low>found->high||(key.kind!=ScopedKey::Kind::board&&(found->value<found->low||found->value>found->high)))
         refuse(name(key)+": current request is not restorable in current bounds");

@@ -69,6 +69,8 @@ public:
     VoltagePolicyResult undo();
     VoltagePolicyResult recover();
     const VoltagePolicyData& state() const;
+    // Shows an explicit request's answer in the panels, refusals before a write too.
+    void publish_result(const std::string& message);
 private:
     struct Impl;std::unique_ptr<Impl> impl_;
 };

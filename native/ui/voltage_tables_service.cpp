@@ -308,6 +308,7 @@ VoltageTablesService::VoltageTablesService(VoltageTablesApi api,dc_gpu* gpu,cons
 VoltageTablesService::~VoltageTablesService()=default;
 void VoltageTablesService::set_history_callback(std::function<void()> callback){impl_->history=std::move(callback);if(impl_->offsets)impl_->offsets->set_history_callback(impl_->history);}
 const VoltageTablesData& VoltageTablesService::state()const{return impl_->data;}
+void VoltageTablesService::publish_result(const std::string& message){impl_->data.message=message;impl_->flags();}
 const VoltageTablesData& VoltageTablesService::read(uint32_t families){auto& p=*impl_;Guard guard(p.api.transport,p.gpu);
     if(!families||(families&~3u)){p.data.message="Select understood voltage families";p.flags();return p.data;}
     if(!guard.held){if(families&1){p.stale(VoltagePolicyAvailability::transient,"GPU lock unavailable");p.requests_read_failed(VoltagePolicyAvailability::transient,"GPU lock unavailable");}

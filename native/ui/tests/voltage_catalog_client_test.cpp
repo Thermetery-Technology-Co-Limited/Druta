@@ -69,6 +69,18 @@ void preflight_and_partial_failure(){CatalogFake x;x.admission=false;auto backen
     check(!backend->execute(undo()).ok&&backend->read(false).undo_available&&x.admission,"failed partial restoration retains group and admission for retry");x.blocked_device_reads=0;
     check(backend->execute(undo()).ok&&!x.admission&&x.value(0,0)==1000&&word(x.device_control,12)==20&&!backend->read(false).undo_available,"retry verifies completed siblings and restores remaining requests");backend->close();
 }
+// The panel's own buttons: a restore carries an empty request list beside its selection, and
+// the panel gets the answer to every request, one that wrote nothing too.
+void panel_requests(){CatalogFake x;auto backend=client(x);Command read;read.operation=Command::Operation::voltage_tables_read;read.voltage_families=1;backend->execute(read);
+    const auto tables=[&]{return backend->read(false).voltage_tables;};const auto row=tables()->rows.front();const auto original=x.value(0,0);
+    Command apply;apply.operation=Command::Operation::voltage_tables_apply;apply.voltage_families=1;
+    const auto send=[&](int64_t value){apply.voltage_table_requests=std::make_shared<const std::vector<VoltageTableRequest>>(std::vector<VoltageTableRequest>{{row.key,value,row.binding,{}}});return backend->execute(apply);};
+    check(send(4000).ok&&x.value(0,0)==4000,"panel request applied");
+    const auto revision=tables()->revision;const auto same=send(4000);check(same.ok&&tables()->message==same.message&&same.message.find("already match")!=std::string::npos&&tables()->revision!=revision,"a request that already matches is reported to the panel");
+    Command restore;restore.operation=Command::Operation::voltage_tables_restore;restore.voltage_families=1;restore.voltage_table_requests=std::make_shared<const std::vector<VoltageTableRequest>>();
+    restore.voltage_table_selection=std::make_shared<const std::vector<VoltageTableKey>>(std::vector<VoltageTableKey>{row.key});
+    check(backend->execute(restore).ok&&x.value(0,0)==original,"Restore initial writes the first request back");backend->close();
+}
 void final_interference_and_history(){CatalogFake x;auto backend=client(x);x.interfere_on_gate_off=true;
     const auto doc=compose_profiles({{"Selected requests",requests(x,{{0,5000},{1,1111}})},{"Disable",gate(x,false)}});
     const auto result=execute(*backend,doc);check(!result.ok&&result.may_have_changed&&x.value(0,1)==9876&&backend->read(false).undo_available,"full final verification catches initially no-op selected field changed by later gate");
@@ -78,4 +90,4 @@ void final_interference_and_history(){CatalogFake x;auto backend=client(x);x.int
     check(backend->execute(undo()).ok&&x.value(0,0)==5000&&backend->execute(undo()).ok&&x.value(0,0)==1000,"older catalog Undo remains meaningful after latest restore");backend->close();
 }
 }
-int main(){ordered_composition();preflight_and_partial_failure();final_interference_and_history();std::printf("Voltage catalog client: %d failures\n",failures);return failures?1:0;}
+int main(){ordered_composition();preflight_and_partial_failure();final_interference_and_history();panel_requests();std::printf("Voltage catalog client: %d failures\n",failures);return failures?1:0;}

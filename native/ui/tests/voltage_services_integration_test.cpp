@@ -48,12 +48,18 @@ NOINLINE void run(){id.size=sizeof(id);id.nvapi_ok=id.nvapi_selected=1;id.nvapi_
  c={};c.operation=Command::Operation::voltage_limits_apply;c.voltage_limit_requests=std::make_shared<const std::vector<VoltageLimitRequest>>(std::vector<VoltageLimitRequest>{request});
  check(client->execute(c).ok&&writes==1&&get(control.data(),12)==60,"explicit selected apply routes one writer");
  auto after=client->read(false);check(old->rows[0].value==50 && after.voltage_limits->rows[0].value==60,"published model remains immutable");
+ // main.cpp sends a restore with its selection and an empty request list.
+ Command restore;restore.operation=Command::Operation::voltage_limits_restore;restore.voltage_limit_requests=std::make_shared<const std::vector<VoltageLimitRequest>>();
+ restore.voltage_limit_selection=std::make_shared<const std::vector<VoltageLimitKey>>(std::vector<VoltageLimitKey>{row.key});
+ check(client->execute(restore).ok&&writes==2&&get(control.data(),12)==50,"Restore initial writes the first value back");
+ request.expected_value=50;c.voltage_limit_requests=std::make_shared<const std::vector<VoltageLimitRequest>>(std::vector<VoltageLimitRequest>{request});
+ check(client->execute(c).ok&&writes==3&&get(control.data(),12)==60,"and the value can be applied again");
  wchar_t dir[MAX_PATH]{},path[MAX_PATH]{};check(GetTempPathW(MAX_PATH,dir)&&GetTempFileNameW(dir,L"dvt",0,path),"temporary profile path");DeleteFileW(path);
  c={};c.operation=Command::Operation::voltage_limits_save;c.profile_path=path;c.voltage_limit_selection=std::make_shared<const std::vector<VoltageLimitKey>>(std::vector<VoltageLimitKey>{row.key});
  check(client->execute(c).ok,"save qualified typed selected request");try{auto doc=read_profile(path);check(doc["entries"].size()==1&&doc["entries"][0]["value"]==60&&!doc.contains("packet"),"profile contains selected typed value, no packet");}catch(...){check(false,"saved profile readable");}DeleteFileW(path);
  c.voltage_limit_selection=std::make_shared<const std::vector<VoltageLimitKey>>(std::vector<VoltageLimitKey>{{VoltageLimitKind::switch_delay,0,31}});
  check(!client->execute(c).ok&&GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES,"unqualified save creates no profile");
- client->close();check(client->open(id.slot,error),"reconnect fake adapter");client->read(true);check(writes==1,"close and reconnect never replay request");client->close();
+ client->close();check(client->open(id.slot,error),"reconnect fake adapter");client->read(true);check(writes==3,"close and reconnect never replay request");client->close();
 }
 }
 int main(){run();std::printf("Voltage services integration: %d failures\n",failures);return failures?1:0;}

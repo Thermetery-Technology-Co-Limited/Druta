@@ -89,6 +89,8 @@ public:
     VoltageTablesResult recover(uint32_t families=1);
     VoltageTablesResult restore_initial(const VoltageTableKey&);
     const VoltageTablesData& state() const;
+    // Shows an explicit request's answer in the panels, refusals before a write too.
+    void publish_result(const std::string& message);
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };
 // Typed values/identity only. These documents never contain packets to replay.

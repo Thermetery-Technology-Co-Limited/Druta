@@ -77,6 +77,7 @@ struct PowerIntegralPlan {
     std::vector<PowerIntegralUndo> previous_owners;
     std::vector<std::string> bindings;
     std::string message;
+    bool changes()const{for(size_t i=0;i<requests.size()&&i<before.size();++i)if(requests[i].raw!=before[i])return true;return false;}
 };
 ProfileJson capture_power_integral_profile(const PowerIntegralData&,const std::vector<PowerIntegralKey>&);
 // Native or released schema-2 Python power_integral. Pure, stage-only.

@@ -82,6 +82,8 @@ public:
     ClockGatingResult close(); // release/free only owned profiler objects, never PCIe target replay
     bool needs_cleanup()const;
     const ClockGatingData& state()const;
+    // Shows an explicit request's answer in the panels, refusals before a write too.
+    void publish_result(const std::string& message);
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };
 ProfileJson capture_clock_gating_profile(const ClockGatingData&,const std::vector<ClockGatingFamily>&);

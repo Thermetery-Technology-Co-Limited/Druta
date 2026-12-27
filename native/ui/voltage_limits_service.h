@@ -110,6 +110,8 @@ public:
     VoltageLimitsResult restore_rom(const VoltageLimitKey&);
     VoltageLimitsResult undo();VoltageLimitsResult recover();
     const VoltageLimitsData& state() const;
+    // Shows an explicit request's answer in the panels, refusals before a write too.
+    void publish_result(const std::string& message);
 private:struct Impl;std::unique_ptr<Impl> impl_;
 };
 ProfileJson capture_voltage_limits_profile(const VoltageLimitsData&,const std::vector<VoltageLimitKey>&);

@@ -250,6 +250,7 @@ VoltageLimitsService::VoltageLimitsService(VoltageLimitsApi api,dc_gpu* gpu,cons
 VoltageLimitsService::~VoltageLimitsService()=default;
 void VoltageLimitsService::set_history_callback(std::function<void()> callback){impl_->history=std::move(callback);}
 const VoltageLimitsData& VoltageLimitsService::state()const{return impl_->data;}
+void VoltageLimitsService::publish_result(const std::string& message){impl_->data.message=message;impl_->flags();}
 VoltageEquationPackets VoltageLimitsService::capture_equations(){auto& p=*impl_;Guard guard(p.api.transport,p.gpu);
  if(!guard.held)throw VoltageEquationEvidenceError("GPU lock unavailable",Availability::transient);
  try{auto captured=p.fresh(false,nullptr,false);return {captured.target,std::move(captured.info),std::move(captured.control)};}

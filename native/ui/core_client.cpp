@@ -88,8 +88,8 @@ class Client final : public IBackend {
     dc_gpu_identity opened_{};
     LiveData last_{};
     struct HistoryFailure : std::runtime_error {using std::runtime_error::runtime_error;};
-    // The driver never reports an earlier adaptive power request, so before this session's
-    // first one there is nothing a snapshot could hold. That must not stop the write.
+    // There is no known request a snapshot could hold: the driver never reports an earlier
+    // adaptive power request, and an uncertain one has no value. That must not stop the write.
     struct NoEarlierRequest : std::runtime_error {using std::runtime_error::runtime_error;};
     static ProfileJson earlier_power_saving(const PowerSavingData& data,const std::vector<PowerSavingKey>& keys){
         for(const auto& row:data.rows)if(row.key.family==PowerSavingFamily::adaptive&&row.availability==VoltagePolicyAvailability::available&&!row.stale&&(row.uncertain||!row.value)&&std::find(keys.begin(),keys.end(),row.key)!=keys.end())
@@ -109,6 +109,8 @@ class Client final : public IBackend {
         std::string selected_action=action;auto selected_capture=capture;
         if(!history_group_){if(history_attempted_)return;history_attempted_=true;}
         if(history_group_){if(history_group_->attempted)return;history_group_->attempted=true;selected_action=history_group_->action;selected_capture=history_group_->capture;required=history_group_->required;}
+        // Saved profiles belong to a UUID. A card without one can have no snapshot, but keeps its controls.
+        if(!opened_.uuid[0])required=false;
         try{const auto document=selected_capture();const bool incomplete=document.contains("incomplete")&&!document["incomplete"].empty();if(required&&incomplete)throw std::runtime_error("Selected reverse capture is incomplete");api_.history->save(selected_action,document);if(incomplete)history_warning_="Disk Undo snapshot is incomplete; this write is unprotected for the missing fields";}
         catch(const NoEarlierRequest& e){history_warning_=std::string("No disk Undo snapshot: ")+e.what();}
         catch(const std::exception& e){if(required)throw HistoryFailure(std::string("Could not save disk Undo; nothing written: ")+e.what());history_warning_=std::string("Could not save complete disk Undo; write continuing unprotected: ")+e.what();}
@@ -142,7 +144,7 @@ class Client final : public IBackend {
     ProfileJson history_voltage_tables(const std::vector<VoltageTableKey>& keys){const auto& current=voltage_tables_->read();std::vector<VoltageTableKey> requests,offsets;for(auto key:keys)(key.family==VoltageTableFamily::offsets?offsets:requests).push_back(key);std::vector<ProfileComponent> documents;if(!requests.empty())documents.push_back({"Voltage requests",capture_voltage_tables_profile(current,requests)});if(!offsets.empty())documents.push_back({"Installed offsets",capture_voltage_offsets_profile(current,offsets)});if(documents.empty())throw std::runtime_error("Choose voltage fields for disk Undo");return documents.size()==1?documents.front().document:compose_profiles(documents);}
     ActionResult power_saving_action(const Command& cmd) {
         ActionResult out;if(!power_saving_){out.message="Power saving controls unavailable";return out;}
-        HistoryCallbackScope history{[this]{power_saving_->set_history_callback({});}};power_saving_->set_history_callback([this,&cmd]{before_history("power-saving",[this,&cmd]{std::vector<PowerSavingKey> keys;if(cmd.power_saving_requests)for(const auto& r:*cmd.power_saving_requests)keys.push_back(r.key);else if(cmd.power_saving_selection)keys=*cmd.power_saving_selection;return earlier_power_saving(power_saving_->read(),keys);},!(cmd.saving_lifecycle_release&&cmd.operation==Command::Operation::power_saving_apply&&cmd.power_saving_requests&&cmd.power_saving_requests->size()==1&&cmd.power_saving_requests->front().value==0&&(cmd.power_saving_requests->front().key.family==PowerSavingFamily::gr_elpg||cmd.power_saving_requests->front().key.family==PowerSavingFamily::individual||cmd.power_saving_requests->front().key.family==PowerSavingFamily::difr)));});
+        HistoryCallbackScope history{[this]{power_saving_->set_history_callback({});}};power_saving_->set_history_callback([this,&cmd]{before_history("power-saving",[this,&cmd]{std::vector<PowerSavingKey> keys;if(cmd.power_saving_requests&&!cmd.power_saving_requests->empty())for(const auto& r:*cmd.power_saving_requests)keys.push_back(r.key);else if(cmd.power_saving_selection)keys=*cmd.power_saving_selection;return earlier_power_saving(power_saving_->read(),keys);},!(cmd.saving_lifecycle_release&&cmd.operation==Command::Operation::power_saving_apply&&cmd.power_saving_requests&&cmd.power_saving_requests->size()==1&&cmd.power_saving_requests->front().value==0&&(cmd.power_saving_requests->front().key.family==PowerSavingFamily::gr_elpg||cmd.power_saving_requests->front().key.family==PowerSavingFamily::individual||cmd.power_saving_requests->front().key.family==PowerSavingFamily::difr)));});
         try {
             if(cmd.operation==Command::Operation::power_saving_read){
                 const auto& data=power_saving_->read(cmd.saving_families);out.message=data.message;
@@ -165,7 +167,7 @@ class Client final : public IBackend {
     }
     ActionResult clock_gating_action(const Command& cmd) {
         ActionResult out;if(!clock_gating_){out.message="Clock gating controls unavailable";return out;}
-        HistoryCallbackScope history{[this]{clock_gating_->set_history_callback({});}};clock_gating_->set_history_callback([this,&cmd]{before_history("clock-gating",[this,&cmd]{std::vector<ClockGatingFamily> keys;if(cmd.clock_gating_requests)for(const auto& r:*cmd.clock_gating_requests)keys.push_back(r.family);else if(cmd.clock_gating_selection)keys=*cmd.clock_gating_selection;return capture_clock_gating_profile(clock_gating_->read(),keys);});});
+        HistoryCallbackScope history{[this]{clock_gating_->set_history_callback({});}};clock_gating_->set_history_callback([this,&cmd]{before_history("clock-gating",[this,&cmd]{std::vector<ClockGatingFamily> keys;if(cmd.clock_gating_requests&&!cmd.clock_gating_requests->empty())for(const auto& r:*cmd.clock_gating_requests)keys.push_back(r.family);else if(cmd.clock_gating_selection)keys=*cmd.clock_gating_selection;return capture_clock_gating_profile(clock_gating_->read(),keys);});});
         try {
             if(cmd.operation==Command::Operation::clock_gating_read){
                 const auto& data=clock_gating_->read(cmd.clock_families);out.message=data.message;
@@ -187,12 +189,13 @@ class Client final : public IBackend {
                 out.ok=result.ok;out.may_have_changed=result.may_have_changed;out.message=result.message;
             }
         }catch(const std::exception& error){out.message=error.what();}
+        if(cmd.operation!=Command::Operation::clock_gating_read&&cmd.operation!=Command::Operation::clock_gating_save)clock_gating_->publish_result(out.message);
         last_.clock_gating=std::make_shared<ClockGatingData>(clock_gating_->state());return out;
     }
     ActionResult voltage_tables_action(const Command& cmd) {
         ActionResult out;
         if (!voltage_tables_) { out.message="Voltage request tables unavailable"; return out; }
-        HistoryCallbackScope history{[this]{voltage_tables_->set_history_callback({});}};voltage_tables_->set_history_callback([this,&cmd]{before_history("voltage-requests",[this,&cmd]{std::vector<VoltageTableKey> keys;if(cmd.voltage_table_requests)for(const auto& r:*cmd.voltage_table_requests)keys.push_back(r.key);else if(cmd.voltage_table_selection)keys=*cmd.voltage_table_selection;return history_voltage_tables(keys);});});
+        HistoryCallbackScope history{[this]{voltage_tables_->set_history_callback({});}};voltage_tables_->set_history_callback([this,&cmd]{before_history("voltage-requests",[this,&cmd]{std::vector<VoltageTableKey> keys;if(cmd.voltage_table_requests&&!cmd.voltage_table_requests->empty())for(const auto& r:*cmd.voltage_table_requests)keys.push_back(r.key);else if(cmd.voltage_table_selection)keys=*cmd.voltage_table_selection;return history_voltage_tables(keys);});});
         try {
             if (cmd.operation==Command::Operation::voltage_tables_read) {
                 const auto& data=voltage_tables_->read(cmd.voltage_families);
@@ -217,13 +220,14 @@ class Client final : public IBackend {
                 out.ok=result.ok; out.may_have_changed=result.may_have_changed; out.message=result.message;
             }
         } catch (const std::exception& error) { out.message=error.what(); }
+        if(cmd.operation!=Command::Operation::voltage_tables_read&&cmd.operation!=Command::Operation::voltage_tables_save)voltage_tables_->publish_result(out.message);
         last_.voltage_tables=std::make_shared<VoltageTablesData>(voltage_tables_->state());
         return out;
     }
     ActionResult voltage_limits_action(const Command& cmd) {
         ActionResult out;
         if (!voltage_limits_) { out.message="Voltage definitions unavailable"; return out; }
-        HistoryCallbackScope history{[this]{voltage_limits_->set_history_callback({});}};voltage_limits_->set_history_callback([this,&cmd]{before_history("voltage-limits",[this,&cmd]{std::vector<VoltageLimitKey> keys;if(cmd.voltage_limit_requests)for(const auto& r:*cmd.voltage_limit_requests)keys.push_back(r.key);else if(cmd.voltage_limit_selection)keys=*cmd.voltage_limit_selection;return capture_voltage_limits_profile(voltage_limits_->read(),keys);});});
+        HistoryCallbackScope history{[this]{voltage_limits_->set_history_callback({});}};voltage_limits_->set_history_callback([this,&cmd]{before_history("voltage-limits",[this,&cmd]{std::vector<VoltageLimitKey> keys;if(cmd.voltage_limit_requests&&!cmd.voltage_limit_requests->empty())for(const auto& r:*cmd.voltage_limit_requests)keys.push_back(r.key);else if(cmd.voltage_limit_selection)keys=*cmd.voltage_limit_selection;return capture_voltage_limits_profile(voltage_limits_->read(),keys);});});
         try {
             if (cmd.operation==Command::Operation::voltage_limits_read) {
                 const auto& data=voltage_limits_->read(cmd.voltage_families);
@@ -245,6 +249,7 @@ class Client final : public IBackend {
                 out.ok=result.ok; out.may_have_changed=result.may_have_changed; out.message=result.message;
             }
         } catch (const std::exception& error) { out.message=error.what(); }
+        if(cmd.operation!=Command::Operation::voltage_limits_read&&cmd.operation!=Command::Operation::voltage_limits_save)voltage_limits_->publish_result(out.message);
         last_.voltage_limits=std::make_shared<VoltageLimitsData>(voltage_limits_->state());
         return out;
     }
@@ -274,6 +279,7 @@ class Client final : public IBackend {
         else if (cmd.operation == Command::Operation::voltage_policy_undo) applied = voltage_policy_->undo();
         else if (cmd.operation == Command::Operation::voltage_policy_recover) applied = voltage_policy_->recover();
         else { result.message = "Missing or unknown voltage policy request"; return result; }
+        voltage_policy_->publish_result(applied.message);
         last_.voltage_policies = std::make_shared<VoltagePolicyData>(voltage_policy_->state());
         result.ok = applied.ok; result.may_have_changed = applied.may_have_changed; result.message = applied.message;
         return result;
@@ -281,7 +287,9 @@ class Client final : public IBackend {
     ActionResult power_integral_action(const Command& cmd) {
         ActionResult result;
         if (!power_integral_) { result.message = "Power feedback controls unavailable"; return result; }
-        HistoryCallbackScope history{[this]{power_integral_->set_history_callback({});}};power_integral_->set_history_callback([this,&cmd]{before_history("power-feedback",[this,&cmd]{std::vector<PowerIntegralKey> keys;if(cmd.integral_requests)for(const auto& r:*cmd.integral_requests)keys.push_back({r.policy,r.field});else if(cmd.integral_selection)keys=*cmd.integral_selection;else keys.push_back({cmd.integral_policy,cmd.integral_upper?PowerIntegralField::upper:PowerIntegralField::lower});return capture_power_integral_profile(power_integral_->read(),keys);});});
+        HistoryCallbackScope history{[this]{power_integral_->set_history_callback({});}};power_integral_->set_history_callback([this,&cmd]{before_history("power-feedback",[this,&cmd]{std::vector<PowerIntegralKey> keys;if(cmd.integral_requests)for(const auto& r:*cmd.integral_requests)keys.push_back({r.policy,r.field});else if(cmd.integral_selection)keys=*cmd.integral_selection;else keys.push_back({cmd.integral_policy,cmd.integral_upper?PowerIntegralField::upper:PowerIntegralField::lower});const auto& current=power_integral_->read();
+            for(const auto& row:current.rows)for(const auto& key:keys)if(cmd.operation==Command::Operation::power_integral_restore&&row.policy==key.policy&&row.undo[key.field==PowerIntegralField::upper].recovery)throw NoEarlierRequest("the outcome of the last request is unknown");
+            return capture_power_integral_profile(current,keys);});});
         if (cmd.operation == Command::Operation::power_integral_read) {
             // Classic's explicit Read only adds the one read-only STATUS GET (PMU
             // output, effective limit); captures and apply paths keep read().
@@ -1279,7 +1287,7 @@ class Client final : public IBackend {
             return result;
         }
         dc_gpu_identity before_write{}; if (!identity(before_write)) { result.message = "GPU identity changed or unreadable; no write issued"; return result; }
-        before_history("power",[this,&current]{return current.nominal_only ? history_daily({ControlId::power}) : history_power();},!stock);
+        before_history("power",[this]{return history_power();},!stock);
         if (captured) { Undo prior{}; prior.control = ControlId::power; prior.power = current; remember(prior); }
         std::string note;
         const bool set_ok = current.nominal_only ? set_nominal_board(mw, *current.nominal_only, note) : set_board(mw, note);
@@ -1774,7 +1782,7 @@ class Client final : public IBackend {
         if (!layout_equal(before.advanced_layout, preflight.advanced_layout) || before.value != preflight.value) { result.message = "Offset changed during preflight; no write issued"; return result; }
         result.requested = value;
         if (before.value == std::nearbyint(raw)) { result.ok = true; result.readback = value; result.message = "Offset already matches"; if (undoing) undo_.pop_back(); return result; }
-        if(!undoing)before_history("advanced-offset",[this,id]{return history_advanced(id);});
+        if(!undoing)before_history("advanced-offset",[this,id]{return history_advanced(id);},!stock);
         const bool undo_allowed = !stock || strict;
         if(!undoing&&catalog_memory_guard_&&id.kind==AdvancedKind::clock_domain&&id.domain==2)before.attempted_memory=static_cast<int32_t>(std::nearbyint(raw));
         if (!undoing && undo_allowed) remember(before);
@@ -1904,7 +1912,7 @@ class Client final : public IBackend {
         struct BindingChanged {};
         RailResult action; bool recorded = false;
         auto capture = [&](const RailUndo& before) {
-            if(!undoing)before_history("rail-limit",[this,&before]{std::vector<ScopedKey> keys{ScopedKey::rail_field(static_cast<uint32_t>(before.rail),before.field)};if(before.partner_field)keys.push_back(ScopedKey::rail_field(static_cast<uint32_t>(before.rail),*before.partner_field));return capture_scoped_profile(scoped_capture(),keys);});
+            if(!undoing)before_history("rail-limit",[this,&before]{std::vector<ScopedKey> keys{ScopedKey::rail_field(static_cast<uint32_t>(before.rail),before.field)};if(before.partner_field)keys.push_back(ScopedKey::rail_field(static_cast<uint32_t>(before.rail),*before.partner_field));return capture_scoped_profile(scoped_capture(),keys);},cmd.operation!=Command::Operation::stock);
             if (bound) { auto current = binding_now(*cmd.rail); if (!current || !binding_matches(cmd, *current)) throw BindingChanged{}; }
             if (!partner_matches()) throw BindingChanged{};
             if (cmd.expected_request_raw && before.requested_uv != *cmd.expected_request_raw) throw BindingChanged{};
@@ -2158,7 +2166,8 @@ class Client final : public IBackend {
     ProfileJson history_advanced(AdvancedId which){const auto id=history_identity();Undo captured;std::string why;if(!advanced_capture(which,captured,why))throw std::runtime_error(why);const char* kind=which.kind==AdvancedKind::clock_domain?"clock_domain":which.kind==AdvancedKind::nvvdd?"nvvdd":"msvdd";return {{"format","druta-native-daily"},{"version",2},{"target",{{"uuid",id.uuid},{"slot",id.slot}}},{"controls",ProfileJson::object()},{"advanced",ProfileJson::array({{{"kind",kind},{"domain",which.domain},{"value",captured.value},{"unit",which.kind==AdvancedKind::clock_domain?"kHz":"uV"}}})}};}
     ProfileJson history_fan(){const auto id=history_identity();dc_fan_state current{};current.size=sizeof(current);if(retry(api_.fan_state,gpu_,&current)!=DC_OK)throw std::runtime_error("Requested fan policies unavailable for disk Undo");return capture_fan_profile(id,current);}
     ProfileJson history_curve(){const auto id=history_identity();auto data=std::make_unique<LiveData>();data->identity=id;data->connected=true;dc_vf_delta_snapshot snapshot{};std::string why;if(!curve_table(snapshot,data->curve,why,&data->curve_layout))throw std::runtime_error(why);dc_request_envelopes bounds{};bounds.size=sizeof(bounds);if(retry(api_.envelopes,&bounds)!=DC_OK||bounds.max_abs_delta_khz<=0)throw std::runtime_error("Curve envelope unavailable for disk Undo");data->curve_freq_div=snapshot.freq_div;data->curve_max_abs_delta_khz=bounds.max_abs_delta_khz;return capture_curve_profile(*data);}
-    ProfileJson history_power(){const auto id=history_identity();auto snapshot=std::make_unique<PowerSnapshot>();std::string why;if(!power_capture(*snapshot,why))throw std::runtime_error(why);ProfileJson rows=ProfileJson::array(),pins=ProfileJson::object();for(const auto& row:python_power_rows(*snapshot)){ProfileJson unit=row.unit?ProfileJson(*row.unit):ProfileJson();rows.push_back({{"policy",row.policy},{"type",row.type},{"channel",row.channel},{"unit",unit},{"minimum",row.minimum},{"maximum",row.maximum},{"requested",row.requested},{"board",row.board},{"named_current",row.named_current},{"writable",row.writable},{"consistent",row.consistent}});}for(size_t i=0;i<snapshot->pin_ids.size();++i)pins[std::to_string(snapshot->pin_ids[i])]=snapshot->pin_values[i];ProfileJson doc={{"schema",2},{"scope","power_action"},{"saved_at","prewrite"},{"saved_ts",std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()},{"device",{{"name",id.name},{"vbios",id.vbios},{"driver",id.driver},{"uuid",id.uuid},{"slot",id.slot}}},{"incomplete",ProfileJson::array()},{"power_action",{{"board_mw",snapshot->board},{"rows",rows},{"pins",pins}}}};(void)parse_python_power_profile(doc);return doc;}
+    // Where NVML's nominal board limit is the only power control, that limit is the whole request.
+    ProfileJson history_power(){const auto id=history_identity();auto snapshot=std::make_unique<PowerSnapshot>();std::string why;if(!power_capture(*snapshot,why,true))throw std::runtime_error(why);if(snapshot->nominal_only)return history_daily({ControlId::power});ProfileJson rows=ProfileJson::array(),pins=ProfileJson::object();for(const auto& row:python_power_rows(*snapshot)){ProfileJson unit=row.unit?ProfileJson(*row.unit):ProfileJson();rows.push_back({{"policy",row.policy},{"type",row.type},{"channel",row.channel},{"unit",unit},{"minimum",row.minimum},{"maximum",row.maximum},{"requested",row.requested},{"board",row.board},{"named_current",row.named_current},{"writable",row.writable},{"consistent",row.consistent}});}for(size_t i=0;i<snapshot->pin_ids.size();++i)pins[std::to_string(snapshot->pin_ids[i])]=snapshot->pin_values[i];ProfileJson doc={{"schema",2},{"scope","power_action"},{"saved_at","prewrite"},{"saved_ts",std::chrono::duration<double>(std::chrono::system_clock::now().time_since_epoch()).count()},{"device",{{"name",id.name},{"vbios",id.vbios},{"driver",id.driver},{"uuid",id.uuid},{"slot",id.slot}}},{"incomplete",ProfileJson::array()},{"power_action",{{"board_mw",snapshot->board},{"rows",rows},{"pins",pins}}}};(void)parse_python_power_profile(doc);return doc;}
     ProfileJson history_timing(const ProfileJson& document){if(!timings_)throw std::runtime_error("Timing service unavailable");const auto id=history_identity();const auto current=history_timing_pinned_?timings_->capture_pinned():timings_->capture();const auto normalized=normalize_timing_profile(document,id,current);auto fields=validate_timing_profile(normalized,id,current);for(auto& request:fields){const auto field=std::find_if(current.fields.begin(),current.fields.end(),[&](const auto& f){return f.name==request.field;});if(field==current.fields.end())throw std::runtime_error("Selected timing field unavailable");const auto word=std::find_if(current.broadcast.begin(),current.broadcast.end(),[&](const auto& w){return w.name==field->reg;});if(word==current.broadcast.end())throw std::runtime_error("Selected timing word unavailable");request.value=(word->value>>field->lo)&field->maximum;}return capture_timing_profile(id,current,fields);}
     ProfileJson history_components(const std::vector<ProfileComponent>& components){
         std::vector<ProfileComponent> saved;bool power=false;
@@ -2166,7 +2175,10 @@ class Client final : public IBackend {
         for(const auto& component:components){const auto description=inspect_profile(component.document);if(!description.valid)throw std::runtime_error(description.error);const auto scope=description.scope;
             if(std::any_of(description.targets.begin(),description.targets.end(),[](const auto& t){return t=="power:*"||t=="power:board"||t.rfind("power:policy:",0)==0;}))add_power();
             if(scope==ProfileScope::python_power)continue;
-            if(scope==ProfileScope::daily||scope==ProfileScope::python_tuning){const auto id=history_identity();const auto document=scope==ProfileScope::python_tuning?import_python_tuning(component.document,id):component.document;std::vector<ControlId> selected;for(const auto& pair:{std::pair<const char*,ControlId>{"memory",ControlId::memory},{"boost",ControlId::boost}})if(document["controls"].contains(pair.first))selected.push_back(pair.second);if(!selected.empty())saved.push_back({component.name,history_daily(selected)});if(document["controls"].contains("fan"))saved.push_back({"Fan policies before write",history_fan()});if(document["controls"].contains("core"))saved.push_back({"Curve before core edit",history_curve()});if(document.contains("advanced"))for(const auto& entry:document["advanced"]){AdvancedId key;const auto kind=entry.at("kind").get<std::string>();key.kind=kind=="clock_domain"?AdvancedKind::clock_domain:kind=="nvvdd"?AdvancedKind::nvvdd:AdvancedKind::msvdd;key.domain=entry.at("domain").get<uint32_t>();saved.push_back({component.name,history_advanced(key)});}continue;}
+            if(scope==ProfileScope::daily||scope==ProfileScope::python_tuning){const auto id=history_identity();const auto document=scope==ProfileScope::python_tuning?import_python_tuning(component.document,id):component.document;std::vector<ControlId> selected;for(const auto& pair:{std::pair<const char*,ControlId>{"memory",ControlId::memory},{"boost",ControlId::boost}})if(document["controls"].contains(pair.first))selected.push_back(pair.second);
+                // Before Pascal the core offset is one request of its own, not an edit of the curve.
+                const bool core=document["controls"].contains("core"),core_offset=core&&pre_pascal_architecture();if(core_offset)selected.push_back(ControlId::core);
+                if(!selected.empty())saved.push_back({component.name,history_daily(selected)});if(document["controls"].contains("fan"))saved.push_back({"Fan policies before write",history_fan()});if(core&&!core_offset)saved.push_back({"Curve before core edit",history_curve()});if(document.contains("advanced"))for(const auto& entry:document["advanced"]){AdvancedId key;const auto kind=entry.at("kind").get<std::string>();key.kind=kind=="clock_domain"?AdvancedKind::clock_domain:kind=="nvvdd"?AdvancedKind::nvvdd:AdvancedKind::msvdd;key.domain=entry.at("domain").get<uint32_t>();saved.push_back({component.name,history_advanced(key)});}continue;}
             if(scope==ProfileScope::scoped||scope==ProfileScope::python_rails){auto snapshot=scoped_capture();const auto document=scope==ProfileScope::python_rails?import_python_rail_profile(component.document,snapshot):component.document;const auto plan=plan_scoped_profile(document,snapshot);std::vector<ScopedKey> keys;for(const auto& step:plan.steps)if(step.key.kind==ScopedKey::Kind::rail)keys.push_back(step.key);if(!keys.empty())saved.push_back({component.name,capture_scoped_profile(snapshot,keys)});continue;}
             if(scope==ProfileScope::curve){saved.push_back({component.name,history_curve()});continue;}
             if(scope==ProfileScope::fan){saved.push_back({component.name,history_fan()});continue;}
@@ -3050,6 +3062,8 @@ class Client final : public IBackend {
                 else if(plan.scope==ProfileScope::python_power)action=catalog_power_action(*plan.power,false);
                 else if(plan.scope==ProfileScope::fan)action=fan_profile_action(&plan.document,{});
                 else if(plan.scope==ProfileScope::power_saving){
+                    // The service marks a request uncertain before it calls the journal, too late for a snapshot.
+                    if(plan.power_saving->changes)before_history("load-profile",[]{return ProfileJson();});
                     std::optional<size_t> entry;const auto journal=[&](const PowerSavingReceipt& receipt){before_history("load-profile",[]{return ProfileJson();});if(!entry){auto saved=std::make_unique<Undo>();saved->control=ControlId::count;saved->catalog_power_saving=receipt;remember(*saved);entry=undo_.size()-1;}else undo_[*entry].catalog_power_saving=receipt;};
                     const auto applied=power_saving_->apply_profile(*plan.power_saving,journal);action.ok=applied.ok;action.may_have_changed=applied.may_have_changed;action.message=applied.message;
                     if(entry&&!applied.may_have_changed)undo_.erase(undo_.begin()+*entry);
@@ -3070,6 +3084,7 @@ class Client final : public IBackend {
                     if(entry&&!applied.may_have_changed)undo_.erase(undo_.begin()+*entry);
                 }
                 else if(plan.scope==ProfileScope::power_integral){
+                    if(plan.integral->changes())before_history("load-profile",[]{return ProfileJson();}); // as for power saving
                     std::optional<size_t> entry;const auto journal=[&](const PowerIntegralPlan& receipt){before_history("load-profile",[]{return ProfileJson();});if(!entry){auto saved=std::make_unique<Undo>();saved->control=ControlId::count;saved->catalog_integral=std::make_shared<const PowerIntegralPlan>(receipt);remember(*saved);entry=undo_.size()-1;}else undo_[*entry].catalog_integral=std::make_shared<const PowerIntegralPlan>(receipt);};
                     const auto applied=power_integral_->apply(plan.integral->requests,journal);action.ok=applied.ok;action.may_have_changed=applied.may_have_changed;action.message=applied.message;
                     if(entry&&!applied.may_have_changed)undo_.erase(undo_.begin()+*entry);last_.power_integral=std::make_shared<PowerIntegralData>(power_integral_->data());
@@ -4746,7 +4761,7 @@ public:
             if (undoing && !rebased_fan_undo && !result.ok && captured && same_fans(prior.fan, undo_.back().fan)) {
                 dc_fan_snapshot now{}; dc_gpu_identity now_id{};
                 result.ok = capture_fan(now) && identity(now_id) && same_fans(now, undo_.back().fan);
-                if (result.ok) out.ok = 1;
+                if (result.ok) { out.ok = 1; std::snprintf(out.message, sizeof(out.message), "Fan requests already match the saved ones"); }
             }
             if(undoing&&rebased_fan_undo&&result.ok){
                 dc_gpu_identity verified_id{};dc_fan_state after{};after.size=sizeof(after);
@@ -4873,8 +4888,19 @@ public:
     }
 };
 }
-std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api) { return std::make_unique<Client>(api); }
-std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api,std::unique_ptr<TimingCudaProcess> workload) { return std::make_unique<Client>(api,std::move(workload)); }
+namespace {
+// The application always has disk Undo. A test that brings no storage gets one that keeps nothing.
+CoreApi with_history(CoreApi api) {
+    if (!api.history) {
+        api.history = std::make_shared<ProfileHistorySink>();
+        api.history->save = [](const std::string&, const ProfileJson&) {};
+        api.history->backup = [](const ProfileJson&) { return std::string("test backup"); };
+    }
+    return api;
+}
+}
+std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api) { return std::make_unique<Client>(with_history(std::move(api))); }
+std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api,std::unique_ptr<TimingCudaProcess> workload) { return std::make_unique<Client>(with_history(std::move(api)),std::move(workload)); }
 std::unique_ptr<IBackend> create_core_backend(std::shared_ptr<HeadroomMarkers> markers) {
     auto api = core_api();
     api.tuning.markers = std::move(markers);

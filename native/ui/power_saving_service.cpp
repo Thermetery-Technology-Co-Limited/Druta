@@ -303,10 +303,13 @@ PowerSavingService::PowerSavingService(PowerSavingApi a,dc_gpu* g,const dc_gpu_i
 PowerSavingService::~PowerSavingService()=default;
 void PowerSavingService::set_history_callback(std::function<void()> callback){impl_->history_callback=std::move(callback);}
 const PowerSavingData& PowerSavingService::state()const{return impl_->data;}
-const PowerSavingData& PowerSavingService::read(uint32_t families){auto& p=*impl_;p.data.failed=false;Lock lock(p.api.transport,p.gpu);if(!lock.held){p.data.message="GPU lock unavailable";return p.data;}for(auto& r:p.data.rows)if(families&(1u<<static_cast<uint32_t>(r.key.family)))try{p.publish(p.fresh(r.key));}catch(const Error& e){p.unavailable(r.key,e);}p.flags();return p.data;}
+const PowerSavingData& PowerSavingService::read(uint32_t families){auto& p=*impl_;p.data.failed=false;Lock lock(p.api.transport,p.gpu);if(!lock.held){p.data.message="GPU lock unavailable";return p.data;}for(auto& r:p.data.rows)if(families&(1u<<static_cast<uint32_t>(r.key.family)))try{p.publish(p.fresh(r.key));}catch(const Error& e){p.unavailable(r.key,e);}p.data.message="Power-saving status read; each control reports its own state";p.flags();return p.data;}
 PowerSavingResult PowerSavingService::apply(const PowerSavingRequest& r){return impl_->report([&]()->PowerSavingResult{auto& p=*impl_;Lock lock(p.api.transport,p.gpu);if(!lock.held)return {false,false,false,"GPU lock unavailable"};const auto serial=p.mutation_serial;PowerSavingResult result;try{result=p.execute(r,true,{},!p.suppress_history);}catch(const std::exception& e){result.message=e.what();if(valid(r.key))p.unavailable(r.key,Error(A::transient,result.message));}if(p.mutation_serial!=serial){p.external.reset();result.may_have_changed=true;}p.flags();return result;}());}
 PowerSavingPlan PowerSavingService::preview(const std::vector<PowerSavingRequest>& requests){auto& p=*impl_;PowerSavingPlan result;Lock lock(p.api.transport,p.gpu);
-    try{check(lock.held,"GPU lock unavailable");result.state=p.prepare(requests);result.ok=true;result.message="All selected power-saving requests qualified without writes";}
+    try{check(lock.held,"GPU lock unavailable");result.state=p.prepare(requests);result.ok=true;
+        for(size_t i=0;i<result.state->requests.size();++i){const auto& r=result.state->requests[i];const auto& before=result.state->before[i].row;
+            result.changes|=r.key.family==PowerSavingFamily::idle_threshold?std::max<uint64_t>(1,uint64_t(r.value)*before.scale/1000)!=before.raw_first:r.expected!=r.value;}
+        result.message="All selected power-saving requests qualified without writes";}
     catch(const std::exception& error){result.message=error.what();}p.data.message=result.message;p.flags();return result;
 }
 PowerSavingResult PowerSavingService::apply_profile(const PowerSavingPlan& plan,const std::function<void(const PowerSavingReceipt&)>& journal){auto& p=*impl_;PowerSavingResult result;Lock lock(p.api.transport,p.gpu);PowerSavingReceipt receipt;

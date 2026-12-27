@@ -271,8 +271,10 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits_part(VoltageLimitsViewState
  auto draft=row?std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row->key;}):state.drafts.end();
  VoltageLimitsDraft* d=draft!=state.drafts.end()?&*draft:nullptr;
  ImGui::BeginDisabled(busy);if(ImGui::Button(delay?tr("Read device delays"):tr("Read")))out.push_back({VoltageLimitsIntent::Operation::read,delay?2u:1u,{},{}});ImGui::EndDisabled();
- ImGui::SameLine();ImGui::BeginDisabled(busy||rows.empty());
- if(ImGui::Button(rel?tr("Save bounds profile"):delay?tr("Save delays profile"):tr("Save constants profile"))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;for(const auto* r:rows)intent.selection.push_back(r->key);out.push_back(std::move(intent));}
+ // Every listed control with a usable reading, as Python saves them.
+ std::vector<VoltageLimitKey> saved;for(const auto* r:rows)if(r->value&&!r->stale&&r->writable&&r->availability==VoltagePolicyAvailability::available&&(!rel||r->lower))saved.push_back(r->key);
+ ImGui::SameLine();ImGui::BeginDisabled(busy||saved.empty());
+ if(ImGui::Button(rel?tr("Save bounds profile"):delay?tr("Save delays profile"):tr("Save constants profile"))){VoltageLimitsIntent intent;intent.operation=VoltageLimitsIntent::Operation::save_profile;intent.selection=saved;out.push_back(std::move(intent));}
  ImGui::EndDisabled();
  ImGui::SameLine();ImGui::SetNextItemWidth(classic_px(rel?220.0f:delay?310.0f:240.0f));ImGui::BeginDisabled(rows.empty());
  if(ImGui::BeginCombo("##select",row?classic_label(*row).c_str():"")){for(size_t i=0;i<rows.size();++i){ImGui::PushID(static_cast<int>(i));if(ImGui::Selectable(classic_label(*rows[i]).c_str(),rows[i]==row)){choice=rows[i]->key;picked=!failure.empty();}ImGui::PopID();}ImGui::EndCombo();}

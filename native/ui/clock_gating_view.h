@@ -23,7 +23,7 @@ struct ClockGatingViewState {bool initialized=false;uint64_t generation=0;uint32
     // action before it, which a failure still describes until this one's result is
     // published. outcome: the service's account of this action, kept from the first
     // published revision after it was sent.
-    struct LastAction {enum class Kind {read,hold_disabled,hold_enabled,release,request};Kind kind=Kind::read;uint64_t revision=0;uint32_t generation=0;bool matched=false;
+    struct LastAction {enum class Kind {read,hold_disabled,hold_enabled,release,request,restore};Kind kind=Kind::read;uint64_t revision=0;uint32_t generation=0;bool matched=false;
         std::optional<Kind> prior;std::optional<std::string> outcome;};
     std::array<std::optional<LastAction>,4> last;};
 void sync_clock_gating_view(ClockGatingViewState&,const ClockGatingData*,uint64_t generation);

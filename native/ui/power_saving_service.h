@@ -42,7 +42,7 @@ struct PowerSavingRequest {
 struct PowerSavingResult {bool ok=false,may_have_changed=false,rollback_verified=false;std::string message;};
 // Current-session semantic plans and issued-request journals, never packets
 // loaded from disk. All selected fields (including no-ops) remain in the plan.
-struct PowerSavingPlan {struct State;bool ok=false;std::string message;std::shared_ptr<const State> state;};
+struct PowerSavingPlan {struct State;bool ok=false,changes=false;std::string message;std::shared_ptr<const State> state;};
 struct PowerSavingReceipt {struct State;std::shared_ptr<State> state;};
 struct PowerSavingApi {
     VoltagePolicyApi transport;

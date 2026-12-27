@@ -314,6 +314,7 @@ PascalTimingSample ClockGatingService::read_pascal_memory_config() try {
 void ClockGatingService::set_history_callback(std::function<void()> callback){impl_->history_callback=std::move(callback);}
 bool ClockGatingService::needs_cleanup()const{return impl_->data.needs_cleanup;}
 const ClockGatingData& ClockGatingService::state()const{return impl_->data;}
+void ClockGatingService::publish_result(const std::string& message){impl_->data.message=message;impl_->flags();}
 const ClockGatingData& ClockGatingService::read(uint32_t families){auto& p=*impl_;Guard guard(p.api.transport,p.gpu);if(!families||(families&~15u)){p.data.message="Select understood clock-gating families";p.flags();return p.data;}
  for(size_t i=0;i<4;++i)if(families&(1u<<i))try{if(!guard.held)fail("GPU lock unavailable",A::transient);p.read_one(Family(i));}catch(const Error& e){p.unavailable(Family(i),e.kind,e.what());}catch(const std::exception& e){p.unavailable(Family(i),A::transient,e.what());}
  p.data.message="Explicit clock/PCIe inspection completed; each family reports independent status";p.flags();return p.data;

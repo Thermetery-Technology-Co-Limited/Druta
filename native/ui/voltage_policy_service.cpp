@@ -215,6 +215,7 @@ struct VoltagePolicyService::Impl {
 VoltagePolicyService::VoltagePolicyService(VoltagePolicyApi api,dc_gpu* gpu,const dc_gpu_identity& target):impl_(std::make_unique<Impl>(api,gpu,target)){}
 VoltagePolicyService::~VoltagePolicyService()=default;
 const VoltagePolicyData& VoltagePolicyService::state()const{return impl_->data;}
+void VoltagePolicyService::publish_result(const std::string& message){impl_->data.message=message;impl_->flags();}
 const VoltagePolicyData& VoltagePolicyService::read(uint32_t selection){auto& p=*impl_;Guard guard(p.api,p.gpu);
     if(!selection||(selection&~voltage_all_policies)){p.data.message="Select understood voltage policies to read";p.flags();return p.data;}
     const auto read_failed=[&](uint32_t mask,const std::string& message){

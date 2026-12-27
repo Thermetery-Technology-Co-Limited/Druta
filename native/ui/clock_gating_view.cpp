@@ -164,7 +164,8 @@ std::string clock_gating_status(const ClockGatingViewState& state,const ClockGat
  const auto& last=state.last[static_cast<size_t>(family)];
  // Until a later readback is published, the line still describes the previous one.
  const bool published=last&&data->revision!=last->revision;
- const std::optional<Kind> op=last?(published?std::optional<Kind>(last->kind):last->prior):std::nullopt;
+ std::optional<Kind> op=last?(published?std::optional<Kind>(last->kind):last->prior):std::nullopt;
+ if(op==Kind::restore)op.reset(); // not one of the panels' operations: its reason stands alone
  // The panels' _failed: "<family> <operation> failed: <reason>. <action>". Release is
  // suggested only while this view's Release is enabled for the family.
  const auto failed=[&](Kind kind,const std::string& reason){
@@ -182,8 +183,8 @@ std::string clock_gating_status(const ClockGatingViewState& state,const ClockGat
   :family==ClockGatingFamily::second_level?"Second-level clock-gating status refreshed.":"Status refreshed.";
  if(!last||last->kind==Kind::read||!published)return refreshed;
  switch(last->kind){
- case Kind::hold_disabled:if(s->owned&&s->mode==ClockGatingMode::disabled)return "Disable request held by this instance.";break;
- case Kind::hold_enabled:if(s->owned&&s->mode==ClockGatingMode::enabled)return "Enable request held by this instance.";break;
+ case Kind::hold_disabled:if(s->owned&&!s->uncertain&&s->mode==ClockGatingMode::disabled)return "Disable request held by this instance.";break;
+ case Kind::hold_enabled:if(s->owned&&!s->uncertain&&s->mode==ClockGatingMode::enabled)return "Enable request held by this instance.";break;
  case Kind::release:if(!s->owned&&!s->uncertain)return family==ClockGatingFamily::block?"This instance's disable request was released.":"This instance's request was released.";break;
  case Kind::request:{const auto g="Gen "+std::to_string(last->generation);
   if(last->matched)return g+" already matches the readback; nothing written.";
@@ -193,6 +194,7 @@ std::string clock_gating_status(const ClockGatingViewState& state,const ClockGat
   // One that was sent but not verified keeps that prior target for Undo, and is unverified.
   if(!s->uncertain&&last->outcome&&!last->outcome->empty())return failed(Kind::request,*last->outcome);
   return "Requested "+g+"; target and link change was not verified. Refresh to check.";}
+ case Kind::restore:return last->outcome&&!last->outcome->empty()?*last->outcome:refreshed;
  case Kind::read:break;
  }
  // A hold or release the readback does not confirm failed: its own result says why.
@@ -227,8 +229,6 @@ std::vector<ClockGatingIntent> draw_clock_gating_family(ClockGatingViewState& st
  // Each action also drops the host's note about the previous one.
  const auto remember=[&](Kind kind,uint32_t generation=0,bool matched=false){const auto prior=state.last[i]?std::optional<Kind>(state.last[i]->kind):std::nullopt;
   state.last[i]=ClockGatingViewState::LastAction{kind,data?data->revision:0,generation,matched,prior,{}};state.status.clear();};
- // Recover and Restore are not the panels' operations: a failure after them shows its reason alone.
- const auto forget=[&]{state.last[i].reset();state.status.clear();};
  // The first revision published after an action carries that action's result, which the
  // status line reports in place of the host's "queued" note.
  if(data)for(auto& l:state.last)if(l&&!l->outcome&&data->revision!=l->revision){l->outcome=data->message;state.status.clear();}
@@ -243,7 +243,7 @@ std::vector<ClockGatingIntent> draw_clock_gating_family(ClockGatingViewState& st
    if(ImGui::Button(tr_label("Hold enabled"))){out.push_back({ClockGatingIntent::Operation::apply,0,family,{{family,ClockGatingMode::enabled,0,s->binding,{}}},{}});remember(Kind::hold_enabled);}ImGui::EndDisabled();}
   ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s||!s->can_release);
   if(ImGui::Button(tr_label("Release"))){out.push_back({ClockGatingIntent::Operation::release,0,family,{},{}});remember(Kind::release);}
-  ImGui::SameLine();if(ImGui::Button(tr_label("Recover / free owned object"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});forget();}ImGui::EndDisabled();
+  ImGui::SameLine();if(ImGui::Button(tr_label("Recover / free owned object"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});remember(Kind::restore);}ImGui::EndDisabled();
  }else{
   std::vector<uint32_t> allowed=s?s->allowed_generations:std::vector<uint32_t>{};
   const bool can=!busy&&unlocked&&s&&s->support&&!s->stale&&!s->uncertain;
@@ -269,8 +269,8 @@ std::vector<ClockGatingIntent> draw_clock_gating_family(ClockGatingViewState& st
   ImGui::SameLine();ImGui::BeginDisabled(!can||!previous||std::find(allowed.begin(),allowed.end(),previous.value_or(0))==allowed.end());
   if(ImGui::Button(tr_label("Request previous speed"))&&previous){request(*previous,s->binding,s->target_generation);state.pcie_dirty=false;}
   ImGui::EndDisabled();
-  ImGui::BeginDisabled(busy||!unlocked||!s||!s->initial_generation);if(ImGui::Button(tr_label("Restore captured initial target"))){out.push_back({ClockGatingIntent::Operation::restore_initial,0,family,{},{}});forget();state.pcie_dirty=false;}ImGui::EndDisabled();
-  ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s||!s->uncertain);if(ImGui::Button(tr_label("Recover prior PCIe target"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});forget();state.pcie_dirty=false;}ImGui::EndDisabled();
+  ImGui::BeginDisabled(busy||!unlocked||!s||!s->initial_generation);if(ImGui::Button(tr_label("Restore captured initial target"))){out.push_back({ClockGatingIntent::Operation::restore_initial,0,family,{},{}});remember(Kind::restore);state.pcie_dirty=false;}ImGui::EndDisabled();
+  ImGui::SameLine();ImGui::BeginDisabled(busy||!unlocked||!s||!s->uncertain);if(ImGui::Button(tr_label("Recover prior PCIe target"))){out.push_back({ClockGatingIntent::Operation::recover,0,family,{},{}});remember(Kind::restore);state.pcie_dirty=false;}ImGui::EndDisabled();
   ImGui::SameLine();ImGui::BeginDisabled(!s);if(ImGui::Button(tr_label("Use current target"))&&s){state.pcie_dirty=false;state.pcie_generation=s->target_generation.value_or(1);state.pcie_baseline=s->target_generation;state.pcie_binding=s->binding;}ImGui::EndDisabled();
  }
  // The panels' status line, then the readback box. The status line already carries a

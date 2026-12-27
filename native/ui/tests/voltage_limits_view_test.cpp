@@ -136,6 +136,10 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   }
   out=frame_part(VoltageLimitsPart::switch_delay,"Read device delays");CHECK(out.size()==1&&out[0].families==2);
   out=frame_part(VoltageLimitsPart::rel,"Read");CHECK(out.size()==1&&out[0].families==1);
+  {// A listed control without a usable reading is left out of the saved profile, not a reason to refuse it.
+   const auto delays=[&]{return frame_part(VoltageLimitsPart::switch_delay,"Save delays profile");};const auto all=delays();CHECK(all.size()==1&&!all[0].selection.empty());
+   const auto kept=parts.rows;auto bad=*std::find_if(parts.rows.begin(),parts.rows.end(),[](const auto& r){return r.key.kind==VoltageLimitKind::switch_delay;});bad.key.index+=7;bad.writable=false;bad.availability=VoltagePolicyAvailability::unsupported;
+   parts.rows.push_back(bad);frame_part(VoltageLimitsPart::switch_delay,nullptr);const auto some=delays();CHECK(some.size()==1&&some[0].selection==all[0].selection);parts.rows=kept;frame_part(VoltageLimitsPart::switch_delay,nullptr);}
   out=frame_part(VoltageLimitsPart::constants,"Save constants profile");CHECK(out.size()==1&&out[0].selection.size()==1&&out[0].selection[0]==ov.key);
   // mV entry: the request still carries whole microvolts; a sub-microvolt entry blocks Apply.
   auto& rel_draft=part.drafts[0];std::strcpy(rel_draft.value_text.data(),"905.5");rel_draft.dirty=true;rel_draft.value=905500;

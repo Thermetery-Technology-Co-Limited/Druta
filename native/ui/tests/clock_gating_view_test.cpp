@@ -96,8 +96,14 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
    d2.message="ELCG request produced no independent engine eligibility transition";++d2.revision;frame_part(&d2,ClockGatingFamily::engine,nullptr,false);
    d2.message="Explicit clock/PCIe inspection completed; each family reports independent status";frame_part(&d2,ClockGatingFamily::engine,nullptr,false);
    CHECK(has("Engine clock gating hold failed: ELCG request produced no independent engine eligibility transition. Refresh status."));
-   // Recover is not one of the panel's operations; the line no longer names the hold.
-   eng.can_release=true;CHECK(frame_part(&d2,ClockGatingFamily::engine,"Recover / free owned object",false).size()==1&&!part.last[0]);
+   // Recover is not one of the panel's operations: its own result stands alone, without the hold's name.
+   eng.can_release=true;CHECK(frame_part(&d2,ClockGatingFamily::engine,"Recover / free owned object",false).size()==1);
+   d2.message="Owned cleanup/verification: Clock escape was not completed";++d2.revision;frame_part(&d2,ClockGatingFamily::engine,nullptr,false);
+   CHECK(has("Owned cleanup/verification: Clock escape was not completed")&&!has("hold failed")&&!has("status refreshed."));
+   // A hold whose outcome is uncertain is not reported as held.
+   eng.can_disable=true;eng.uncertain=false;CHECK(frame_part(&d2,ClockGatingFamily::engine,"Hold disabled",false).size()==1);
+   eng.owned=eng.uncertain=true;eng.mode=ClockGatingMode::disabled;d2.message="Named gating request produced no independent register transition";++d2.revision;frame_part(&d2,ClockGatingFamily::engine,nullptr,false);
+   CHECK(has("Engine clock gating hold failed: Named gating request produced no independent register transition.")&&!has("Disable request held by this instance."));
   }
   {// The panels print nothing under the status line and box: neither the service's account nor its
    // verification scope, and the host's queued note goes once the action's result is published.
