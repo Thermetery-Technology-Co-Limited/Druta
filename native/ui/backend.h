@@ -11,6 +11,7 @@
 #include "rail_controls.h"
 #include "vbios_rail_clamps.h"
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -207,6 +208,9 @@ struct LiveData {
     bool undo_metadata_only = false;
     std::string undo_label;
 };
+// Work the host supplies for the backend thread and the open GPU, for services that
+// keep their own state. Returns the result's message, or throws std::exception.
+using GpuTask = std::function<std::string(dc_gpu*)>;
 struct Command {
     enum class Operation { apply, stock, undo, save_profile, load_profile, apply_curve, reset_curve, set_xoc, set_rail_mode,
         i2c_scan, i2c_select, i2c_gate, i2c_read, i2c_verify, i2c_apply,
@@ -230,7 +234,8 @@ struct Command {
         // Python restore_raised_limits_now and the headroom setting turned off:
         // take this session's hold raise off; the hold stays.
         restore_raised_limits, pascal_clock_read, pascal_clock_prepare, pascal_timing_read,
-        verify_clock_offset, restore_clock_test, verify_all_clock_offsets, read_tuning_support, firmware_feedback_preview };
+        verify_clock_offset, restore_clock_test, verify_all_clock_offsets, read_tuning_support, firmware_feedback_preview, gpu_task,
+        keep_raised_limits };
     Operation operation = Operation::apply;
     ControlId control = ControlId::memory;
     double value = 0;
@@ -247,6 +252,7 @@ struct Command {
     std::shared_ptr<const ExpertRequest> expert;
     // Immutable UI-owned display metadata snapshot; never a tuning request.
     std::shared_ptr<const PolicyAnnotations> annotation_snapshot;
+    std::shared_ptr<const GpuTask> task;
     std::wstring timing_helper_path;
     std::shared_ptr<const TimingEditorRequest> timing_editor;
     std::string timing_field;
@@ -368,5 +374,6 @@ public:
     virtual LiveData rediscover_capabilities() { return read(true); }
     virtual ActionResult execute(const Command& command) = 0;
 };
-std::unique_ptr<IBackend> create_core_backend(const std::wstring& exact_dll_path);
+// markers: tracks voltage limits raised for a hold across a crash. Unset for tools and headless runs.
+std::unique_ptr<IBackend> create_core_backend(std::shared_ptr<HeadroomMarkers> markers = {});
 }

@@ -6,6 +6,7 @@
 #include "monitor_model.h"
 #include "clock_monitor_model.h"
 #include "i2c_catalog.h"
+#include <windows.h>
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
@@ -171,19 +172,28 @@ std::wstring elevated_relaunch_parameters(const std::vector<std::wstring>& argum
     out += L"--elevation-attempted";
     return out;
 }
-std::wstring second_window_command(const std::wstring& executable,const std::wstring& core,const AppTarget& target,bool classic) {
-    if(executable.empty() || core.empty() || target.slot.empty() || target.uuid.empty())throw std::invalid_argument("explicit executable, core, slot and UUID required");
-    std::vector<std::wstring> args{executable,L"--gpu",ascii(target.slot),L"--expect-uuid",ascii(target.uuid),L"--core",core};
+std::wstring second_window_command(const std::wstring& executable,const AppTarget& target,bool classic) {
+    if(executable.empty() || target.slot.empty() || target.uuid.empty())throw std::invalid_argument("explicit executable, slot and UUID required");
+    std::vector<std::wstring> args{executable,L"--gpu",ascii(target.slot),L"--expect-uuid",ascii(target.uuid)};
     args.push_back(classic ? L"--classic" : L"--focused");
     std::wstring out;for(const auto& arg:args){if(!out.empty())out.push_back(L' ');out+=quote_windows_argument(arg);}return out;
 }
 std::vector<BundledNotice> load_bundled_notices(const std::wstring& directory) {
-    const std::pair<const wchar_t*,const char*> files[]{{L"COPYING","Druta — GPL-3.0-or-later"},
-        {L"ImGui-LICENSE.txt","Dear ImGui — MIT"},{L"ImPlot-LICENSE.txt","ImPlot — MIT"},{L"JSON-LICENSE.txt","nlohmann JSON — MIT"},
-        {L"Native-README.md","Native UI guide"}};
+    // The executable carries these as resources; tests read them from files.
+    const struct { const wchar_t *first; const char* second; const wchar_t* resource; } files[]{
+        {L"COPYING","Druta — GPL-3.0-or-later",L"COPYING"},{L"THIRD-PARTY-NOTICES.md","Third-party notices",L"NOTICES"},
+        {L"Native-README.md","Native UI guide",L"GUIDE"}};
     std::vector<BundledNotice> out;
     for(const auto& file:files) {
         BundledNotice notice;notice.title=file.second;notice.source=std::filesystem::path(file.first).u8string();
+        if(const HRSRC found=FindResourceW(nullptr,file.resource,MAKEINTRESOURCEW(10))) { // RT_RCDATA
+            const HGLOBAL loaded=LoadResource(nullptr,found);
+            const DWORD size=SizeofResource(nullptr,found);
+            if(const void* bytes=loaded?LockResource(loaded):nullptr;bytes&&size) {
+                notice.text.assign(static_cast<const char*>(bytes),size);notice.available=true;
+                out.push_back(std::move(notice));continue;
+            }
+        }
         std::ifstream input;
         if(!directory.empty())input.open(std::filesystem::path(directory)/file.first,std::ios::binary|std::ios::ate);
         if(input && input.tellg()>0 && input.tellg()<=4*1024*1024) {

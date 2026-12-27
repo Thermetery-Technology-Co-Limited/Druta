@@ -1,11 +1,6 @@
 cmake_minimum_required(VERSION 3.20)
-cmake_policy(SET CMP0091 NEW)
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-  project(druta_ui LANGUAGES C CXX)
-  enable_testing()
-  if(DRUTA_LEGACY_X64)
-    message(FATAL_ERROR "Configure from native/ for the legacy x64 GUI, matching core, worker and probe")
-  endif()
+if(NOT TARGET drutacore)
+  message(FATAL_ERROR "Configure from native/ with -DDRUTA_BUILD_UI=ON: the application contains the core")
 endif()
 if(NOT WIN32)
   message(FATAL_ERROR "The native UI preview requires Windows. The core remains portable.")
@@ -60,22 +55,15 @@ target_link_libraries(druta_ui_vendor PUBLIC druta_ui_options PRIVATE druta_ui_f
 add_library(druta_ui_cuda STATIC cuda_driver.cpp timing_cuda_process.cpp)
 target_link_libraries(druta_ui_cuda PUBLIC druta_ui_options advapi32)
 target_include_directories(druta_ui_cuda PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-add_executable(druta-ui-timing-cuda timing_cuda_worker_main.cpp)
-target_link_libraries(druta-ui-timing-cuda PRIVATE druta_ui_cuda)
 if(MSVC)
   target_compile_options(druta_ui_cuda PRIVATE /W4 /WX)
-  if(DRUTA_LEGACY_X64)
-    druta_legacy_x64_binary(druta-ui-timing-cuda CONSOLE)
-  else()
-    target_link_options(druta-ui-timing-cuda PRIVATE /SUBSYSTEM:CONSOLE,6.00)
-  endif()
 endif()
 
-add_library(druta_ui_session STATIC core_client.cpp session.cpp profile_io.cpp profile_library.cpp quick_profiles.cpp profile_history.cpp timing_helper_config.cpp test_signing.cpp curve_profile.cpp scoped_profile.cpp timing_profile.cpp rail_controls.cpp
-  profile_catalog.cpp controller_profile_order.cpp semantic_policy_profile.cpp saving_profile.cpp fan_profile.cpp python_scoped_profile.cpp python_full_profile.cpp python_i2c_profile.cpp ../src/core/sha256.cpp i2c_route_cache.cpp timing_diagnostics.cpp timing_capture.cpp policy_workspace.cpp policy_annotation_profile.cpp
+add_library(druta_ui_session STATIC core_api.cpp core_client.cpp session.cpp profile_io.cpp profile_library.cpp quick_profiles.cpp profile_history.cpp timing_helper_config.cpp test_signing.cpp curve_profile.cpp scoped_profile.cpp timing_profile.cpp rail_controls.cpp
+  profile_catalog.cpp controller_profile_order.cpp semantic_policy_profile.cpp saving_profile.cpp fan_profile.cpp python_scoped_profile.cpp python_full_profile.cpp python_i2c_profile.cpp i2c_route_cache.cpp timing_diagnostics.cpp timing_capture.cpp policy_workspace.cpp policy_annotation_profile.cpp
   i2c_controls.cpp i2c_session.cpp i2c_nct3933.cpp i2c_ncp4206.cpp i2c_up9512r.cpp
   i2c_icx.cpp i2c_mp2888_offset.cpp i2c_mp29816.cpp icx_preset.cpp i2c_verify_hold.cpp i2c_warmup.cpp
-  tuning_actions.cpp timings_service.cpp timing_transport.cpp perf_view_model.cpp frequency_lock.cpp
+  tuning_actions.cpp process_owner.cpp headroom_state.cpp session_journal.cpp safety_log.cpp nct3933_board.cpp timings_service.cpp timing_transport.cpp perf_view_model.cpp frequency_lock.cpp
   power_arbitration_service.cpp power_integral_service.cpp voltage_policy_service.cpp voltage_tables_service.cpp voltage_limits_service.cpp voltage_evidence_provider.cpp vbios_voltage_graph.cpp vbios_rail_clamps.cpp vbios_override_inventory.cpp
   installed_voltage_scaffold.cpp voltage_variable_capture.cpp voltage_scaffold_receipt.cpp voltage_scaffold_provider.cpp
   voltage_offsets_service.cpp voltage_offsets_capture.cpp voltage_offsets_profile.cpp
@@ -99,7 +87,7 @@ target_include_directories(druta_ui_risk PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(druta_ui_planner PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(druta_ui_curve_draft PUBLIC druta_ui_options)
 target_include_directories(druta_ui_curve_draft PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(druta_ui_session PUBLIC druta_ui_options druta_ui_planner druta_ui_curve_draft druta_ui_clock_monitor druta_ui_cuda advapi32 taskschd shell32)
+target_link_libraries(druta_ui_session PUBLIC druta_ui_options druta_ui_planner druta_ui_curve_draft druta_ui_clock_monitor druta_ui_cuda drutacore advapi32 taskschd shell32)
 target_include_directories(druta_ui_session PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_include_directories(druta_ui_session PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
 include(expert_profiles.cmake)
@@ -107,11 +95,7 @@ target_sources(druta_ui_session PRIVATE expert_download.cpp expert_request.cpp e
 foreach(expert_test IN ITEMS download plan client)
   add_executable(druta-ui-expert-${expert_test}-test tests/expert_${expert_test}_test.cpp)
   target_link_libraries(druta-ui-expert-${expert_test}-test PRIVATE druta_ui_session)
-  if(expert_test STREQUAL "plan" AND TARGET drutacore)
-    add_test(NAME druta-ui-expert-plan COMMAND druta-ui-expert-plan-test $<TARGET_FILE:drutacore>)
-  else()
-    add_test(NAME druta-ui-expert-${expert_test} COMMAND druta-ui-expert-${expert_test}-test)
-  endif()
+  add_test(NAME druta-ui-expert-${expert_test} COMMAND druta-ui-expert-${expert_test}-test)
 endforeach()
 add_library(druta_ui_shunt STATIC shunt_model.cpp shunt_view.cpp)
 target_link_libraries(druta_ui_shunt PUBLIC druta_ui_session druta_ui_vendor)
@@ -143,11 +127,22 @@ if(MSVC)
   target_compile_options(druta_ui_app_actions PRIVATE /W4 /WX)
   target_compile_options(druta_ui_scoped_profile_view PRIVATE /W4 /WX)
 endif()
-add_executable(druta-ui WIN32 main.cpp crash_reporter.cpp ui_view.cpp advanced_view.cpp i2c_view.cpp timings_view.cpp timing_setup_host.cpp test_signing_view.cpp)
-# Keep the GUI, worker and core DLL together for single- and multi-config builds.
-set_target_properties(druta-ui druta-ui-timing-cuda PROPERTIES
-  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
-add_dependencies(druta-ui druta-ui-timing-cuda)
+add_executable(druta-ui WIN32 main.cpp launch_options.cpp console_commands.cpp crash_reporter.cpp ui_view.cpp advanced_view.cpp i2c_view.cpp timings_view.cpp timing_setup_host.cpp test_signing_view.cpp)
+if(MSVC)
+  target_sources(druta-ui PRIVATE druta-ui.rc)
+  set_source_files_properties(druta-ui.rc PROPERTIES OBJECT_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/../../COPYING;${CMAKE_CURRENT_SOURCE_DIR}/../../THIRD-PARTY-NOTICES.md;${CMAKE_CURRENT_SOURCE_DIR}/README.md")
+endif()
+set_target_properties(druta-ui PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>")
+add_executable(druta-ui-launch-options-test tests/launch_options_test.cpp launch_options.cpp console_commands.cpp)
+target_link_libraries(druta-ui-launch-options-test PRIVATE druta_ui_session druta_ui_vendor)
+add_test(NAME druta-ui-launch-options COMMAND druta-ui-launch-options-test)
+foreach(safety_test headroom_state session_journal)
+  string(REPLACE "_" "-" safety_name ${safety_test})
+  add_executable(druta-ui-${safety_name}-test tests/${safety_test}_test.cpp)
+  target_link_libraries(druta-ui-${safety_name}-test PRIVATE druta_ui_session)
+  add_test(NAME druta-ui-${safety_name} COMMAND druta-ui-${safety_name}-test)
+endforeach()
 foreach(cuda_test process worker)
   add_executable(druta-ui-timing-cuda-${cuda_test}-test tests/timing_cuda_${cuda_test}_test.cpp)
   target_link_libraries(druta-ui-timing-cuda-${cuda_test}-test PRIVATE druta_ui_cuda)
@@ -155,7 +150,7 @@ foreach(cuda_test process worker)
 endforeach()
 target_link_libraries(druta-ui PRIVATE druta_ui_session druta_ui_curve_draft druta_ui_risk druta_ui_planner druta_ui_shunt druta_ui_monitor)
 target_link_libraries(druta-ui PRIVATE druta_ui_vendor d3d9 user32 gdi32 dwmapi imm32 shell32 comdlg32)
-target_link_libraries(druta-ui PRIVATE druta_ui_app_actions druta_ui_scoped_profile_view)
+target_link_libraries(druta-ui PRIVATE druta_ui_overrides druta_ui_app_actions druta_ui_scoped_profile_view)
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/Native-README.md
   INPUT ${CMAKE_CURRENT_SOURCE_DIR}/README.md)
 foreach(extra IN ITEMS THEMES.md example.druta-theme TRANSLATIONS.md)
@@ -165,22 +160,14 @@ file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/Druta-Recovery-Boot.c
   INPUT ${CMAKE_CURRENT_SOURCE_DIR}/Druta-Recovery-Boot.cmd)
 file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/COPYING
   INPUT ${CMAKE_CURRENT_SOURCE_DIR}/../../COPYING)
-file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/ImGui-LICENSE.txt
-  INPUT ${CMAKE_CURRENT_SOURCE_DIR}/vendor/imgui/LICENSE.txt)
-file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/ImPlot-LICENSE.txt
-  INPUT ${CMAKE_CURRENT_SOURCE_DIR}/vendor/implot/LICENSE)
-file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/FreeType-LICENSE.txt
-  INPUT ${CMAKE_CURRENT_SOURCE_DIR}/vendor/freetype/LICENSE.TXT)
-file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/FreeType-FTL.txt
-  INPUT ${CMAKE_CURRENT_SOURCE_DIR}/vendor/freetype/docs/FTL.TXT)
+file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/THIRD-PARTY-NOTICES.md
+  INPUT ${CMAKE_CURRENT_SOURCE_DIR}/../../THIRD-PARTY-NOTICES.md)
 if(MSVC)
   target_compile_options(druta_ui_session PRIVATE /W4 /WX)
   target_compile_options(druta-ui PRIVATE /W4 /WX)
   target_link_options(druta-ui PRIVATE /MANIFEST:EMBED /MANIFESTINPUT:${CMAKE_CURRENT_SOURCE_DIR}/druta-ui.manifest)
   if(DRUTA_LEGACY_X64)
     druta_legacy_x64_binary(druta-ui WINDOWS)
-    file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/YY-Thunks-LICENSE.txt"
-         INPUT "${DRUTA_LEGACY_LICENSE}")
   else()
     target_link_options(druta-ui PRIVATE /SUBSYSTEM:WINDOWS,6.00)
   endif()
@@ -189,34 +176,17 @@ endif()
 # The persistent registry and BIOS override editor.
 file(GLOB override_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/overrides/*.cpp")
 add_library(druta_ui_overrides STATIC ${override_sources})
-target_link_libraries(druta_ui_overrides PUBLIC druta_ui_options PRIVATE advapi32)
+target_link_libraries(druta_ui_overrides PUBLIC druta_ui_session druta_ui_vendor)
 target_include_directories(druta_ui_overrides PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ../src)
 if(MSVC)
   target_compile_options(druta_ui_overrides PRIVATE /W4 /WX)
 endif()
 file(GLOB override_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/overrides/tests/*_test.cpp")
-if(override_tests AND TARGET drutacore)
+if(override_tests)
   add_executable(druta-ui-overrides-test ${override_tests} ../tests/main.cpp ../tests/fake_driver.cpp)
   target_include_directories(druta-ui-overrides-test PRIVATE ../tests)
-  target_link_libraries(druta-ui-overrides-test PRIVATE druta_ui_overrides drutacore drutacore_impl)
+  target_link_libraries(druta-ui-overrides-test PRIVATE druta_ui_overrides drutacore_impl)
   add_test(NAME druta-ui-overrides COMMAND druta-ui-overrides-test)
-endif()
-
-# The shared C ABI stays the same boundary used by Python experiments.
-set(DRUTA_UI_CORE_LIBRARY "" CACHE FILEPATH "Standalone UI: explicit drutacore.dll to stage beside the EXE")
-if(TARGET drutacore)
-  add_custom_target(druta-ui-core-stage
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      $<TARGET_FILE:drutacore> ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/drutacore.dll
-    DEPENDS drutacore VERBATIM)
-  add_dependencies(druta-ui druta-ui-core-stage)
-elseif(DRUTA_UI_CORE_LIBRARY)
-  add_custom_target(druta-ui-core-stage
-    COMMAND ${CMAKE_COMMAND} -E make_directory ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different
-      ${DRUTA_UI_CORE_LIBRARY} ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/drutacore.dll VERBATIM)
-  add_dependencies(druta-ui druta-ui-core-stage)
 endif()
 
 add_executable(druta-ui-client-test tests/core_client_test.cpp)
@@ -320,14 +290,9 @@ add_test(NAME druta-ui-live-curve-readback COMMAND druta-ui-live-curve-readback-
 add_executable(druta-ui-clock-monitor-view-test tests/clock_monitor_view_test.cpp)
 target_link_libraries(druta-ui-clock-monitor-view-test PRIVATE druta_ui_monitor)
 add_test(NAME druta-ui-clock-monitor-view COMMAND druta-ui-clock-monitor-view-test)
-if(TARGET drutacore)
-  add_executable(druta-ui-clock-monitor-classifier-test tests/clock_monitor_classifier_test.cpp)
-  target_link_libraries(druta-ui-clock-monitor-classifier-test PRIVATE druta_ui_clock_monitor drutacore)
-  add_test(NAME druta-ui-clock-monitor-classifier COMMAND druta-ui-clock-monitor-classifier-test)
-  add_custom_command(TARGET druta-ui-clock-monitor-classifier-test POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:drutacore>
-      $<TARGET_FILE_DIR:druta-ui-clock-monitor-classifier-test>/drutacore.dll VERBATIM)
-endif()
+add_executable(druta-ui-clock-monitor-classifier-test tests/clock_monitor_classifier_test.cpp)
+target_link_libraries(druta-ui-clock-monitor-classifier-test PRIVATE druta_ui_clock_monitor drutacore)
+add_test(NAME druta-ui-clock-monitor-classifier COMMAND druta-ui-clock-monitor-classifier-test)
 add_executable(druta-ui-monitor-model-test tests/monitor_model_test.cpp)
 target_link_libraries(druta-ui-monitor-model-test PRIVATE druta_ui_monitor)
 add_test(NAME druta-ui-monitor-model COMMAND druta-ui-monitor-model-test)
@@ -368,6 +333,9 @@ add_test(NAME druta-ui-scoped-profile-view COMMAND druta-ui-scoped-profile-view-
 add_executable(druta-ui-app-actions-test tests/app_actions_test.cpp ui_view.cpp advanced_view.cpp i2c_view.cpp timings_view.cpp)
 target_link_libraries(druta-ui-app-actions-test PRIVATE druta_ui_app_actions druta_ui_scoped_profile_view druta_ui_risk shell32)
 add_test(NAME druta-ui-app-actions COMMAND druta-ui-app-actions-test $<TARGET_FILE_DIR:druta-ui>)
+add_executable(druta-ui-safety-ui-test tests/safety_ui_test.cpp ui_view.cpp advanced_view.cpp i2c_view.cpp timings_view.cpp)
+target_link_libraries(druta-ui-safety-ui-test PRIVATE druta_ui_app_actions druta_ui_scoped_profile_view druta_ui_risk)
+add_test(NAME druta-ui-safety-ui COMMAND druta-ui-safety-ui-test)
 add_executable(druta-ui-perf-model-test tests/perf_view_model_test.cpp)
 target_link_libraries(druta-ui-perf-model-test PRIVATE druta_ui_session)
 add_test(NAME druta-ui-perf-model COMMAND druta-ui-perf-model-test)
@@ -380,11 +348,7 @@ add_test(NAME druta-ui-voltage-offsets-view COMMAND druta-ui-voltage-offsets-vie
 foreach(advanced_service power_arbitration power_integral voltage_policy voltage_tables voltage_limits power_saving clock_gating)
   add_executable(druta-ui-${advanced_service}-service-test tests/${advanced_service}_service_test.cpp)
   target_link_libraries(druta-ui-${advanced_service}-service-test PRIVATE druta_ui_session)
-  if(advanced_service STREQUAL "power_arbitration" AND TARGET drutacore)
-    add_test(NAME druta-ui-${advanced_service}-service COMMAND druta-ui-${advanced_service}-service-test $<TARGET_FILE:drutacore>)
-  else()
-    add_test(NAME druta-ui-${advanced_service}-service COMMAND druta-ui-${advanced_service}-service-test)
-  endif()
+  add_test(NAME druta-ui-${advanced_service}-service COMMAND druta-ui-${advanced_service}-service-test)
   add_executable(druta-ui-${advanced_service}-view-test tests/${advanced_service}_view_test.cpp)
   target_link_libraries(druta-ui-${advanced_service}-view-test PRIVATE druta_ui_app_actions)
   add_test(NAME druta-ui-${advanced_service}-view COMMAND druta-ui-${advanced_service}-view-test)
@@ -413,12 +377,8 @@ add_executable(druta-ui-risk-test tests/risk_policy_test.cpp)
 target_link_libraries(druta-ui-risk-test PRIVATE druta_ui_risk)
 add_test(NAME druta-ui-risk COMMAND druta-ui-risk-test)
 add_executable(druta-ui-planner-test tests/curve_planner_test.cpp)
-target_link_libraries(druta-ui-planner-test PRIVATE druta_ui_planner)
-if(TARGET drutacore)
-  add_test(NAME druta-ui-planner COMMAND druta-ui-planner-test $<TARGET_FILE:drutacore>)
-else()
-  add_test(NAME druta-ui-planner COMMAND druta-ui-planner-test)
-endif()
+target_link_libraries(druta-ui-planner-test PRIVATE druta_ui_planner drutacore)
+add_test(NAME druta-ui-planner COMMAND druta-ui-planner-test)
 add_executable(druta-ui-rails-test tests/rail_controls_test.cpp)
 target_link_libraries(druta-ui-rails-test PRIVATE druta_ui_session)
 add_test(NAME druta-ui-rails COMMAND druta-ui-rails-test)
@@ -462,13 +422,8 @@ add_test(NAME druta-ui-timings-view COMMAND druta-ui-timings-view-test)
 add_executable(druta-ui-live-check tools/live_check.cpp)
 add_executable(druta-ui-i2c-live-check tools/i2c_live_check.cpp)
 add_executable(druta-ui-actions-live-check tools/actions_live_check.cpp)
-if(TARGET drutacore)
-  add_executable(druta-ui-clock-effect-probe tools/clock_effect_probe.cpp)
-  target_link_libraries(druta-ui-clock-effect-probe PRIVATE druta_ui_clock_effect drutacore)
-  add_custom_command(TARGET druta-ui-clock-effect-probe POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:drutacore>
-            $<TARGET_FILE_DIR:druta-ui-clock-effect-probe>/drutacore.dll VERBATIM)
-endif()
+add_executable(druta-ui-clock-effect-probe tools/clock_effect_probe.cpp)
+target_link_libraries(druta-ui-clock-effect-probe PRIVATE druta_ui_clock_effect drutacore)
 add_executable(druta-ui-voltage-read-check tools/voltage_read_check.cpp)
 target_link_libraries(druta-ui-voltage-read-check PRIVATE druta_ui_session)
 add_executable(druta-ui-power-weights-read-check tools/power_weights_read_check.cpp)
@@ -481,7 +436,6 @@ add_executable(druta-ui-annotation-read-check tools/annotation_read_check.cpp)
 target_link_libraries(druta-ui-annotation-read-check PRIVATE druta_ui_session)
 add_executable(druta-ui-timing-cuda-read-check tools/timing_cuda_read_check.cpp)
 target_link_libraries(druta-ui-timing-cuda-read-check PRIVATE druta_ui_session)
-add_dependencies(druta-ui-timing-cuda-read-check druta-ui-timing-cuda)
 add_executable(druta-ui-advanced-live-read tools/advanced_live_read.cpp)
 target_link_libraries(druta-ui-advanced-live-read PRIVATE druta_ui_session)
 add_executable(druta-ui-advanced-services-integration-test tests/advanced_services_integration_test.cpp)
@@ -495,8 +449,6 @@ add_test(NAME druta-ui-advanced-services-view-integration COMMAND druta-ui-advan
 target_link_libraries(druta-ui-actions-live-check PRIVATE druta_ui_session)
 target_link_libraries(druta-ui-i2c-live-check PRIVATE druta_ui_session)
 target_link_libraries(druta-ui-live-check PRIVATE druta_ui_session)
-file(GENERATE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/$<CONFIG>/JSON-LICENSE.txt
-  INPUT ${CMAKE_CURRENT_SOURCE_DIR}/vendor/json/LICENSE.MIT)
 
 add_executable(druta-ui-policy-test tests/refresh_policy_test.cpp)
 target_link_libraries(druta-ui-policy-test PRIVATE druta_ui_options)
@@ -521,18 +473,14 @@ function(druta_ui_audit binary audit report subsystem)
   add_custom_target(${audit} ALL DEPENDS "${stamp}" "${package_dir}/${report}.json")
 endfunction()
 druta_ui_audit(druta-ui druta-ui-import-audit imports gui)
-druta_ui_audit(druta-ui-timing-cuda druta-ui-cuda-import-audit cuda-imports console)
 if(DRUTA_LEGACY_X64)
-  druta_ui_audit(drutacore druta-core-legacy-import-audit core-imports gui)
   druta_ui_audit(druta-probe druta-probe-legacy-import-audit probe-imports console)
   add_custom_target(druta-legacy-x64-package
     COMMAND ${CMAKE_COMMAND} -E copy_if_different $<TARGET_FILE:druta-probe> "${package_dir}/druta-probe.exe"
     COMMAND ${CMAKE_COMMAND} -E tar cf "${CMAKE_BINARY_DIR}/Druta-native-legacy-x64-$<CONFIG>.zip" --format=zip
-      druta-ui.exe drutacore.dll druta-probe.exe druta-ui-timing-cuda.exe
-      imports.json core-imports.json probe-imports.json cuda-imports.json Native-README.md Druta-Recovery-Boot.cmd COPYING
-      THEMES.md example.druta-theme TRANSLATIONS.md
-      ImGui-LICENSE.txt ImPlot-LICENSE.txt FreeType-LICENSE.txt FreeType-FTL.txt JSON-LICENSE.txt YY-Thunks-LICENSE.txt
-    DEPENDS druta-ui-import-audit druta-ui-cuda-import-audit druta-core-legacy-import-audit druta-probe-legacy-import-audit
+      druta-ui.exe druta-probe.exe Druta-Recovery-Boot.cmd COPYING THIRD-PARTY-NOTICES.md
+      Native-README.md THEMES.md example.druta-theme TRANSLATIONS.md
+    DEPENDS druta-ui-import-audit druta-probe-legacy-import-audit
     WORKING_DIRECTORY "${package_dir}" VERBATIM)
 endif()
 add_executable(druta-ui-saving-read-check tools/saving_read_check.cpp)

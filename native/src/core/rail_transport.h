@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Pure recognition and editing of understood voltage-rail packets.
-// Port of src/druta/rail_transport.py; the Python tests run against both.
 #pragma once
 
 #include <array>

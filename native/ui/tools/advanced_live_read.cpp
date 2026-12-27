@@ -69,12 +69,12 @@ ProfileJson tuning_report(IBackend& backend, const LiveData& before) {
 }
 }
 int wmain(int argc, wchar_t** argv) {
-    const bool tuning = argc == 5 && std::wstring(argv[4]) == L"--tuning";
-    if (argc != 4 && !tuning) { std::cerr << "Usage: advanced-live-read ABSOLUTE_DLL PCI_SLOT EXPECTED_UUID [--tuning]\n"; return 2; }
+    const bool tuning = argc == 4 && std::wstring(argv[3]) == L"--tuning";
+    if (argc != 3 && !tuning) { std::cerr << "Usage: advanced-live-read PCI_SLOT EXPECTED_UUID [--tuning]\n"; return 2; }
     try {
-        const auto slot = ascii(argv[2]), uuid = ascii(argv[3]);
+        const auto slot = ascii(argv[1]), uuid = ascii(argv[2]);
         if (slot.empty() || uuid.empty()) throw std::runtime_error("Explicit target is required");
-        auto backend = create_core_backend(argv[1]); std::string error;
+        auto backend = create_core_backend(); std::string error;
         if (!backend->open(slot, error)) throw std::runtime_error(error);
         auto data = backend->read(false);
         if (!data.connected || data.identity.uuid != uuid || data.identity.slot != slot)

@@ -1,0 +1,4 @@
+// The licences and the guide, so that a copy of the program alone still carries them.
+COPYING RCDATA "../../COPYING"
+NOTICES RCDATA "../../THIRD-PARTY-NOTICES.md"
+GUIDE RCDATA "README.md"

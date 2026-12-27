@@ -99,13 +99,13 @@ void quoting() {
     auto parsed=arguments(command);check(parsed.size()==values.size()+1,"quoted arguments retain original count");
     if(parsed.size()==values.size()+1)for(size_t i=0;i<values.size();++i)check(parsed[i+1]==values[i],"Win32 parser round-trips spaces, quotes, backslashes and shell-looking text");
     const auto s=fixture();const auto target=app_target(s);
-    parsed=arguments(second_window_command(exe,L"C:\\Program Files\\Druta\\drutacore.dll",target,true));
-    check(parsed.size()==8 && parsed[0]==exe && parsed[1]==L"--gpu" && parsed[2]==L"0000:03:00.0"
-        && parsed[3]==L"--expect-uuid" && parsed[4]==L"GPU-alternate-identity" && parsed[5]==L"--core" && parsed[7]==L"--classic",
-        "second process receives explicit slot, expected UUID, exact core and presentation only");
-    parsed=arguments(second_window_command(exe,L"core.dll",target,false));
-    check(parsed.size()==8 && parsed[7]==L"--focused","a second Focused window keeps its skin");
-    bool refused=false;try{second_window_command(exe,L"core",{9,"slot",""},false);}catch(...){refused=true;}
+    parsed=arguments(second_window_command(exe,target,true));
+    check(parsed.size()==6 && parsed[0]==exe && parsed[1]==L"--gpu" && parsed[2]==L"0000:03:00.0"
+        && parsed[3]==L"--expect-uuid" && parsed[4]==L"GPU-alternate-identity" && parsed[5]==L"--classic",
+        "second process receives explicit slot, expected UUID and presentation only");
+    parsed=arguments(second_window_command(exe,target,false));
+    check(parsed.size()==6 && parsed[5]==L"--focused","a second Focused window keeps its skin");
+    bool refused=false;try{second_window_command(exe,{9,"slot",""},false);}catch(...){refused=true;}
     check(refused,"launch builder refuses an absent target UUID");
     parsed=arguments(quote_windows_argument(exe)+L" "+elevated_relaunch_parameters(values));
     check(parsed.size()==values.size()+2 && parsed.back()==L"--elevation-attempted",
@@ -1002,7 +1002,7 @@ void classic_profile_save() {
 }
 int main(int argc,char** argv) {
     targets_and_reports();quoting();
-    const auto missing=load_bundled_notices(L"");check(missing.size()==5,"all bundled sources have explicit entries");
+    const auto missing=load_bundled_notices(L"");check(missing.size()==3,"all bundled sources have explicit entries");
     for(const auto& notice:missing)check(!notice.available && has(notice.text,"missing or unreadable"),"missing bundle never silently substitutes current-working-directory files");
     if(argc>1) {
         std::wstring directory;for(const unsigned char c:std::string(argv[1]))directory.push_back(static_cast<wchar_t>(c));

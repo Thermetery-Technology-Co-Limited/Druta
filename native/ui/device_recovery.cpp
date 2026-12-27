@@ -22,7 +22,7 @@ bool spawn(const std::wstring& exe,std::wstring command,std::string& why){std::v
 }
 std::wstring device_recovery_directory(){DWORD n=GetEnvironmentVariableW(L"LOCALAPPDATA",nullptr,0);if(!n||n>32767)return {};std::vector<wchar_t> value(n);if(!GetEnvironmentVariableW(L"LOCALAPPDATA",value.data(),n))return {};const auto base=full(value.data());if(base.empty())return {};return base+L"\\Druta\\device-recovery";}
 DeviceRecoveryReceipt read_device_recovery_receipt(const std::wstring& path,const std::wstring& base,const std::string& slot,const std::string& uuid){
- DeviceRecoveryRequest request;request.parent_pid=1;request.target={slot,L"receipt-target",L"receipt"};request.uuid=uuid;request.executable=L"C:\\receipt.exe";request.core=L"C:\\receipt.dll";request.receipt=path;std::string why;
+ DeviceRecoveryRequest request;request.parent_pid=1;request.target={slot,L"receipt-target",L"receipt"};request.uuid=uuid;request.executable=L"C:\\receipt.exe";request.receipt=path;std::string why;
  if(!valid_device_recovery_request(request,base,why))throw std::runtime_error(why);
  const auto doc=read_profile(path,65536);if(!doc.is_object()||!doc.contains("format")||doc["format"]!="druta-device-recovery"||!doc.contains("version")||(!doc["version"].is_number_integer()||doc["version"]!=1)||!doc.contains("slot")||doc["slot"]!=slot||!doc.contains("uuid")||doc["uuid"]!=uuid||
  !doc.contains("instance_id")||!doc["instance_id"].is_string()||!doc.contains("ok")||!doc["ok"].is_boolean()||!doc.contains("reboot_required")||!doc["reboot_required"].is_boolean()||!doc.contains("uncertain")||!doc["uncertain"].is_boolean()||!doc.contains("message")||!doc["message"].is_string())throw std::runtime_error("Recovery receipt is malformed or belongs to another GPU");
@@ -32,8 +32,8 @@ DeviceRecoveryReceipt read_device_recovery_receipt(const std::wstring& path,cons
 }
 bool valid_device_recovery_request(const DeviceRecoveryRequest& r,const std::wstring& directory,std::string& why){
  try{if(!r.parent_pid||r.target.instance_id.empty()||r.target.instance_id.size()>4096||r.uuid.size()>512)throw std::runtime_error("Incomplete recovery target");wide_ascii(r.uuid);
-  auto target=r.target;if(target.name.empty())target.name=L"selected device";resolve_restart_target(target.slot,{target});const auto exe=full(r.executable),core=full(r.core),base=full(directory),file=full(r.receipt);
-  if(exe.empty()||core.empty()||base.empty()||file.empty())throw std::runtime_error("Recovery paths must be absolute");
+  auto target=r.target;if(target.name.empty())target.name=L"selected device";resolve_restart_target(target.slot,{target});const auto exe=full(r.executable),base=full(directory),file=full(r.receipt);
+  if(exe.empty()||base.empty()||file.empty())throw std::runtime_error("Recovery paths must be absolute");
   const auto separator=file.find_last_of(L"\\/");if(separator==std::wstring::npos)throw std::runtime_error("Invalid recovery receipt path");
   auto parent=file.substr(0,separator);while(parent.size()>3&&(parent.back()==L'\\'||parent.back()==L'/'))parent.pop_back();auto root=base;while(root.size()>3&&(root.back()==L'\\'||root.back()==L'/'))root.pop_back();
   const auto name=file.substr(separator+1);if(_wcsicmp(parent.c_str(),root.c_str())||name.size()<6||name.size()>128||_wcsicmp(name.c_str()+name.size()-5,L".json"))throw std::runtime_error("Receipt must be a direct JSON child of the recovery directory");
@@ -60,11 +60,11 @@ std::wstring create_device_recovery_receipt(const std::wstring& directory){auto 
  for(unsigned i=0;i<100;++i){auto path=base+L"\\recovery-"+std::to_wstring(GetCurrentProcessId())+L"-"+std::to_wstring(GetTickCount64())+L"-"+std::to_wstring(i)+L".json";
   HANDLE h=CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);if(h!=INVALID_HANDLE_VALUE){CloseHandle(h);return path;}if(GetLastError()!=ERROR_FILE_EXISTS)break;}
  throw std::runtime_error("Could not reserve recovery receipt");}
-std::wstring device_recovery_relaunch_command(const DeviceRecoveryRequest& req){const auto exe=full(req.executable),core=full(req.core),receipt=full(req.receipt);if(exe.empty()||core.empty()||receipt.empty())throw std::runtime_error("Invalid relaunch paths");
- std::wstring cmd=quote(exe)+L" --gpu "+quote(wide_ascii(req.target.slot));if(!req.uuid.empty())cmd+=L" --expect-uuid "+quote(wide_ascii(req.uuid));cmd+=L" --core "+quote(core)+L" --recovery-result "+quote(receipt);return cmd;}
-bool launch_device_recovery_helper(const DeviceRecoveryRequest& r,std::string& why){try{const auto exe=full(r.executable),core=full(r.core),receipt=full(r.receipt);const auto base=device_recovery_directory();if(base.empty()||!valid_device_recovery_request(r,base,why))throw std::runtime_error(why.empty()?"Invalid recovery helper arguments":why);
+std::wstring device_recovery_relaunch_command(const DeviceRecoveryRequest& req){const auto exe=full(req.executable),receipt=full(req.receipt);if(exe.empty()||receipt.empty())throw std::runtime_error("Invalid relaunch paths");
+ std::wstring cmd=quote(exe)+L" --gpu "+quote(wide_ascii(req.target.slot));if(!req.uuid.empty())cmd+=L" --expect-uuid "+quote(wide_ascii(req.uuid));cmd+=L" --recovery-result "+quote(receipt);return cmd;}
+bool launch_device_recovery_helper(const DeviceRecoveryRequest& r,std::string& why){try{const auto exe=full(r.executable),receipt=full(r.receipt);const auto base=device_recovery_directory();if(base.empty()||!valid_device_recovery_request(r,base,why))throw std::runtime_error(why.empty()?"Invalid recovery helper arguments":why);
  ProfileJson initial={{"format","druta-device-recovery"},{"version",1},{"slot",r.target.slot},{"uuid",r.uuid},{"instance_id",utf8(r.target.instance_id)},{"ok",false},{"reboot_required",false},{"uncertain",false},{"message","Waiting for previous process"}};if(initial.dump().size()>65536)throw std::runtime_error("Recovery receipt exceeds limit");write_profile(receipt,initial);
- const auto slot=wide_ascii(r.target.slot),uuid=wide_ascii(r.uuid);std::wstring cmd=quote(exe)+L" --device-recovery-helper --parent-pid "+std::to_wstring(r.parent_pid)+L" --gpu "+quote(slot)+L" --expected-instance "+quote(r.target.instance_id)+L" --core "+quote(core)+L" --recovery-result "+quote(receipt);
+ const auto slot=wide_ascii(r.target.slot),uuid=wide_ascii(r.uuid);std::wstring cmd=quote(exe)+L" --device-recovery-helper --parent-pid "+std::to_wstring(r.parent_pid)+L" --gpu "+quote(slot)+L" --expected-instance "+quote(r.target.instance_id)+L" --recovery-result "+quote(receipt);
  if(!uuid.empty())cmd+=L" --expect-uuid "+quote(uuid);return spawn(exe,cmd,why);
  }catch(const std::exception& e){why=e.what();return false;}}
 int device_recovery_helper(const DeviceRecoveryRequest& r,const std::wstring& directory){std::string why;wchar_t own_path[32768]{};const DWORD own_size=GetModuleFileNameW(nullptr,own_path,static_cast<DWORD>(std::size(own_path)));

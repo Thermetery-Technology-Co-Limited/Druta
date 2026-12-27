@@ -18,7 +18,7 @@
 #include "power_saving_service.h"
 #include "clock_gating_service.h"
 namespace druta::ui {
-// Injected table also permits deterministic tests without loading a driver.
+// The core functions the interface calls. Tests inject their own table.
 struct CoreApi {
     std::shared_ptr<ProfileHistorySink> history;
     FrequencyLockApi frequency{};
@@ -120,8 +120,9 @@ struct CoreApi {
     decltype(&dc_pl_native_power_limit) native_power = nullptr;
 };
 class TimingCudaProcess;
+CoreApi core_api();
 std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api);
 std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api,std::unique_ptr<TimingCudaProcess> workload);
 // Fresh paired read-only capture for the explicit transaction/verification hosts.
-PowerWeightCapture capture_power_weights_from_core(const std::wstring& exact_dll_path,const std::string& slot,const std::string& uuid,bool registry,bool clock_only=false,bool timing=false,bool board_ceiling=false,bool feedback=false);
+PowerWeightCapture capture_power_weights_from_core(const std::string& slot,const std::string& uuid,bool registry,bool clock_only=false,bool timing=false,bool board_ceiling=false,bool feedback=false);
 }

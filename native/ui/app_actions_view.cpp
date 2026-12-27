@@ -13,10 +13,6 @@
 #include <algorithm>
 #include <cmath>
 namespace druta::ui {
-double clamp_headroom_margin_mv(double value){
-    if(!std::isfinite(value))return classic_headroom_default_margin_mv;
-    return std::clamp(value,classic_headroom_min_margin_mv,classic_headroom_max_margin_mv);
-}
 void queue_raised_limits_restore(ViewState& state){
     if(std::none_of(state.commands.begin(),state.commands.end(),[](const Command& c){return c.operation==Command::Operation::restore_raised_limits;})){
         Command c;c.operation=Command::Operation::restore_raised_limits;state.commands.push_back(std::move(c));
@@ -218,8 +214,7 @@ void classic_clocks_body(ViewState& state){
         // The core's generation answer: false hides the setting, unset is "try again".
         const auto architecture=state.live->data.hold_headroom_architecture;
         if(architecture&&!*architecture){
-            // 1.9.1 goes on to name its log clock-gap check, which this build does not have.
-            ImGui::TextColored(classic_dim,tr("Not available: Druta cannot change this GPU\ngeneration's voltage limits."));
+            ImGui::TextColored(classic_dim,tr("Not available: Druta cannot change this GPU\ngeneration's voltage limits. On Turing and newer\nthe clock check in the log still reports a card\nrunning below the clock it shows."));
             ImGui::Separator();
         }else{
             if(!architecture)ImGui::TextColored(classic_warn,tr("GPU architecture not read yet - headroom is\ntried again at the next hold."));
@@ -791,8 +786,63 @@ void draw_app_actions_menu(ViewState& state) {
         window->DrawList->PopClipRect();
     }
 }
+// No close button: an unanswered raise also withholds new raises and a sign-in profile. It goes
+// away by itself when the values are no longer on the card.
+static void draw_raised_limits_dialog(ViewState& state) {
+    const auto live = state.live;
+    if (state.preview || !live || live->data.tuning.marker.state != HeadroomMarkerStatus::State::raised) return;
+    auto& a = state.app_actions;
+    const auto& raise = live->data.tuning.marker.raise;
+    const char* title = tr_label("Voltage limits still raised###druta_limits_raised");
+    if (!ImGui::IsPopupOpen(title)) ImGui::OpenPopup(title);
+    const float width = std::min(40 * ImGui::GetFontSize(), ImGui::GetMainViewport()->WorkSize.x);
+    ImGui::SetNextWindowSize({width, 0});
+    ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, {0.5f, 0.5f});
+    if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoResize)) return;
+    const auto count = [&] { a.other_windows = a.count_other_windows(); a.other_windows_counted = ImGui::GetTime(); };
+    if (a.other_windows_counted < 0 || ImGui::GetTime() - a.other_windows_counted >= 1) count();
+    const auto fields = raise.fields();
+    if (raise.hold_mv) ImGui::TextWrapped(tr("The last Druta session ended without restoring the voltage limits it raised while holding %.2f mV (%s). They are still raised on this card."), *raise.hold_mv, fields.c_str());
+    else ImGui::TextWrapped(tr("The last Druta session ended without restoring the voltage limits it raised (%s). They are still raised on this card."), fields.c_str());
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", tr("Because this session started with them raised, 'Reset controls' would treat the raised values as this card's starting values."));
+    ImGui::Spacing();
+    ImGui::TextWrapped("%s", tr("A GPU device restart (PnP) has returned the voltage limits to the card's own values on the card it was tested on; it is not proven on every GPU. After the restart Druta opens again and checks this card again. Druta will close and the screen may go black for a few seconds."));
+    if (!a.waiting_startup_profile.empty()) {
+        ImGui::Spacing();
+        ImGui::TextWrapped(tr("The startup profile '%s' is waiting for this answer. After a restart it does not run again this boot; load it by hand."), a.waiting_startup_profile.c_str());
+    }
+    if (a.other_windows != 0u) {
+        ImGui::Spacing();
+        if (a.other_windows) ImGui::TextWrapped(tr("%u other Druta window(s) are open (on this or another card). Close them before restarting the GPU, so the device is not pulled from under them."), *a.other_windows);
+        else ImGui::TextWrapped("%s", tr("Close any other Druta window before restarting."));
+    }
+    ImGui::Spacing();
+    std::string why;
+    const auto target = restart_device_target(*live, why, a.administrator);
+    ImGui::BeginDisabled(!target || bool(state.select_slot) || a.recovery_preparing);
+    if (ImGui::Button(tr("Restart GPU device (PnP)"))) {
+        count();
+        // An unknown count is only a warning: the card must not stay without this way out.
+        if (!a.other_windows.value_or(0)) a.restart_device = target;
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    ImGui::BeginDisabled(live->busy || live->opening || a.recovery_preparing);
+    if (ImGui::Button(tr("Keep them for now"))) {
+        Command keep;
+        keep.operation = Command::Operation::keep_raised_limits;
+        state.commands.push_back(std::move(keep));
+    }
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("%s", tr("needs Druta running as administrator"));
+    // The result window is behind this one.
+    if (!a.status.empty()) ImGui::TextWrapped("%s", a.status.c_str());
+    ImGui::EndPopup();
+}
 void draw_app_actions_windows(ViewState& state) {
     auto& a=state.app_actions;
+    draw_raised_limits_dialog(state);
     if(a.report_open) {
         ImGui::SetNextWindowSize({780,560},ImGuiCond_FirstUseEver);
         if(ImGui::Begin(tr_label("Selected-device report###druta_device_report"),&a.report_open,ImGuiWindowFlags_NoSavedSettings)) {
@@ -850,7 +900,7 @@ void draw_app_actions_windows(ViewState& state) {
             ImGui::TextUnformatted("Copyright (C) 2026 Thermetery Technology Co Limited");
             ImGui::TextWrapped(tr("GNU General Public License, version 3 or later. See Licences for the complete bundled COPYING text and third-party notices."));
             ImGui::Text("Dear ImGui %s / ImPlot %s / nlohmann JSON",IMGUI_VERSION,IMPLOT_VERSION);
-            ImGui::TextWrapped(tr("The native frontend uses the selected drutacore DLL through its C API. Reported capability and telemetry availability belong to the current adapter; incomplete evidence is shown explicitly."));
+            ImGui::TextWrapped(tr("Reported capability and telemetry availability belong to the current adapter; incomplete evidence is shown explicitly."));
             ImGui::TextWrapped(tr("The Classic profile bar can apply a selected profile at Windows sign-in. "
                 "A second window opens one explicit PCI slot with that card's expected GPU UUID and receives no startup tuning settings."));
             ImGui::TextWrapped(tr("Selecting a different GPU during an owned V/F hold opens that GPU in a second window."));

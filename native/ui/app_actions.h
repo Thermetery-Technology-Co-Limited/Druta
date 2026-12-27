@@ -1,7 +1,9 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include "process_owner.h"
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -24,6 +26,11 @@ struct AppActionsState {
     std::optional<DeviceReport> report;
     std::vector<BundledNotice> notices;
     std::string status;
+    // The dialog about limits an earlier session left raised.
+    std::string waiting_startup_profile;
+    std::function<std::optional<unsigned>()> count_other_windows=other_druta_windows;
+    std::optional<unsigned> other_windows=0u;
+    double other_windows_counted=-1;
     // Released 1.9.1 headroom_changed / restore_raised_limits_now (Classic).
     // The headroom setting as last seen; the session generation whose raise an
     // untick still has to restore (held while another command runs); the
@@ -52,8 +59,7 @@ DeviceReport selected_device_report(const SessionSnapshot& snapshot);
 std::wstring quote_windows_argument(const std::wstring& argument);
 bool interactive_elevation_needed(bool administrator, bool attempted, bool preview, bool startup_profile, bool headless);
 std::wstring elevated_relaunch_parameters(const std::vector<std::wstring>& arguments);
-std::wstring second_window_command(const std::wstring& executable, const std::wstring& core,
-    const AppTarget& target, bool classic);
+std::wstring second_window_command(const std::wstring& executable, const AppTarget& target, bool classic);
 std::vector<BundledNotice> load_bundled_notices(const std::wstring& directory);
 void draw_app_actions_menu(ViewState& state);
 void draw_classic_profile_bar(ViewState& state);

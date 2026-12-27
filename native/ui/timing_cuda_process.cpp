@@ -60,7 +60,7 @@ public:
         struct DeleteAttributes {Delete fn;LPPROC_THREAD_ATTRIBUTE_LIST value;~DeleteAttributes(){fn(value);}}delete_attributes{destroy,attributes};HANDLE inherited[]={mapping_,stop_};
         if(!update(attributes,0,PROC_THREAD_ATTRIBUTE_HANDLE_LIST,inherited,sizeof(inherited),nullptr,nullptr))return fail_start("Could not restrict CUDA worker handle inheritance");
         const auto arguments=L"\""+executable_+L"\" --timing-cuda-worker "+std::to_wstring(reinterpret_cast<uintptr_t>(mapping_))+L" "+std::to_wstring(reinterpret_cast<uintptr_t>(stop_))+L" "+std::to_wstring(cookie_);
-        std::vector<wchar_t> command(arguments.begin(),arguments.end());command.push_back(0);STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.lpAttributeList=attributes;PROCESS_INFORMATION created{};
+        std::vector<wchar_t> command(arguments.begin(),arguments.end());command.push_back(0);STARTUPINFOEXW startup{};startup.StartupInfo.cb=sizeof(startup);startup.StartupInfo.dwFlags=STARTF_FORCEOFFFEEDBACK;startup.lpAttributeList=attributes;PROCESS_INFORMATION created{};
         if(!CreateProcessW(executable_.c_str(),command.data(),nullptr,nullptr,TRUE,CREATE_NO_WINDOW|CREATE_SUSPENDED|EXTENDED_STARTUPINFO_PRESENT,nullptr,nullptr,&startup.StartupInfo,&created))return fail_start("Could not create exact-target CUDA worker");
         SetHandleInformation(mapping_,HANDLE_FLAG_INHERIT,0);SetHandleInformation(stop_,HANDLE_FLAG_INHERIT,0);
         process_=created.hProcess;const bool assigned=AssignProcessToJobObject(job_,process_)!=FALSE;const bool resumed=assigned&&ResumeThread(created.hThread)!=DWORD(-1);CloseHandle(created.hThread);

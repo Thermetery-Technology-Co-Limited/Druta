@@ -25,9 +25,9 @@ ProfileJson sample(const BoardCeilingReadback& s) {
             {"requested_mw",s.requested_mw},{"nvml_limit_mw",s.requested_mw},
             {"nvml_minimum_mw",s.minimum_mw},{"nvml_maximum_mw",s.maximum_mw}};
 }
-void prepare(const wchar_t* core,const std::string& slot,const std::string& uuid,ProfileJson& report) {
+void prepare(const std::string& slot,const std::string& uuid,ProfileJson& report) {
     if (discover_weight_receipt({},slot,uuid)) throw std::runtime_error("Selected adapter already has a saved override");
-    auto backend=create_core_backend(core);
+    auto backend=create_core_backend();
     std::string error;
     if (!backend->open(slot,error)) throw std::runtime_error(error);
     Command cmd;
@@ -97,15 +97,15 @@ bool trial_feedback(const PowerWeightReceipt& r) {
     return r.feedback_edit && r.feedback_edit->policy==2 && !r.feedback_edit->lower &&
            uint32_t(r.feedback_edit->requested_raw)+1==r.feedback_edit->expected_raw;
 }
-void prepare_feedback(const wchar_t* core,const std::string& slot,const std::string& uuid,ProfileJson& report) {
+void prepare_feedback(const std::string& slot,const std::string& uuid,ProfileJson& report) {
     if(discover_weight_receipt({},slot,uuid)) throw std::runtime_error("Selected adapter already has a saved override");
-    const auto capture=capture_power_weights_from_core(core,slot,uuid,true,false,false,false,true);
+    const auto capture=capture_power_weights_from_core(slot,uuid,true,false,false,false,true);
     const auto before=feedback_sample(capture);
     const auto upper=before.at("upper_raw").get<uint16_t>();
     if(!upper || !capture.registry) throw std::runtime_error("Firmware feedback baseline incomplete");
     report["before"]=before;
     report["registry"]=registry_rows(*capture.registry);
-    auto backend=create_core_backend(core);
+    auto backend=create_core_backend();
     std::string error;
     if(!backend->open(slot,error)) throw std::runtime_error(error);
     Command cmd;
@@ -136,12 +136,12 @@ void prepare_feedback(const wchar_t* core,const std::string& slot,const std::str
     backend->close();
     if(!closed.ok || closed.may_have_changed) throw std::runtime_error("Backend did not close cleanly");
 }
-void read_phase(const wchar_t* core,const std::string& id,bool original,ProfileJson& report) {
+void read_phase(const std::string& id,bool original,ProfileJson& report) {
     const auto receipt=read_weight_receipt({},id);
     if(trial_feedback(receipt)) {
         if(receipt.phase!=(original?"removed":"active") || receipt.uncertain)
             throw std::runtime_error(receipt.phase+" / "+receipt.message);
-        const auto c=capture_power_weights_from_core(core,receipt.identity.slot,receipt.uuid,true,false,false,false,true);
+        const auto c=capture_power_weights_from_core(receipt.identity.slot,receipt.uuid,true,false,false,false,true);
         if(!matches_feedback_capture(receipt,derive_weight_receipt(receipt),c,original) || !c.registry ||
            !power_weight_verify_registry(receipt,*c.registry,original))
             throw std::runtime_error("Independent firmware feedback, ordinary requests or registry differs");
@@ -153,7 +153,7 @@ void read_phase(const wchar_t* core,const std::string& id,bool original,ProfileJ
     if (!receipt.board_ceiling || !receipt.maxwell_power || receipt.phase!=(original?"removed":"active") ||
         receipt.uncertain) throw std::runtime_error(receipt.phase+" / "+receipt.message);
     const auto& before=*receipt.board_ceiling;
-    const auto capture=capture_power_weights_from_core(core,before.slot,before.uuid,true,true,false,true);
+    const auto capture=capture_power_weights_from_core(before.slot,before.uuid,true,true,false,true);
     const auto derived=derive_weight_receipt(receipt);
     const auto& expected=original?receipt.image:derived.maxwell_plan.expected_image;
     if (capture.board_ceiling) report["sample"]=sample(*capture.board_ceiling);
@@ -179,7 +179,7 @@ int wmain(int argc,wchar_t** argv) {
         if (argc>1 && !wcscmp(argv[1],L"--gpu")) return 0;
         if (argc==4 && !wcscmp(argv[1],L"--device-restart-child"))
             return device_restart_child(ascii(argv[2]),argv[3]);
-        if (argc==6 && !wcscmp(argv[1],L"--weight-helper")) {
+        if (argc==5 && !wcscmp(argv[1],L"--weight-helper")) {
             const auto receipt=read_weight_receipt({},ascii(argv[2]));
             if ((!trial_feedback(receipt) && (!receipt.board_ceiling || !receipt.maxwell_power ||
                 uint64_t(receipt.board_ceiling->maximum_mw)+5000!=receipt.maxwell_power->requested_max_mw)) ||
@@ -187,16 +187,16 @@ int wmain(int argc,wchar_t** argv) {
                  (wcscmp(argv[3],L"verify") || !receipt.restoring || receipt.phase!="remove_verifying")))
                 throw std::runtime_error("Cycle requires a typed +5 W ceiling or one-unit upper feedback receipt");
         }
-        if (argc==6 && (!wcscmp(argv[1],L"--weight-helper") || !wcscmp(argv[1],L"--weight-verify-child"))) {
+        if (argc==5 && (!wcscmp(argv[1],L"--weight-helper") || !wcscmp(argv[1],L"--weight-verify-child"))) {
             int code=1;
             return dispatch_power_weight_host(argc,argv,code)?code:1;
         }
-        if (argc==5 && !wcscmp(argv[1],L"--prepare-plus-five"))
-            prepare(argv[2],ascii(argv[3]),ascii(argv[4]),report);
-        else if(argc==5 && !wcscmp(argv[1],L"--prepare-feedback-upper-minus-one"))
-            prepare_feedback(argv[2],ascii(argv[3]),ascii(argv[4]),report);
-        else if (argc==4 && (!wcscmp(argv[1],L"--active") || !wcscmp(argv[1],L"--restored")))
-            read_phase(argv[2],ascii(argv[3]),!wcscmp(argv[1],L"--restored"),report);
+        if (argc==4 && !wcscmp(argv[1],L"--prepare-plus-five"))
+            prepare(ascii(argv[2]),ascii(argv[3]),report);
+        else if(argc==4 && !wcscmp(argv[1],L"--prepare-feedback-upper-minus-one"))
+            prepare_feedback(ascii(argv[2]),ascii(argv[3]),report);
+        else if (argc==3 && (!wcscmp(argv[1],L"--active") || !wcscmp(argv[1],L"--restored")))
+            read_phase(ascii(argv[2]),!wcscmp(argv[1],L"--restored"),report);
         else throw std::runtime_error("Run the board_ceiling_cycle.ps1 qualification script");
         report["ok"]=true;
     } catch (const std::exception& error) { report["error"]=error.what(); }

@@ -163,7 +163,7 @@ void override_commands_carry_the_modes() {
     PowerWeightHostRequest request; request.receipt_id = "0123456789abcdef0123456789abcdef";
     request.operation = PowerWeightOperation::apply; request.parent_pid = 42; request.daily = true;
     request.modes = {true, true, false};
-    const auto helper = power_weight_helper_command(L"C:\\Druta\\druta-ui.exe", L"C:\\Druta\\drutacore.dll", request);
+    const auto helper = power_weight_helper_command(L"C:\\Druta\\druta-ui.exe", request);
     CHECK(helper.find(L" --daily --restore-xoc --restore-rail-limits") != std::wstring::npos);
     CHECK(helper.find(L"--restore-i2c-rail") == std::wstring::npos);
     wchar_t* flags[] = {const_cast<wchar_t*>(L"--daily"), const_cast<wchar_t*>(L"--restore-xoc"), const_cast<wchar_t*>(L"--restore-rail-limits")};
@@ -176,11 +176,11 @@ void override_commands_carry_the_modes() {
     PowerWeightHostRequest bad;
     CHECK(!parse_power_weight_helper_flags(1, unknown, 0, true, bad));
     PowerWeightReceipt receipt; receipt.id = request.receipt_id; receipt.uuid = uuid; receipt.identity.slot = slot;
-    const auto reopen = power_weight_reopen_command(L"C:\\Druta\\druta-ui.exe", L"C:\\Druta\\drutacore.dll", receipt, request);
+    const auto reopen = power_weight_reopen_command(L"C:\\Druta\\druta-ui.exe", receipt, request);
     CHECK(reopen.find(L"--weight-result 0123456789abcdef0123456789abcdef") != std::wstring::npos);
     CHECK(reopen.find(L"--restore-xoc --restore-rail-limits") != std::wstring::npos);
     request.modes = {};
-    CHECK(power_weight_reopen_command(L"C:\\Druta\\druta-ui.exe", L"C:\\Druta\\drutacore.dll", receipt, request).find(L"--restore") == std::wstring::npos);
+    CHECK(power_weight_reopen_command(L"C:\\Druta\\druta-ui.exe", receipt, request).find(L"--restore") == std::wstring::npos);
 }
 }
 int main() {

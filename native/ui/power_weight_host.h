@@ -9,15 +9,15 @@ struct PowerWeightHostRequest {
     std::string receipt_id;
     PowerWeightOperation operation = PowerWeightOperation::verify;
     uint32_t parent_pid = 0;
-    std::wstring executable, core;
+    std::wstring executable;
     bool classic = false;
     bool daily = false;
     bool arm_safe_mode = false;
     SessionModes modes; // carried to the relaunched window
 };
 // The helper's command line, and the relaunch after the override finishes.
-std::wstring power_weight_helper_command(const std::wstring& exe,const std::wstring& core,const PowerWeightHostRequest&);
-std::wstring power_weight_reopen_command(const std::wstring& exe,const std::wstring& core,const PowerWeightReceipt&,const PowerWeightHostRequest&);
+std::wstring power_weight_helper_command(const std::wstring& exe,const PowerWeightHostRequest&);
+std::wstring power_weight_reopen_command(const std::wstring& exe,const PowerWeightReceipt&,const PowerWeightHostRequest&);
 // Parses the helper's trailing flags (argv[first..argc)) into request.
 bool parse_power_weight_helper_flags(int argc,wchar_t** argv,int first,bool apply,PowerWeightHostRequest& request);
 // Testable admission and child-result checks used by the production host.

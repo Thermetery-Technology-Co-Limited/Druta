@@ -61,8 +61,8 @@ bool control(const std::string& name, ControlId& id) {
 }
 }
 int wmain(int argc, wchar_t** argv) {
-    if (argc != 3 || !absolute(argv[1])) { std::cerr << "usage: actions_live_check ABSOLUTE_DLL SLOT\n"; return 2; }
-    auto backend = druta::ui::create_core_backend(argv[1]); std::string why; if (!backend || !backend->open(narrow(argv[2]), why)) { std::cerr << "open failed: " << why << '\n'; return 1; }
+    if (argc != 2) { std::cerr << "usage: actions_live_check SLOT\n"; return 2; }
+    auto backend = druta::ui::create_core_backend(); std::string why; if (!backend || !backend->open(narrow(argv[1]), why)) { std::cerr << "open failed: " << why << '\n'; return 1; }
     std::cout << "Manual actions: read, power W, apply CONTROL VALUE, stock CONTROL, policy ID VALUE, lock MIN_MHZ MAX_MHZ, unlock, xoc 0|1, rails 0|1, max CAP FLOOR, reset, undo, hold INDEX [0|1], release, maintain, helper ABS_PATH, timings-read, preview FIELD VALUE, timings-undo, scan, select INDEX, i2c-read, i2c-verify, i2c-release, quit\n";
     std::string line;
     for (;;) {

@@ -17,15 +17,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* Marks the functions of this ABI. The library is static, so they need no import or export. */
+#define DC_API
 #if defined(_WIN32)
-#  if defined(DRUTACORE_BUILDING)
-#    define DC_API __declspec(dllexport)
-#  else
-#    define DC_API __declspec(dllimport)
-#  endif
 #  define DC_CALL __cdecl
 #else
-#  define DC_API __attribute__((visibility("default")))
 #  define DC_CALL
 #endif
 
@@ -836,7 +832,7 @@ DC_API dc_status DC_CALL dc_gpu_refresh_capabilities(dc_gpu* gpu, dc_clkdom_erro
 
 /* ---- RM escape transport, layer 0 (nvbackend.GPU._legacy_clk_gdi / _legacy_clk_escape) -------- */
 
-/* The error model across the ABI (DESIGN-TRANSPORT.md 3.6). */
+/* The error model across the ABI (docs/reference/technical.md, RM escape transport: Errors). */
 enum {
     DC_ERR_NONE = 0,
     DC_ERR_TRANSIENT = 1,   /* ValueError after touching the driver: a failed read; a retry may recover */
@@ -881,7 +877,7 @@ DC_API dc_status DC_CALL dc_rm_escape_raw(dc_gpu* gpu, uint8_t* packet, size_t s
 
 /* ---- RM escape transport, layers 1 and 2: the hook captures and the transport cache ----------- */
 /* nvbackend.GPU._capture_current_limit_transport, _capture_legacy_clk_transport,
- * _rm_power_transport, _current_limit_transport_layouts (DESIGN-TRANSPORT.md 3.4, 3.5, 3.7). */
+ * _rm_power_transport, _current_limit_transport_layouts (docs/reference/technical.md, RM escape transport). */
 
 #include "drutacore/power_layouts.h"  /* dc_power_layout: the pure current-limit tables */
 #include "drutacore/client_power.h"   /* dc_cp_*: the pure client-power tables and geometry */

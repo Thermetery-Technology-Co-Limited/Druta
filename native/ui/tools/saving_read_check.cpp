@@ -8,8 +8,8 @@ namespace {
 std::string ascii(const wchar_t* s){std::string out;for(;*s;++s){if(*s<0||*s>127)return {};out.push_back(static_cast<char>(*s));}return out;}
 }
 int wmain(int argc,wchar_t** argv){
-    if(argc!=4)return 2;
-    const auto slot=ascii(argv[2]),uuid=ascii(argv[3]);auto backend=create_core_backend(argv[1]);std::string error;
+    if(argc!=3)return 2;
+    const auto slot=ascii(argv[1]),uuid=ascii(argv[2]);auto backend=create_core_backend();std::string error;
     if(slot.empty()||uuid.empty()||!backend->open(slot,error)){std::printf("Open failed: %s\n",error.c_str());return 2;}
     const auto initial=backend->read(false);
     if(!initial.connected||initial.identity.slot!=slot||initial.identity.uuid!=uuid)return 2;

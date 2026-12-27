@@ -7,7 +7,7 @@
 namespace druta::ui {
 struct DeviceRecoveryRequest {
  DeviceRestartTarget target;std::string uuid;uint32_t parent_pid=0;
- std::wstring executable,core,receipt;
+ std::wstring executable,receipt;
 };
 struct DeviceRecoveryReceipt {std::string slot,uuid,message;std::wstring instance_id;bool ok=false,reboot_required=false,uncertain=false;};
 struct DeviceRecoveryApi {
@@ -26,7 +26,7 @@ bool valid_device_recovery_request(const DeviceRecoveryRequest&,const std::wstri
 std::wstring device_recovery_directory();
 DeviceRecoveryReceipt read_device_recovery_receipt(const std::wstring& path,const std::wstring& base,const std::string& slot,const std::string& uuid);
 std::wstring create_device_recovery_receipt(const std::wstring& recovery_directory);
-// Builds only the selected GPU/core/receipt launch arguments; never tuning flags.
+// Builds only the selected GPU/receipt launch arguments; never tuning flags.
 std::wstring device_recovery_relaunch_command(const DeviceRecoveryRequest&);
 bool launch_device_recovery_helper(const DeviceRecoveryRequest&,std::string& reason);
 int device_recovery_helper(const DeviceRecoveryRequest&,const std::wstring& recovery_directory);

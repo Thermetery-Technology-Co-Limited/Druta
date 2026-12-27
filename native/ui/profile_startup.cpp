@@ -102,13 +102,27 @@ struct Scheduler {
     ComPtr<ITaskService> service;
     ComPtr<ITaskFolder> folder;
     std::wstring sid = current_sid();
-    Bstr name{L"Druta Native profile startup " + sid};
+    Bstr name{L"Druta Native profile startup " + sid}, python_name{L"Druta profile startup " + sid};
     VARIANT empty{};
     Scheduler() {
         check(automation().create(CLSID_TaskScheduler,nullptr,CLSCTX_INPROC_SERVER,IID_ITaskService,
                     reinterpret_cast<void**>(service.put())), "Open Task Scheduler");
         check(service->Connect(empty,empty,empty,empty), "Connect to Task Scheduler");
         check(service->GetFolder(Bstr(L"\\"),folder.put()), "Open Task Scheduler folder");
+    }
+    bool exists(BSTR task_name) {
+        ComPtr<IRegisteredTask> task;
+        const auto hr = folder->GetTask(task_name,task.put());
+        if (hr == HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) || hr == HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND)) return false;
+        check(hr,"Read the registered sign-in task");
+        return true;
+    }
+    std::string retire_python() {
+        return retire_python_startup_task([&] {
+            if (!exists(python_name)) return false;
+            check(folder->DeleteTask(python_name,0),"Remove the Windows sign-in task");
+            return true;
+        });
     }
 };
 std::wstring xml_escape(const std::wstring& raw) {
@@ -207,6 +221,7 @@ void StartupProfileLaunch::start(Session& session, std::optional<StartupProfile>
     profile_ = std::move(approved);
     generation_ = session.snapshot()->generation;
     actions_.reset();
+    held_ = false;
     if (hidden && !profile_) session.set_paused(true);
 }
 void StartupProfileLaunch::resume(Session& session) {
@@ -219,9 +234,40 @@ std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool h
     const auto current = session.snapshot();
     if (current->opening || current->busy) return {};
     StartupResult result{false,{}};
+    const auto& marker = current->data.tuning.marker;
+    if (current->generation == generation_ && held_) {
+        const auto last = current->last_action_operation;
+        if (current->completed_actions > held_actions_ && (last == Command::Operation::load_profile ||
+            last == Command::Operation::apply_scoped_profile || last == Command::Operation::apply_catalog_profile)) {
+            result = {true,"startup profile '" + profile_->name + "' will not run on its own now: a profile was loaded by hand"};
+            profile_.reset();
+            held_ = false;
+            return result;
+        }
+        // One failed read is no reason to drop it.
+        if (marker.open() || !current->data.connected) {
+            // A hidden window makes no routine reads, and the marker is judged after one.
+            if (const auto now = GetTickCount64(); hidden && now - held_poll_ >= 1000) {
+                held_poll_ = now;
+                // The session gives up routine reads after a few failures; a details read starts over.
+                session.request_poll(current->data.connected ? PollKind::telemetry : PollKind::details);
+            }
+            return {};
+        }
+    }
+    held_ = false;
     if (current->generation != generation_ || !current->data.connected ||
         current->data.identity.uuid != profile_->uuid || current->selected_slot != profile_->slot) {
         result.message = "Sign-in profile skipped. The selected GPU is unavailable or changed.";
+    } else if (!actions_ && marker.open()) {
+        // Its undo point and its limits would be taken from the raised values.
+        held_ = true;
+        held_actions_ = current->completed_actions;
+        session.note(true,marker.state == HeadroomMarkerStatus::State::raised
+            ? "startup profile held until the raised-voltage-limits dialog is answered"
+            : "startup profile held until a raised-voltage-limits marker left by an earlier session can be checked; "
+              "load it by hand if the limits stay unreadable");
+        return {};
     } else if (!actions_) {
         Command command;
         command.operation = Command::Operation::apply_catalog_profile;
@@ -269,7 +315,7 @@ std::optional<StartupProfile> registered_startup_profile() {
     validate_startup_profile(profile);
     return profile;
 }
-std::wstring startup_task_xml(const StartupProfile& profile,const std::wstring& exe,const std::wstring& core,const std::wstring& sid) {
+std::wstring startup_task_xml(const StartupProfile& profile,const std::wstring& exe,const std::wstring& sid) {
     validate_startup_profile(profile);
     const auto json = ProfileJson{{"version",1},{"id",profile.id},{"name",profile.name},{"uuid",profile.uuid},
         {"slot",profile.slot},{"profile",profile.document}}.dump(-1,' ',true);
@@ -281,26 +327,35 @@ std::wstring startup_task_xml(const StartupProfile& profile,const std::wstring& 
         L"<Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>"
         L"<StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><ExecutionTimeLimit>PT0S</ExecutionTimeLimit></Settings>"
         L"<Actions Context=\"User\"><Exec><Command>" + xml_escape(exe) +
-        L"</Command><Arguments>--startup-profile --core &quot;" + xml_escape(core) +
-        L"&quot;</Arguments><WorkingDirectory>" + xml_escape(std::filesystem::path(exe).parent_path().wstring()) +
+        L"</Command><Arguments>--startup-profile</Arguments><WorkingDirectory>" + xml_escape(std::filesystem::path(exe).parent_path().wstring()) +
         L"</WorkingDirectory></Exec></Actions></Task>";
 }
 
-void register_startup_profile(const StartupProfile& profile, const std::wstring& core) {
-    require(!core.empty(),"Cannot locate the NVIDIA core used by this installation");
-    const auto dll = std::filesystem::absolute(core);
-    require(std::filesystem::is_regular_file(dll),"Cannot locate the NVIDIA core used by this installation");
+std::string retire_python_startup_task(const std::function<bool()>& remove) {
+    try { return remove() ? " The sign-in task of the earlier Druta version was removed." : ""; }
+    catch (const std::exception& e) {
+        return std::string(" The sign-in task of the earlier Druta version could not be removed and may load a second profile: ") +
+            e.what() + ". Delete 'Druta profile startup' in Windows Task Scheduler.";
+    }
+}
+bool python_startup_task_exists() {
     Scheduler scheduler;
-    const auto xml = startup_task_xml(profile,executable(),dll.wstring(),scheduler.sid);
+    return scheduler.exists(scheduler.python_name);
+}
+std::string register_startup_profile(const StartupProfile& profile) {
+    Scheduler scheduler;
+    const auto xml = startup_task_xml(profile,executable(),scheduler.sid);
     ComPtr<IRegisteredTask> result;
     check(scheduler.folder->RegisterTask(scheduler.name,Bstr(xml),TASK_CREATE_OR_UPDATE,scheduler.empty,scheduler.empty,
         TASK_LOGON_INTERACTIVE_TOKEN,scheduler.empty,result.put()),"Register the selected profile at Windows sign-in");
+    return scheduler.retire_python();
 }
-void unregister_startup_profile() {
+std::string unregister_startup_profile() {
     Scheduler scheduler;
     auto hr = scheduler.folder->DeleteTask(scheduler.name,0);
     if (hr != HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND) && hr != HRESULT_FROM_WIN32(ERROR_PATH_NOT_FOUND))
         check(hr,"Remove the Windows sign-in task");
+    return scheduler.retire_python();
 }
 std::string claim_startup_boot(ProfileJson& journal, const StartupBoot& boot) {
     require(!boot.id.empty(),"Windows boot identity is unavailable");
@@ -311,6 +366,7 @@ std::string claim_startup_boot(ProfileJson& journal, const StartupBoot& boot) {
     if (interrupted) return "The previous sign-in profile application was interrupted";
     return {};
 }
+std::string windows_boot_id() { return windows_boot().id; }
 void claim_profile_startup() {
     const auto boot = windows_boot();
     Journal file;

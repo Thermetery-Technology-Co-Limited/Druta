@@ -17,6 +17,11 @@
 #include "bug_report.h"
 #include "crash_reporter.h"
 #include "device_recovery.h"
+#include "console_commands.h"
+#include "launch_options.h"
+#include "timing_cuda_process.h"
+#include "overrides/editor_view.h"
+#include "overrides/host.h"
 #include "power_weight_host.h"
 #include <future>
 #include <fstream>
@@ -24,6 +29,9 @@
 #include "classic_layout.h"
 #include "window_placement.h"
 #include "session.h"
+#include "session_journal.h"
+#include "safety_log.h"
+#include "i2c_view.h"
 #include "session_mode_restore.h"
 #include "curve_profile.h"
 #include "policy_annotation_profile.h"
@@ -89,12 +97,6 @@ std::wstring dialog_text(const char* english) {
 std::filesystem::path appearance_path() {
     return std::filesystem::path(druta::ui::quick_profile_settings_path()).parent_path() / L"appearance.json";
 }
-std::vector<std::wstring> current_arguments() {
-    int count=0;auto** values=CommandLineToArgvW(GetCommandLineW(),&count);
-    std::vector<std::wstring> out;
-    if(values){for(int i=1;i<count;++i)out.emplace_back(values[i]);LocalFree(values);}
-    return out;
-}
 bool relaunch_elevated(const std::wstring& executable,const std::vector<std::wstring>& arguments,DWORD& error) {
     if(executable.empty()){error=ERROR_FILE_NOT_FOUND;return false;}
     const auto parameters=druta::ui::elevated_relaunch_parameters(arguments);
@@ -151,85 +153,6 @@ public:
         MsgWaitForMultipleObjectsEx(0, nullptr, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 };
-struct Options {
-    int width = 0, height = 0;
-    float scale = 0;
-    std::wstring smoke_dir, capture, core_path,recovery_receipt,restart_instance;
-    bool recovery_helper=false,restart_child=false;uint32_t parent_pid=0;
-    std::string slot, expected_uuid,weight_result;
-    druta::ui::Page page = druta::ui::Page::daily;
-    std::optional<druta::ui::Presentation> presentation;
-    bool preview = false, startup_profile = false, elevation_attempted = false;
-    druta::ui::SessionModes restore_modes; // gates to turn back on after a firmware override
-};
-bool parse_options(Options& o) {
-    int count = 0;
-    LPWSTR* args = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!args) return false;
-    bool valid = true;
-    for (int i = 1; i < count && valid; ++i) {
-        const std::wstring key = args[i];
-        if(key==L"--device-recovery-helper")o.recovery_helper=true;
-        else if(key==L"--device-restart-child")o.restart_child=true;
-        else if (key == L"--classic" || key == L"--verbose") o.presentation = druta::ui::Presentation::classic;
-        else if (key == L"--focused") o.presentation = druta::ui::Presentation::focused;
-        else if (key == L"--preview") o.preview = true;
-        else if (key == L"--startup-profile") o.startup_profile = true;
-        else if (key == L"--elevation-attempted") o.elevation_attempted = true;
-        else if (key.rfind(L"--restore-", 0) == 0) valid = druta::ui::parse_session_mode_argument(key.c_str(), o.restore_modes);
-        else if (i + 1 >= count) valid = false;
-        else {
-            const wchar_t* value = args[++i];
-            if (key == L"--smoke-test") { o.smoke_dir = value; o.preview = true; }
-            else if (key == L"--live-smoke-test") { o.smoke_dir = value; o.preview = false; }
-            else if (key == L"--capture") o.capture = value;
-            else if (key == L"--core") o.core_path = value;
-            else if(key==L"--weight-result"){
-                const std::wstring id(value);valid=!id.empty()&&id.size()<=128&&std::all_of(id.begin(),id.end(),[](wchar_t c){return (c>=L'0'&&c<=L'9')||(c>=L'a'&&c<=L'z')||(c>=L'A'&&c<=L'Z')||c==L'-';});
-                if(valid)for(wchar_t c:id)o.weight_result.push_back(static_cast<char>(c));
-            }
-            else if(key==L"--recovery-result")o.recovery_receipt=value;
-            else if(key==L"--expected-instance")o.restart_instance=value;
-            else if(key==L"--parent-pid"){wchar_t* end=nullptr;const auto pid=wcstoul(value,&end,10);valid=*value&&end&&!*end&&pid>0;o.parent_pid=pid;}
-            else if (key == L"--gpu") {
-                const std::wstring slot(value);
-                valid = slot.size() < 24 && std::all_of(slot.begin(), slot.end(), [](wchar_t c) { return c > 0 && c < 128; });
-                if (valid) for (wchar_t c : slot) o.slot.push_back(static_cast<char>(c));
-            }
-            else if (key == L"--expect-uuid") {
-                const std::wstring uuid(value);
-                valid = !uuid.empty() && uuid.size() < 96 && std::all_of(uuid.begin(),uuid.end(),[](wchar_t c){return c>=0x20 && c<0x7f;});
-                if(valid)for(wchar_t c:uuid)o.expected_uuid.push_back(static_cast<char>(c));
-            }
-            else if (key == L"--width" || key == L"--height") {
-                wchar_t* end = nullptr; const long n = wcstol(value, &end, 10);
-                valid = *value && end && !*end && n >= 640 && n <= 7680;
-                if (key == L"--width") o.width = int(n); else o.height = int(n);
-            } else if (key == L"--scale") {
-                wchar_t* end = nullptr; const double n = wcstod(value, &end);
-                valid = *value && end && !*end && std::isfinite(n) && n >= 1 && n <= 3;
-                o.scale = float(n);
-            } else if (key == L"--page") {
-                if (wcscmp(value, L"advanced") == 0) o.page = druta::ui::Page::advanced;
-                else if (wcscmp(value, L"monitor") == 0) o.page = druta::ui::Page::monitor;
-                else if (wcscmp(value, L"curve") == 0) o.page = druta::ui::Page::curve;
-                else if (wcscmp(value, L"timings") == 0) o.page = druta::ui::Page::timings;
-                else if (wcscmp(value, L"rails") == 0) o.page = druta::ui::Page::rails;
-                else if (wcscmp(value, L"i2c") == 0) o.page = druta::ui::Page::i2c;
-                else if (wcscmp(value, L"daily") != 0) valid = false;
-            } else valid = false;
-        }
-    }
-    if (o.startup_profile) {
-        for (int i = 1; i < count && valid; ++i) {
-            const std::wstring arg = args[i];
-            if (arg == L"--core" && i + 1 < count) ++i;
-            else if (arg != L"--startup-profile") valid = false;
-        }
-    }
-    LocalFree(args); return valid && (o.expected_uuid.empty() || (!o.slot.empty() && !o.preview)) && (o.weight_result.empty()||(!o.slot.empty()&&!o.expected_uuid.empty()&&!o.preview)) &&
-        (!o.restore_modes.any() || !o.weight_result.empty());
-}
 struct App {
     HWND window = nullptr;
     IDirect3D9* d3d = nullptr;
@@ -238,9 +161,42 @@ struct App {
     druta::ui::RefreshPolicy policy{now_seconds()};
     druta::ui::ViewState view;
     std::unique_ptr<druta::ui::Session> session;
-    std::wstring active_core_path, app_executable, app_directory;
+    std::wstring app_executable, app_directory;
     bool closing = false, startup_hidden = false, tray_present = false;
     druta::ui::StartupProfileLaunch startup_launch;
+    // Unset for previews, captures and smoke tests: they leave the user's state files alone.
+    std::filesystem::path state_directory;
+    std::optional<druta::ui::SessionJournal> journal;
+    druta::ui::SafetyLog safety_log;
+    druta::ui::HeadroomSetting saved_headroom;
+    bool restart_shutdown = false;
+    void follow_safety() {
+        for (const auto& [ok, message] : safety_log.update(*view.live, view.presentation == druta::ui::Presentation::classic))
+            session->note(ok, message);
+        view.app_actions.waiting_startup_profile = startup_launch.waiting();
+        if (closing) return;
+        // Only the user can answer it.
+        if (startup_hidden && view.live->data.tuning.marker.state == druta::ui::HeadroomMarkerStatus::State::raised) restore();
+        const druta::ui::HeadroomSetting setting{view.hold_headroom, druta::ui::clamp_headroom_margin_mv(view.headroom_margin_mv)};
+        if (state_directory.empty() || setting == saved_headroom || ImGui::IsAnyItemActive()) return;
+        saved_headroom = setting;
+        try { druta::ui::save_headroom_setting(state_directory / L"vf-headroom.json", setting); }
+        catch (const std::exception& e) { session->note(false, std::string("could not save the headroom setting: ") + e.what()); }
+    }
+    void end_windows_session(bool confirmed, std::uint32_t flags) {
+        if (journal) journal->end_session(confirmed, flags, !session || druta::ui::session_idle(*session->snapshot()));
+        if (!confirmed) return;
+        // Windows may not let the loop end. A profile still waiting has changed nothing.
+        if (!startup_launch.waiting().empty()) try { druta::ui::finish_profile_startup(); } catch (const std::exception&) {}
+        if (!closing) request_close();
+    }
+    // After the window loop. The core's own close has taken back what the session held; a close
+    // for a device restart leaves that to the restart.
+    void end_journal() {
+        if (!session || !session->finished() || (restart_shutdown && !druta::ui::session_idle(*session->snapshot()))) return;
+        try { druta::ui::finish_profile_startup(); } catch (const std::exception&) {}
+        if (journal) journal->close(true);
+    }
     void show_startup_binding(const std::optional<druta::ui::StartupProfile>& binding) {
         view.startup_profile_id = binding ? binding->id : std::string{};
         view.startup_profile_uuid = binding ? binding->uuid : std::string{};
@@ -260,13 +216,13 @@ struct App {
                     throw std::runtime_error("Select a profile on the current GPU and unlock its controls");
                 druta::ui::StartupProfile binding{selected->id, selected->name, current->data.identity.uuid,
                                                  current->selected_slot, selected->document};
-                druta::ui::register_startup_profile(binding,active_core_path);
+                const auto earlier = druta::ui::register_startup_profile(binding);
                 show_startup_binding(binding);
-                view.startup_profile_status = binding.name + " will load at Windows sign-in.";
+                view.startup_profile_status = binding.name + " will load at Windows sign-in." + earlier;
             } else {
-                druta::ui::unregister_startup_profile();
+                const auto earlier = druta::ui::unregister_startup_profile();
                 show_startup_binding({});
-                view.startup_profile_status = "Windows sign-in loading turned off.";
+                view.startup_profile_status = "Windows sign-in loading turned off." + earlier;
             }
             session->note(true,view.startup_profile_status);
         } catch (const std::exception& e) {
@@ -1108,6 +1064,7 @@ struct App {
     }
     void request_close(bool for_device_restart=false) {
         closing = true;
+        restart_shutdown = for_device_restart;
         if (session) {if(for_device_restart)session->begin_device_restart_shutdown();else session->begin_shutdown();}
         else quit = true;
         SetWindowTextW(window, L"Druta - finishing current operation and closing");
@@ -1141,7 +1098,6 @@ struct App {
                         arguments.insert(arguments.end(),{L"--gpu",std::wstring(fresh->selected_slot.begin(),fresh->selected_slot.end()),
                             L"--expect-uuid",std::wstring(identity.uuid,uuid_end)});
                     }
-                    if(!active_core_path.empty())arguments.insert(arguments.end(),{L"--core",active_core_path});
                     arguments.push_back(view.presentation==druta::ui::Presentation::classic?L"--classic":L"--focused");
                     const wchar_t* page=L"daily";
                     switch(view.page){
@@ -1204,10 +1160,10 @@ struct App {
                 const auto fresh=session?session->snapshot():view.live;std::string why;
                 if(!fresh||view.select_slot||!druta::ui::app_target_matches(target,*fresh)||!druta::ui::restart_device_target(*fresh,why,actions.administrator))throw std::runtime_error("Selected GPU changed or is busy. "+why);
                 recovery_target=target;actions.recovery_preparing=true;
-                recovery_preparation=std::async(std::launch::async,[target,exe=app_executable,core=active_core_path,hwnd=window]{
+                recovery_preparation=std::async(std::launch::async,[target,exe=app_executable,hwnd=window]{
                     struct Notify{HWND hwnd;~Notify(){PostMessageW(hwnd,session_update_message,0,0);}} notify{hwnd};
                     druta::ui::DeviceRecoveryRequest request;request.target=druta::ui::resolve_restart_target(target.slot,druta::ui::enumerate_restart_targets());
-                    request.uuid=target.uuid;request.parent_pid=GetCurrentProcessId();request.executable=exe;request.core=core;
+                    request.uuid=target.uuid;request.parent_pid=GetCurrentProcessId();request.executable=exe;
                     const auto directory=druta::ui::device_recovery_directory();request.receipt=druta::ui::create_device_recovery_receipt(directory);
                     std::string why;if(!druta::ui::valid_device_recovery_request(request,directory,why))throw std::runtime_error(why);return request;
                 });
@@ -1274,7 +1230,7 @@ struct App {
                 actions.status="Second window cancelled: selected adapter changed or its slot/UUID is unverified. "+why;
             else {
                 try {
-                    auto command=druta::ui::second_window_command(app_executable,active_core_path,target,
+                    auto command=druta::ui::second_window_command(app_executable,target,
                         view.presentation==druta::ui::Presentation::classic);
                     std::vector<wchar_t> buffer(command.begin(),command.end());buffer.push_back(0);
                     STARTUPINFOW startup{};startup.cb=sizeof(startup);PROCESS_INFORMATION process{};
@@ -1313,7 +1269,7 @@ struct App {
             throw std::runtime_error(why);
         }
         PowerWeightHostRequest request;request.receipt_id=receipt.id;request.operation=operation;
-        request.parent_pid=GetCurrentProcessId();request.executable=app_executable;request.core=active_core_path;
+        request.parent_pid=GetCurrentProcessId();request.executable=app_executable;
         request.classic=classic;
         request.daily=receipt.is_pascal_clocks()&&clock_front;
         request.arm_safe_mode=arm_safe_mode;
@@ -1328,6 +1284,110 @@ struct App {
         }
         view.power_weights_view.status="Finishing the session; the selected override helper will continue after Druta closes";
         request_close(true);
+    }
+    // The BIOS and driver setting editor. Its reads run on the backend thread and
+    // leave their result in a job, which the rendering thread collects.
+    struct OverrideJob {
+        uint64_t generation = 0, completed_actions = 0;
+        std::function<void(druta::ui::overrides::Editor&)> deliver;
+    };
+    druta::ui::overrides::Editor overrides;
+    druta::ui::overrides::EditorActions override_actions;
+    std::shared_ptr<OverrideJob> override_job;
+    uint64_t override_generation = 0;
+
+    void begin_override_job(std::function<void(OverrideJob&, dc_gpu*)> work) {
+        using namespace druta::ui;
+        const auto current = session ? session->snapshot() : nullptr;
+        auto job = std::make_shared<OverrideJob>();
+        Command command;
+        command.operation = Command::Operation::gpu_task;
+        command.task = std::make_shared<const GpuTask>([job, work = std::move(work)](dc_gpu* gpu) -> std::string {
+            try {
+                work(*job, gpu);
+                return "BIOS and driver setting overrides read.";
+            } catch (const std::exception& error) {
+                const std::string message = overrides::readable(error);
+                job->deliver = [message](overrides::Editor& editor) { editor.set_error(message); };
+                throw std::runtime_error(message);
+            }
+        });
+        if (current) { job->generation = current->generation; job->completed_actions = current->completed_actions; }
+        if (!current || closing || !session->submit(std::move(command), current->generation))
+            overrides.set_error("Wait for the selected GPU, then try again.");
+        else override_job = std::move(job);
+    }
+    void launch_override(const druta::ui::overrides::Json& receipt, bool restore) {
+        using namespace druta::ui;
+        try {
+            const auto current = session ? session->snapshot() : nullptr;
+            std::string why;
+            if (!current || closing || view.select_slot || override_generation != current->generation ||
+                overrides::target_of(receipt).slot != current->selected_slot)
+                throw std::runtime_error("The selected GPU changed. Read its settings again.");
+            if (!restart_device_target(*current, why, view.app_actions.administrator)) throw std::runtime_error(why);
+            std::vector<std::wstring> relaunch{view.presentation == Presentation::classic ? L"--classic" : L"--focused",
+                                               L"--page", L"advanced"};
+            SessionModes modes{current->data.xoc_known && current->data.xoc_enabled,
+                               current->data.rail_mode_known && current->data.rail_mode_enabled, current->data.i2c.gate};
+            if (mode_restore && mode_restore->targets(current->selected_slot, current->data.identity.uuid))
+                modes = modes | mode_restore->pending();
+            if (modes.xoc) relaunch.push_back(L"--restore-xoc");
+            if (modes.rail_limits) relaunch.push_back(L"--restore-rail-limits");
+            if (modes.i2c_rail) relaunch.push_back(L"--restore-i2c-rail");
+            overrides::launch_helper(receipt, restore, relaunch);
+            request_close();
+        } catch (const std::exception& error) { overrides.set_error(overrides::readable(error)); }
+    }
+    void draw_overrides() {
+        using namespace druta::ui;
+        const auto current = session ? session->snapshot() : nullptr;
+        const uint64_t generation = current ? current->generation : 0;
+        const bool ready = current && current->data.connected && !current->opening && !closing && !view.select_slot;
+        if (override_generation != generation) {
+            overrides = overrides::Editor{};
+            override_job.reset();
+            override_generation = 0;
+            if (ready && !current->busy) { // find what Restore would undo
+                override_generation = generation;
+                overrides.begin(overrides::Editor::State::reading);
+                begin_override_job([](OverrideJob& job, dc_gpu* gpu) {
+                    overrides::WindowsHost host;
+                    auto data = std::make_shared<overrides::EditorData>(overrides::read_recovery(gpu, host));
+                    job.deliver = [data](overrides::Editor& editor) { editor.set_data(std::move(*data)); };
+                });
+            }
+        }
+        if (override_job && current && current->completed_actions > override_job->completed_actions) {
+            const auto job = std::move(override_job);
+            override_job.reset();
+            if (job->deliver) job->deliver(overrides);
+            else overrides.set_error("The read did not finish. Try again.");
+        }
+        override_actions.administrator = view.app_actions.administrator;
+        override_actions.unlocked = view.controls_unlocked;
+        override_actions.busy = !ready || current->busy;
+        overrides::draw_editor(overrides, override_actions);
+    }
+    void connect_overrides() {
+        using namespace druta::ui;
+        override_actions.refresh = [this] {
+            begin_override_job([](OverrideJob& job, dc_gpu* gpu) {
+                overrides::WindowsHost host;
+                auto data = std::make_shared<overrides::EditorData>(overrides::read_editor(gpu, host));
+                job.deliver = [data](overrides::Editor& editor) { editor.set_data(std::move(*data)); };
+            });
+        };
+        override_actions.prepare = [this](overrides::Json edit) {
+            begin_override_job([edit = std::move(edit)](OverrideJob& job, dc_gpu* gpu) {
+                overrides::WindowsHost host;
+                auto receipt = std::make_shared<overrides::Json>(overrides::prepare(gpu, edit, host));
+                job.deliver = [receipt](overrides::Editor& editor) { editor.set_prepared(std::move(*receipt)); };
+            });
+        };
+        override_actions.apply = [this](overrides::Json receipt) { launch_override(receipt, false); };
+        override_actions.restore = [this](overrides::Json receipt) { launch_override(receipt, true); };
+        view.draw_overrides = [this] { draw_overrides(); };
     }
     void consume_power_weights() {
         using namespace druta::ui;
@@ -2045,6 +2105,7 @@ LRESULT CALLBACK window_proc(HWND window, UINT message, WPARAM wparam, LPARAM lp
             if (wparam == restore_hotkey) { app->restore(); return 0; }
             break;
         case WM_CLOSE: app->request_close(); return 0;
+        case WM_ENDSESSION: app->end_windows_session(wparam != 0, static_cast<std::uint32_t>(lparam)); return 0;
         case session_update_message:
             // Worker completion only wakes the host. Ordinary telemetry must
             // not renew the interaction grace and force permanent 60 FPS.
@@ -2256,27 +2317,46 @@ struct Smoke {
         begin(app);
     }
 };
+// The process modes other instances start: no window, renderer or settings.
+// The exit code, or nothing when the arguments name none of them.
+std::optional<int> dispatch_helper(std::vector<std::wstring>& arguments) {
+    if (arguments.size() < 2) return {};
+    std::vector<wchar_t*> argv;
+    for (auto& argument : arguments) argv.push_back(argument.data());
+    const int count = static_cast<int>(argv.size());
+    if (arguments[1] == L"--timing-cuda-worker") return druta::ui::timing_cuda_worker_entry(count, argv.data());
+    int exit_code = 2;
+    if (druta::ui::dispatch_crash_reporter(count, argv.data(), exit_code) ||
+        druta::ui::dispatch_power_weight_host(count, argv.data(), exit_code) ||
+        druta::ui::overrides::dispatch(count, argv.data(), exit_code)) return exit_code;
+    if (arguments[1] != L"--device-restart-child") return {};
+    if (count != 4) return 2;
+    std::string slot;
+    for (wchar_t c : arguments[2]) {
+        if (c >= 128) return 2;
+        slot.push_back(static_cast<char>(c));
+    }
+    return druta::ui::device_restart_child(slot, arguments[3]);
+}
 } // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
-    {int count=0;auto args=CommandLineToArgvW(GetCommandLineW(),&count);
-     int crash_exit=2;if(args&&druta::ui::dispatch_crash_reporter(count,args,crash_exit)){LocalFree(args);return crash_exit;}
-     int weight_exit=2;if(args&&druta::ui::dispatch_power_weight_host(count,args,weight_exit)){LocalFree(args);return weight_exit;}
-     if(args&&count>1&&std::wstring(args[1])==L"--device-restart-child"){
-        int result=2;if(count==4){const std::wstring slot=args[2];if(std::all_of(slot.begin(),slot.end(),[](wchar_t c){return c>0&&c<128;})){std::string ascii;for(wchar_t c:slot)ascii.push_back(static_cast<char>(c));result=druta::ui::device_restart_child(ascii,args[3]);}}
-        LocalFree(args);return result;
-     }if(args)LocalFree(args);}
+    auto arguments = druta::ui::launch_arguments(GetCommandLineW());
+    if (const auto exit_code = dispatch_helper(arguments)) return *exit_code;
+    int command_exit = 0;
+    if (druta::ui::dispatch_console_command(arguments, active_administrator_token(), command_exit)) return command_exit;
 
-    Options options;
-    if (!parse_options(options)) {
-        MessageBoxW(nullptr, L"Options: --width N --height N --scale 1..3 --verbose | --classic | --focused --page daily|curve|advanced|monitor|timings\n"
-            L"--preview --gpu PCI_SLOT --expect-uuid UUID --core ABSOLUTE_DLL\n--capture FILE.bmp (save and exit)\n--smoke-test DIR (fixtures) or --live-smoke-test DIR (reads only)", L"Druta", MB_ICONERROR); return 2;
+    druta::ui::LaunchOptions options;
+    if (!druta::ui::parse_launch_options(arguments, options)) {
+        const std::string usage = druta::ui::usage_text();
+        MessageBoxW(nullptr, std::wstring(usage.begin(), usage.end()).c_str(), L"Druta", MB_ICONERROR);
+        return 2;
     }
     if(options.recovery_helper){
         try{
             std::vector<wchar_t> path(32768);const auto length=GetModuleFileNameW(nullptr,path.data(),static_cast<DWORD>(path.size()));if(!length||length>=path.size())return 2;
             druta::ui::DeviceRecoveryRequest request;request.target={options.slot,options.restart_instance,L"selected GPU"};request.uuid=options.expected_uuid;
-            request.parent_pid=options.parent_pid;request.executable=std::wstring(path.data(),length);request.core=options.core_path;request.receipt=options.recovery_receipt;
+            request.parent_pid=options.parent_pid;request.executable=std::wstring(path.data(),length);request.receipt=options.recovery_receipt;
             return druta::ui::device_recovery_helper(request,druta::ui::device_recovery_directory());
         }catch(...){return 2;}
     }
@@ -2291,7 +2371,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if(druta::ui::interactive_elevation_needed(administrator,options.elevation_attempted,
                                                options.preview,options.startup_profile,!interactive)){
         DWORD error=ERROR_SUCCESS;
-        if(relaunch_elevated(current_executable(),current_arguments(),error))return 0;
+        if (!arguments.empty()) arguments.erase(arguments.begin());
+        if (relaunch_elevated(current_executable(), arguments, error)) return 0;
         elevation_status=error==ERROR_CANCELLED
             ? "Administrator approval was declined. Druta is running without elevated rights; File > Restart as administrator retries."
             : "Administrator relaunch failed (Windows error "+std::to_string(error)+"). File > Restart as administrator retries.";
@@ -2321,6 +2402,18 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             app.view.startup_profile_status = e.what();
             if (options.startup_profile) return 3;
         }
+    }
+    if (!options.preview && options.smoke_dir.empty() && options.capture.empty()) app.state_directory = druta::ui::local_state_directory();
+    std::string startup_blocked;
+    if (!app.state_directory.empty()) {
+        app.journal.emplace(app.state_directory / L"native-session.json", druta::ui::windows_processes(), druta::ui::windows_boot_id);
+        startup_blocked = app.journal->begin(options.startup_profile);
+        // The open window already follows this PC's cards; a second one in the tray would only compete with it.
+        if (options.startup_profile && app.journal->other_window()) { app.journal->close(true); return 0; }
+        app.saved_headroom = druta::ui::load_headroom_setting(app.state_directory / L"vf-headroom.json");
+        app.view.hold_headroom = app.saved_headroom.enabled;
+        app.view.headroom_margin_mv = app.saved_headroom.margin_mv;
+        druta::ui::set_nct3933_display_file(app.state_directory / L"nct3933-board.json");
     }
     app.scale_override = options.scale;
     // The renderer harness has named captures beginning with its Focused layout.
@@ -2371,25 +2464,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ImGui_ImplWin32_Init(app.window); ImGui_ImplDX9_Init(app.device); app.initialized = true;
     app.view.page = options.page;
     app.view.preview = options.preview;
+    app.connect_overrides();
     if(!options.preview){druta::ui::set_shunt_config(app.view.shunt,druta::ui::ShuntConfig::load());app.initialize_policy_notes();}
     if(!options.recovery_receipt.empty()){
         try{const auto receipt=druta::ui::read_device_recovery_receipt(options.recovery_receipt,druta::ui::device_recovery_directory(),options.slot,options.expected_uuid);
+            app.override_actions.last_recovery=receipt.message;
             app.view.app_actions.status=receipt.message+(receipt.reboot_required?" Windows reports that a reboot is required.":"")+" A fresh session was opened; no tuning was reapplied.";
         }catch(const std::exception& e){app.view.app_actions.status=std::string("Recovery receipt unavailable: ")+e.what();}
     }
     app.view.hotkey_available = RegisterHotKey(app.window, restore_hotkey, MOD_CONTROL | MOD_SHIFT, VK_F11) != FALSE;
     if (!options.preview) {
-        if (options.core_path.empty()) {
-            std::vector<wchar_t> path(32768);
-            const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
-            if (length && length < path.size()) {
-                std::wstring executable(path.data(), length);
-                options.core_path = executable.substr(0, executable.find_last_of(L"\\/")+1) + L"drutacore.dll";
-            }
-        }
-        app.active_core_path=options.core_path;
-        auto backend = druta::ui::create_core_backend(options.core_path);
-        app.view.planner_api = backend->planner_api(); // pure calls, module pinned by Session for the UI lifetime
+        auto backend = druta::ui::create_core_backend(app.state_directory.empty() ? nullptr :
+            std::make_shared<druta::ui::HeadroomMarkers>(app.state_directory / L"vf-headroom-active"));
+        app.view.planner_api = backend->planner_api(); // pure calls
         app.session = std::make_unique<druta::ui::Session>(std::move(backend),
             [window = app.window] { PostMessageW(window, session_update_message, 0, 0); },
             app.view.shunt.config.path.empty() ? std::wstring{} : app.view.shunt.config.path.substr(0,app.view.shunt.config.path.find_last_of(L"\\/")) + L"\\i2c-routes-native.json");
@@ -2397,7 +2484,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             app.startup_hidden = true;
             app.set_tray_icon(true);
             app.policy.set_explicit_pause(app.startup_hidden,now_seconds());
-            try { druta::ui::claim_profile_startup(); }
+            try {
+                if (!startup_blocked.empty()) throw std::runtime_error("startup profile skipped: " + startup_blocked);
+                druta::ui::claim_profile_startup();
+            }
             catch (const std::exception& e) {
                 app.view.startup_profile_status = e.what();
                 sign_in_binding.reset();
@@ -2408,6 +2498,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (!options.slot.empty()) druta::ui::crash_reporter_selection(options.slot);
         app.session->start(options.slot,options.expected_uuid);
         if(!elevation_status.empty())app.session->note(false,elevation_status);
+        if(!options.startup_profile&&!startup_blocked.empty()&&!app.view.startup_profile_id.empty())app.session->note(false,"startup profile skipped: "+startup_blocked);
+        if(administrator&&!app.state_directory.empty())try{
+            if(druta::ui::python_startup_task_exists())app.session->note(false,"The sign-in task of the earlier Druta version ('Druta profile startup' in Windows Task Scheduler) still exists and "
+                "may load its own profile at sign-in. Turning 'Apply on startup' on or off here removes it, or delete it in Task Scheduler.");
+        }catch(const std::exception&){}
         app.startup_launch.start(*app.session,std::move(sign_in_binding),app.startup_hidden);
         app.view.live = app.session->snapshot();
     }
@@ -2435,6 +2530,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             }
             app.consume_annotation_completions();app.save_policy_notes();
             app.tick_startup_profile();
+            app.follow_safety();
             app.poll_profile_library();
             if (!app.startup_hidden && !app.startup_launch.pending()) app.timing_setup.consume(*app.session,app.view,app.window);
             if(app.weight_prepare_pending||app.canceled_clock_refresh||!app.weight_initial_receipt.empty())app.consume_power_weights();
@@ -2507,10 +2603,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (testing) delay = std::min(delay, std::max(0.001, smoke.start+2.0-now_seconds()));
         if (!options.capture.empty()) delay = std::min(delay, 0.25);
         if(app.view.app_actions.recovery_preparing||app.library_read.valid()||app.timing_setup.pending())delay=std::min(delay,0.1);
+        if (app.session && !app.startup_launch.waiting().empty()) delay = std::min(delay, 1.0);
         waiter.wait(delay);
     }
     if (testing && !smoke.finished) success = false;
     if (!options.capture.empty() && !captured_output) success = false;
+    app.end_journal();
     if (app.session) { app.session->begin_shutdown(); app.session.reset(); }
     app.set_tray_icon(false);
     if (app.view.hotkey_available) UnregisterHotKey(app.window, restore_hotkey);

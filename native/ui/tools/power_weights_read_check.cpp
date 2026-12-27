@@ -102,21 +102,21 @@ int read_ceiling_editor(IBackend& backend, const std::string& slot, const std::s
 }
 }
 int wmain(int argc,wchar_t** argv){
- const bool ceiling_editor=(argc==5||argc==7)&&std::wcscmp(argv[4],L"--ceiling-editor")==0;
- if(argc!=4&&!ceiling_editor){std::puts("Usage: power-weights-read-check CORE_DLL PCI_SLOT EXPECTED_UUID [--ceiling-editor [--validate-watts W]]");return 2;}
+ const bool ceiling_editor=(argc==4||argc==6)&&std::wcscmp(argv[3],L"--ceiling-editor")==0;
+ if(argc!=3&&!ceiling_editor){std::puts("Usage: power-weights-read-check PCI_SLOT EXPECTED_UUID [--ceiling-editor [--validate-watts W]]");return 2;}
  std::optional<uint32_t> requested_mw;
- if(argc==7){
-     const auto text=ascii(argv[6]);
+ if(argc==6){
+     const auto text=ascii(argv[5]);
      uint32_t watts=0;
      const auto parsed=std::from_chars(text.data(),text.data()+text.size(),watts);
-     if(std::wcscmp(argv[5],L"--validate-watts")!=0 || parsed.ec!=std::errc{} ||
+     if(std::wcscmp(argv[4],L"--validate-watts")!=0 || parsed.ec!=std::errc{} ||
         parsed.ptr!=text.data()+text.size() || watts>UINT32_MAX/1000){
          std::puts("Expected --validate-watts followed by a whole watt value in range");
          return 2;
      }
      requested_mw=watts*1000;
  }
- const auto slot=ascii(argv[2]),uuid=ascii(argv[3]);auto backend=create_core_backend(argv[1]);std::string error;if(slot.empty()||uuid.empty()||!backend->open(slot,error)){std::printf("Open failed: %s\n",error.c_str());return 2;}
+ const auto slot=ascii(argv[1]),uuid=ascii(argv[2]);auto backend=create_core_backend();std::string error;if(slot.empty()||uuid.empty()||!backend->open(slot,error)){std::printf("Open failed: %s\n",error.c_str());return 2;}
  if(ceiling_editor)return read_ceiling_editor(*backend,slot,uuid,requested_mw);
  ProfileJson report={{"slot",slot},{"uuid",uuid},{"hardware_write_requested",false},{"ok",false}};bool ok=false,changed=false;
  try{const auto initial=backend->read(false);if(!matches(initial,slot,uuid))throw std::runtime_error("Expected paired adapter identity mismatch");

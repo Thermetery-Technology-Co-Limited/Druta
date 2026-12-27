@@ -103,6 +103,7 @@ struct ViewState {
     std::vector<PowerWeightsIntent> power_weights_intents;
     std::shared_ptr<const PowerWeightsData> power_weights_saved;
     std::shared_ptr<const PowerWeightReceipt> returned_feedback;
+    std::function<void()> draw_overrides; // the BIOS and driver setting editor, owned by the host
     VoltagePolicyViewState voltage_policy_view;
     VoltageTablesViewState voltage_tables_view;
     VoltageLimitsViewState voltage_limits_view;

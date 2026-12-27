@@ -3,6 +3,9 @@
 Druta is C++17 and builds with CMake. No Python and no package manager is needed; the
 libraries it uses are under `native/ui/vendor`.
 
+Druta was a Python program up to version 1.9.1. Comments that name a `.py` file refer to that
+release; `git show fa6ee83:src/druta/<file>` prints it.
+
 ## Build the application
 
 You need Visual Studio 2022 or its Build Tools with the C++ workload, CMake 3.20 or newer

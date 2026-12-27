@@ -5,7 +5,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
-#include <windows.h>
 using namespace druta::ui;
 static unsigned checks = 0;
 #define CHECK(expr) do { ++checks; if (!(expr)) { std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #expr); std::abort(); } } while (false)
@@ -52,7 +51,7 @@ static dc_status DC_CALL predict(const dc_vf_point*, size_t n, const dc_vfp_num*
     order[0] = 1; order[1] = scenario == 6 ? 1 : 0;
     real[0] = khz[1].i; real[1] = khz[0].i; return DC_OK;
 }
-int wmain(int argc, wchar_t** argv) {
+int main() {
     PlannerApi api{deflatten, ramp, rephase, predict, hard};
     CurvePlanRequest req; req.points = {{9, 850, 1500, 1234}, {2, 900, 1600, -4321}};
     req.freq_div = 2; req.step_khz = 12500; req.max_abs_delta_khz = 100000;
@@ -154,15 +153,11 @@ int wmain(int argc, wchar_t** argv) {
         req.kind = CurvePlanKind::rephase; CHECK(plan_curve(api, req).note.empty());
         scenario = 0;
     }
-    if (argc > 1) {
-        HMODULE module = LoadLibraryExW(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH); CHECK(module);
+    {
         PlannerApi actual{};
-        actual.deflatten = reinterpret_cast<decltype(actual.deflatten)>(GetProcAddress(module, "dc_vfp_compute_deflatten"));
-        actual.ramp = reinterpret_cast<decltype(actual.ramp)>(GetProcAddress(module, "dc_vfp_compute_ramp"));
-        actual.rephase = reinterpret_cast<decltype(actual.rephase)>(GetProcAddress(module, "dc_vfp_compute_rephase"));
-        actual.predict = reinterpret_cast<decltype(actual.predict)>(GetProcAddress(module, "dc_vfp_predict_curve"));
-        actual.hard_deflatten = reinterpret_cast<decltype(actual.hard_deflatten)>(GetProcAddress(module, "dc_vfp_compute_hard_deflatten"));
-        CHECK(actual.deflatten && actual.ramp && actual.rephase && actual.predict && actual.hard_deflatten);
+        actual.deflatten = dc_vfp_compute_deflatten; actual.ramp = dc_vfp_compute_ramp;
+        actual.rephase = dc_vfp_compute_rephase; actual.predict = dc_vfp_predict_curve;
+        actual.hard_deflatten = dc_vfp_compute_hard_deflatten;
         CurvePlanRequest real; real.points = {{7, 800, 1000, 1234}, {4, 900, 1100, -4321}, {9, 1000, 1100, 2345}};
         real.freq_div = 2; real.step_khz = 12500; real.max_abs_delta_khz = 1000000;
         real.cap_mv = 900; real.floor_mv = 800; real.max_rise_khz = 37500;
@@ -186,7 +181,6 @@ int wmain(int argc, wchar_t** argv) {
         real.kind = CurvePlanKind::hard_deflatten; real.floor_mv = 900; real.cap_mv.reset(); real.target_mhz = 1124;
         const auto hard_plan = plan_curve(actual, real); CHECK(hard_plan.ok && hard_plan.predicted_khz.size() == real.points.size());
         for (const auto& change : hard_plan.changes) CHECK(change.idx != 7); // below-floor point retained
-        FreeLibrary(module);
     }
     std::printf("curve_planner_test: %u checks passed\n", checks);
 }

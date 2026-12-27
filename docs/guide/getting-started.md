@@ -135,8 +135,11 @@ If the V/F curve is missing or wrong, also run `druta-probe.exe` and attach
 | `--scale N` | Interface scale, 1 to 3 |
 | `--preview` | Show the interface with sample data; no GPU is opened |
 | `--capture FILE.bmp` | Save a picture of the window and exit |
+| `--list-gpus` | Print the PCI slot and name of every NVIDIA card |
+| `--restart-gpu SLOT` | Restart that GPU through Windows, then open Druta. Needs an elevated prompt |
 | `--registry-recover SLOT` | Put back registry settings saved by the override editor |
 | `--recover-clock-overrides [SLOT]` | Remove staged firmware clock overrides; without a slot it lists them |
+| `--help`, `--version` | Print the options or the version |
 
 ## Older Windows
 

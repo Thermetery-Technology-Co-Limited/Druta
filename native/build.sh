@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Build the native core for every configuration a Linux host can produce:
-#   linux         the Linux library and its tests
+#   linux         the core and its tests
 #   linux-asan    the same with AddressSanitizer/UBSan for the C++ self-test
-#   mingw-x86_64  drutacore.dll + druta-probe.exe for 64-bit Windows, targeting XP x64 SP2 .. 11
+#   mingw-x86_64  druta-probe.exe and the core's self-test for 64-bit Windows, targeting XP x64 SP2 .. 11
 #   mingw-i686    the same for 32-bit Windows, targeting XP SP3 .. 11 (and WOW64 on 64-bit)
 # After each MinGW build, tools/check_imports.cpp, compiled for this host by the
 # CMake build (it needs a native C++17 compiler), reads every Windows binary

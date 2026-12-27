@@ -2907,6 +2907,7 @@ void live_semantic_controls(ViewState& state, bool classic) {
         if(policy_navigation) ImGui::SetNextItemOpen(ceiling_navigation);
         if(state.live && ImGui::CollapsingHeader(tr("Board maximum"))) board_maximum_panel(state, true);
     }
+    if(state.draw_overrides && ImGui::CollapsingHeader(tr("BIOS fields and driver settings"))) state.draw_overrides();
     if(ImGui::CollapsingHeader(tr("Tuning support"))) tuning_support_panel(state);
     if (show_pascal_clocks(state)) {
         if (policy_navigation) ImGui::SetNextItemOpen(clocks_navigation);
@@ -3030,17 +3031,8 @@ void classic_advanced_sections(ViewState& state) {
             sub(tr("Power relationship weights"), weights, true, [&]{ power_weights_panel(state, true); });
             if(state.live) sub(tr("Board maximum"), ceiling, true, [&]{ board_maximum_panel(state, true); });
         }
+        if (state.draw_overrides) sub(tr("BIOS fields and driver settings"), false, false, state.draw_overrides);
         sub(tr("Tuning support"), false, false, [&]{ tuning_support_panel(state); });
-        // registry_panel.py build_registry "DIFR configured state". Its reader
-        // (lpwr_runtime.read) has no native port yet, so the subsection says so
-        // rather than offering a Read that cannot run.
-        sub(tr("DIFR configured state"), false, false, [&]{
-            ImGui::PushTextWrapPos(ImGui::GetCursorPosX() + classic_px(900));
-            classic_text(tr("Read the loaded P-state to LPWR mapping and configured DFPR/MS DIFR support. "
-                "These values describe configuration, not the current P-state, residency or measured power savings. "
-                "Persistent DIFR entry and subfeature disables use the registry field editing this build does not offer."));
-            ImGui::AlignTextToFramePadding(); ImGui::TextDisabled(tr("The DIFR configuration read is not available in this build."));
-            ImGui::PopTextWrapPos(); });
     }
     next(voltage||tables||limits);
     if (ClassicSection section{tr("Live voltage controls"), 0,

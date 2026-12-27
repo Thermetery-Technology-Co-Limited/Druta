@@ -532,12 +532,11 @@ int domain_roundtrip(IBackend& backend, const LiveData& initial, uint32_t index)
 }
 int wmain(int argc, wchar_t** argv) {
     SetConsoleOutputCP(CP_UTF8);
-    std::wstring core, gpu, profile_path, control_name, domain_index; enum class Mode { read, rediscover, memory, curve, profile, control, domain } mode = Mode::read;
-    const auto usage = [] { std::cerr << "usage: live_check --core ABSOLUTE_DLL --gpu SLOT [--retry-detection | --memory-roundtrip | --curve-roundtrip | --profile-roundtrip --profile-path ABSOLUTE_FILE | --control-roundtrip core|power|fan|boost | --domain-roundtrip INDEX]\n"; };
+    std::wstring gpu, profile_path, control_name, domain_index; enum class Mode { read, rediscover, memory, curve, profile, control, domain } mode = Mode::read;
+    const auto usage = [] { std::cerr << "usage: live_check --gpu SLOT [--retry-detection | --memory-roundtrip | --curve-roundtrip | --profile-roundtrip --profile-path ABSOLUTE_FILE | --control-roundtrip core|power|fan|boost | --domain-roundtrip INDEX]\n"; };
     for (int i = 1; i < argc; ++i) {
         const std::wstring arg(argv[i]);
-        if (arg == L"--core" && i + 1 < argc && core.empty()) core = argv[++i];
-        else if (arg == L"--gpu" && i + 1 < argc && gpu.empty()) gpu = argv[++i];
+        if (arg == L"--gpu" && i + 1 < argc && gpu.empty()) gpu = argv[++i];
         else if (arg == L"--profile-path" && i + 1 < argc && profile_path.empty()) profile_path = argv[++i];
         else if (arg == L"--retry-detection" && mode == Mode::read) mode = Mode::rediscover;
         else if (arg == L"--memory-roundtrip" && mode == Mode::read) mode = Mode::memory;
@@ -547,7 +546,7 @@ int wmain(int argc, wchar_t** argv) {
         else if (arg == L"--domain-roundtrip" && mode == Mode::read && i + 1 < argc) { mode = Mode::domain; domain_index = argv[++i]; }
         else { usage(); return 1; }
     }
-    if (!absolute_path(core) || gpu.empty() ||
+    if (gpu.empty() ||
         (mode == Mode::profile ? !absolute_path(profile_path) : !profile_path.empty()) ||
         (mode == Mode::control && control_name != L"core" && control_name != L"power" && control_name != L"fan" && control_name != L"boost")) { usage(); return 1; }
     try {
@@ -562,7 +561,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         const std::string slot = utf8(gpu.c_str());
         if (slot.empty()) { std::cerr << "Invalid GPU slot encoding\n"; return 1; }
-        auto backend = create_core_backend(core); if (!backend) { std::cerr << "Backend unavailable\n"; return 1; }
+        auto backend = create_core_backend(); if (!backend) { std::cerr << "Backend unavailable\n"; return 1; }
         Close close{backend.get()};
         const auto devices = backend->enumerate();
         std::cout << "devices.count=" << devices.size() << '\n';

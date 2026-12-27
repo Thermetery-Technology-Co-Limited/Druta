@@ -24,6 +24,9 @@ public:
     TimingCudaProcessStatus stop_capture() { return stop(3000,1000); }
     virtual bool pending()const=0;
 };
+// The workload runs in a process of its own, so that a hung or crashed driver
+// call cannot take the session with it. The executable is the one given, which
+// must pass --timing-cuda-worker to timing_cuda_worker_entry before anything else.
 std::unique_ptr<TimingCudaProcess> make_timing_cuda_process(const std::wstring& absolute_worker_exe);
 // Child entry point; private inherited mapping/event handles are carried only
 // by the parent's explicit handle list. Exposed for a fake-child test fixture.

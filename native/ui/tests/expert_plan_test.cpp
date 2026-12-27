@@ -9,7 +9,6 @@
 #include <cstring>
 #include <limits>
 #include <stdexcept>
-#include <windows.h>
 using namespace druta::ui;
 
 static unsigned checks = 0;
@@ -180,20 +179,13 @@ static void verify_refusals(const PlannerApi& api) {
     d = adapter(); auto missing = api; missing.ramp = nullptr; rejects(p, d, missing);
     missing = api; missing.predict = nullptr; rejects(p, d, missing);
 }
-int wmain(int argc, wchar_t** argv) {
+int main() {
     PlannerApi api{};
     api.ramp = ramp; api.predict = predict;
     verify_tune(api);
     verify_refusals(api);
-    if (argc > 1) {
-        HMODULE dll = LoadLibraryExW(argv[1], nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-        CHECK(dll);
-        api.ramp = reinterpret_cast<decltype(api.ramp)>(GetProcAddress(dll, "dc_vfp_compute_ramp"));
-        api.predict = reinterpret_cast<decltype(api.predict)>(GetProcAddress(dll, "dc_vfp_predict_curve"));
-        CHECK(api.ramp && api.predict);
-        verify_tune(api);
-        verify_captured_band(api);
-        FreeLibrary(dll);
-    }
+    api.ramp = dc_vfp_compute_ramp; api.predict = dc_vfp_predict_curve;
+    verify_tune(api);
+    verify_captured_band(api);
     std::printf("expert_plan_test: %u checks passed\n", checks);
 }

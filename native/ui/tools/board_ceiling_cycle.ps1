@@ -1,6 +1,5 @@
 param(
     [Parameter(Mandatory)][string]$CycleExe,
-    [Parameter(Mandatory)][string]$CoreDll,
     [Parameter(Mandatory)][string]$Slot,
     [Parameter(Mandatory)][string]$Uuid,
     [Parameter(Mandatory)][string]$ReportPath,
@@ -8,7 +7,6 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $runner = (Get-Item -LiteralPath $CycleExe).FullName
-$core = (Get-Item -LiteralPath $CoreDll).FullName
 $path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ReportPath)
 # Reserve a new evidence file before preparing a receipt or changing the adapter.
 $file = [IO.File]::Open($path, 'CreateNew', 'Write', 'Read')
@@ -26,14 +24,14 @@ function Save-Report {
     [IO.File]::WriteAllText($path, ($report | ConvertTo-Json -Depth 10))
 }
 function Read-Phase([string]$phase, [string]$receipt) {
-    $output = & $runner $phase $core $receipt
+    $output = & $runner $phase $receipt
     $value = $output | ConvertFrom-Json
     $report[$phase.TrimStart('-')] = $value
     if ($LASTEXITCODE -ne 0 -or !$value.ok) { throw "$phase failed / $($value.error)" }
 }
 Save-Report
 try {
-    $output = & $runner $prepareAction $core $Slot $Uuid
+    $output = & $runner $prepareAction $Slot $Uuid
     $prepared = $output | ConvertFrom-Json
     $report.prepare = $prepared
     Save-Report
@@ -43,7 +41,7 @@ try {
     # The creating backend has closed and its process has exited. The production
     # helper also independently waits for that PID before opening the adapter.
     try {
-        & $runner --weight-helper $prepared.receipt apply $prepared.pid $core
+        & $runner --weight-helper $prepared.receipt apply $prepared.pid
         $report.apply_exit = $LASTEXITCODE
         # Preserve the Apply outcome before Undo replaces the journal's phase/message.
         $journalPath = Join-Path $env:LOCALAPPDATA ('Druta/power-weights/receipt-' + $prepared.receipt + '.json')
@@ -57,7 +55,7 @@ try {
         if ($report.apply_exit -ne 0) { throw 'Apply failed; inspect the preserved Apply journal' }
     } finally {
         # Run Undo even if Apply or independent active evidence collection failed.
-        & $runner --weight-helper $prepared.receipt remove $prepared.pid $core
+        & $runner --weight-helper $prepared.receipt remove $prepared.pid
         $report.undo_exit = $LASTEXITCODE
         if ($report.undo_exit -ne 0) { throw "Undo failed; recover saved receipt $($prepared.receipt)" }
         Read-Phase '--restored' $prepared.receipt

@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #pragma once
 #include "curve_planner.h"
+#include "headroom_state.h"
 #include <drutacore/drutacore.h>
 #include <memory>
 #include <string>
@@ -33,6 +34,11 @@ struct TuningApi {
     decltype(&dc_rails_hold_restore) headroom_restore = nullptr;
     decltype(&dc_rails_hold_live_ok) headroom_live = nullptr;
     decltype(&dc_rails_hold_overwritten) headroom_overwritten = nullptr;
+    decltype(&dc_rails_limits) limits = nullptr;
+    decltype(&dc_rails_initial_get) initial_get = nullptr;
+    decltype(&dc_rails_initial_set) initial_set = nullptr;
+    // Unset: raises are not tracked across a crash (tests, tools and headless runs).
+    std::shared_ptr<HeadroomMarkers> markers;
 };
 struct TuningResult { bool ok = false; bool may_have_changed = false; std::string message; };
 enum class HeadroomApplyOutcome { unverified, skipped_before_writer, no_set_issued, already_sufficient, request_verified };
@@ -48,6 +54,7 @@ struct TuningState {
     uint32_t domain = 0, voltage_uv = 0;
     // Last apply on this open handle. Release and Undo only change current ownership.
     std::shared_ptr<const HeadroomApplyEvidence> last_headroom_apply;
+    HeadroomMarkerStatus marker;
     bool maintenance_needed() const { return owned || headroom || recovery; }
 };
 // Writes that can move a held V/F point or its voltage headroom (boost, core and
@@ -72,11 +79,18 @@ public:
     // Python restore_raised_limits_now: takes this session's headroom raise off
     // on the user's request, with one bounded retry; a hold stays in force.
     TuningResult restore_raised();
-    TuningState state() const { return state_; }
+    // After a rail read: what a marker left for this card means. True when it changed the captured
+    // starting limits, which another running window's raise had been taken for.
+    bool check_marker();
+    // The user's answer to an earlier session's raise that is still on the card: leave it.
+    TuningResult keep_raised();
+    TuningState state() const { auto state = state_; state.marker = watch_.status; return state; }
 private:
     bool identity_ok();
     bool record(dc_rails_hold_record& out);
     bool restore_headroom(std::string& why, std::string* restored = nullptr);
+    bool adopt_foreign_priors();
     TuningApi api_; dc_gpu* gpu_; dc_gpu_identity identity_; TuningState state_{};
+    HeadroomWatch watch_;
 };
 }

@@ -2,8 +2,9 @@ cmake_minimum_required(VERSION 3.16)
 cmake_policy(SET CMP0091 NEW)  # MSVC runtime library selection below
 project(drutacore LANGUAGES C CXX)
 
-# Druta native core: one shared library (drutacore.dll / libdrutacore.so) with
-# a C ABI, built for every Windows from XP up and for Linux (tests only).
+# Druta native core: a static library with a C ABI, built for every Windows from
+# XP up and for Linux (tests only). DRUTA_BUILD_UI adds the desktop application,
+# one executable that contains the core.
 #
 #   Linux, sanitized, for the test suite:   cmake -S native -B native/build/linux-asan -DDRUTA_SANITIZE=ON
 #   Windows x64 from Linux (MinGW-w64):      -DCMAKE_TOOLCHAIN_FILE=native/cmake/mingw-x86_64.cmake
@@ -33,6 +34,15 @@ set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE RelWithDebInfo CACHE STRING "" FORCE)
+endif()
+if(MSVC)
+  # Release is built for size, for the core and the application alike: /O1 takes
+  # 18% off druta-ui.exe and adds about 0.01 ms to the CPU time of a frame.
+  # Tried without a worthwhile gain: /Gw, /Zc:inline, /OPT:ICF=5 (0), /GL with
+  # /LTCG (1%). RTTI stays on: clock_effect_verify.cpp uses dynamic_cast.
+  foreach(language C CXX)
+    string(REGEX REPLACE "/O2( /Ob2)?" "/O1" CMAKE_${language}_FLAGS_RELEASE "${CMAKE_${language}_FLAGS_RELEASE}")
+  endforeach()
 endif()
 
 option(DRUTA_SANITIZE "Build with AddressSanitizer and UndefinedBehaviorSanitizer (Linux/clang/gcc)" OFF)
@@ -182,8 +192,8 @@ endif()
 target_include_directories(drutacore_impl PUBLIC include src)
 target_link_libraries(drutacore_impl PUBLIC druta_options)
 
-# ---- drutacore (the C ABI shared library) ------------------------------------------------------
-add_library(drutacore SHARED
+# ---- drutacore (the C ABI) ---------------------------------------------------------------------
+add_library(drutacore STATIC
   src/core/abi.cpp
   src/core/abi_i2c.cpp
   src/core/abi_clkdom.cpp
@@ -206,13 +216,8 @@ add_library(drutacore SHARED
   src/core/abi_transport.cpp
   src/core/abi_vfplan.cpp
 )
-target_compile_definitions(drutacore PRIVATE DRUTACORE_BUILDING=1)
+target_include_directories(drutacore PUBLIC include)
 target_link_libraries(drutacore PRIVATE drutacore_impl)
-set_target_properties(drutacore PROPERTIES PREFIX "" OUTPUT_NAME "drutacore")
-druta_windows_binary(drutacore)
-if(NOT WIN32)
-  set_target_properties(drutacore PROPERTIES PREFIX "lib")
-endif()
 
 # ---- druta-probe (Windows only: read-only capability report) -----------------------------------
 if(WIN32)
@@ -220,14 +225,14 @@ if(WIN32)
   target_link_libraries(druta-probe PRIVATE drutacore_impl)
   druta_windows_binary(druta-probe)
   if(DRUTA_LEGACY_X64)
-    druta_legacy_x64_binary(drutacore WINDOWS)
     druta_legacy_x64_binary(druta-probe CONSOLE)
   endif()
 endif()
 
 # ---- tests (Linux and Windows hosts) -----------------------------------------------------------
 enable_testing()
-add_executable(drutacore-selftest src/core/selftest.cpp)
+# Contains every object of the C ABI, so that its import audit covers the whole core.
+add_executable(drutacore-selftest src/core/selftest.cpp $<TARGET_OBJECTS:drutacore>)
 target_link_libraries(drutacore-selftest PRIVATE drutacore_impl)
 druta_windows_binary(drutacore-selftest)
 add_test(NAME drutacore-selftest COMMAND drutacore-selftest)

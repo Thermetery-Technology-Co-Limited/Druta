@@ -8,9 +8,9 @@ namespace {
 std::string ascii(const wchar_t* value) {std::string out;for(;*value;++value){if(*value<0||*value>127)return {};out.push_back(static_cast<char>(*value));}return out;}
 }
 int wmain(int argc,wchar_t** argv) {
-    if(argc!=4){std::puts("Usage: voltage-read-check CORE_DLL PCI_SLOT EXPECTED_UUID");return 2;}
-    const auto slot=ascii(argv[2]),uuid=ascii(argv[3]);
-    auto backend=create_core_backend(argv[1]);std::string error;
+    if(argc!=3){std::puts("Usage: voltage-read-check PCI_SLOT EXPECTED_UUID");return 2;}
+    const auto slot=ascii(argv[1]),uuid=ascii(argv[2]);
+    auto backend=create_core_backend();std::string error;
     if(slot.empty()||uuid.empty()||!backend->open(slot,error)){std::printf("Open failed: %s\n",error.c_str());return 2;}
     const auto initial=backend->read(false);
     if(!initial.connected||initial.identity.slot!=slot||initial.identity.uuid!=uuid){std::puts("Expected adapter identity mismatch");return 2;}

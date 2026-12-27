@@ -119,14 +119,14 @@ void pages(Presentation presentation){
 void classic_hierarchy(){
     ViewState state;state.preview=false;state.page=Page::advanced;state.presentation=Presentation::classic;
     auto live=std::make_shared<SessionSnapshot>();live->generation=1;live->selected_slot="0000:41:00.0";
-    live->data.connected=true;std::strcpy(live->data.identity.uuid,"GPU-hierarchy");state.live=live;
+    live->data.connected=true;std::strcpy(live->data.identity.uuid,"GPU-hierarchy");state.live=live;state.draw_overrides=[]{};
     auto text=frame(state);auto* w=advanced_window(Presentation::classic);
     check(w!=nullptr,"classic Advanced window exists");if(!w)return;
     w->StateStorage.Clear();text=frame(state);  // forget headers the earlier page test opened
     const char* sections[]={"Power policies","Registry / BIOS overrides","Live voltage controls","Live power-saving & PCIe","Diagnostics"};
     const std::vector<std::vector<const char*>> subs{
         {"Power-policy feedback adjustment"},
-        {"Pascal clock ceilings and ratios","Power relationship weights","DIFR configured state"},
+        {"Pascal clock ceilings and ratios","Power relationship weights","BIOS fields and driver settings"},
         {"Runtime voltage-request control","Runtime VF policy control","Voltage policy offsets","Live voltage rail requests",
          "Live REL equation bounds","Live voltage constants","Voltage switch-delay requests","Undo, recovery and profiles"},
         {"Live engine-level power gating (ELPG)","Individual engine power gating","Live idle thresholds","Live adaptive power policy",

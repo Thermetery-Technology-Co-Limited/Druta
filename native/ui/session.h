@@ -110,7 +110,7 @@ public:
     std::shared_ptr<const SessionSnapshot> snapshot() const;
     void begin_shutdown();
     // Process-exit-only handoff, after a recovery helper has been launched.
-    // Drain in-flight work, then retain backend/DLL until OS teardown without
+    // Drain in-flight work, then retain the backend until OS teardown without
     // issuing restoration writes. This Session cannot be reused afterward.
     void begin_device_restart_shutdown();
     bool finished() const;

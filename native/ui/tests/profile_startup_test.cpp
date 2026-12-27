@@ -108,7 +108,8 @@ static void validate_task_xml() {
     CHECK(SUCCEEDED(scheduler->Connect(empty,empty,empty,empty)));
     ITaskDefinition* definition = nullptr;
     CHECK(SUCCEEDED(scheduler->NewTask(0,&definition)));
-    const auto xml = startup_task_xml(daily(),L"C:\\Druta & Tests\\Druta.exe",L"C:\\Druta & Tests\\drutacore.dll",L"S-1-5-21-123-456-789-1001");
+    const auto xml = startup_task_xml(daily(),L"C:\\Druta & Tests\\Druta.exe",L"S-1-5-21-123-456-789-1001");
+    CHECK(xml.find(L"<Arguments>--startup-profile</Arguments>") != std::wstring::npos);
     BSTR text = SysAllocString(xml.c_str());
     const HRESULT parsed = definition->put_XmlText(text);
     if (FAILED(parsed)) std::fprintf(stderr,"Task XML HRESULT %08lX\n",static_cast<unsigned long>(parsed));

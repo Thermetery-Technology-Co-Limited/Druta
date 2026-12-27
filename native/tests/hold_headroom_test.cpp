@@ -185,7 +185,7 @@ struct Hook {
     static std::int32_t DC_CALL call(void* self, const dc_rails_hold_record* planned, char* error, std::size_t room) {
         std::string why;
         const i32 out = static_cast<Hook*>(self)->answer(*planned, why);
-        why.copy(error, room - 1);
+        error[why.copy(error, room - 1)] = '\0';
         return out;
     }
 };

@@ -5,6 +5,7 @@
 #include "ui_view.h"
 #include "session.h"
 #include "i2c_catalog.h"
+#include "nct3933_board.h"
 #include "classic_layout.h"
 #include <imgui.h>
 #include <algorithm>
@@ -12,6 +13,8 @@
 #include <cstdio>
 namespace druta::ui {
 namespace {
+std::filesystem::path nct_display_file;
+std::string nct_display_error;
 bool ready(const ViewState& state) { return state.live && state.live->data.connected && !state.live->busy && !state.live->opening; }
 bool idle(const ViewState& state) { return state.live && !state.live->busy && !state.live->opening; }
 void flash_gate_attempt(ViewState& state,bool gated) {
@@ -29,6 +32,14 @@ Command command(const ViewState& state, Command::Operation op, double value = 0)
 }
 void queue(ViewState& state, Command::Operation op, double value = 0) { state.commands.push_back(command(state,op,value)); }
 bool same_route(const I2cRoute& a,const I2cRoute& b) { return a.port==b.port && a.addr7==b.addr7; }
+// Runs `use` for a selected NCT3933U with a place to remember its display choice.
+template<class F> void with_nct_display(const ViewState& state,F use) {
+    const auto& data=state.live->data.i2c;
+    if (state.preview || nct_display_file.empty() || data.family!=I2cFamily::nct3933 || !data.selected) return;
+    nct_display_error.clear();
+    try { use(Nct3933Board{state.live->data.identity.uuid,data.selected->port,data.selected->addr7}); }
+    catch (const std::exception& error) { nct_display_error=error.what(); }
+}
 void observe(ViewState& state,const I2cViewData& data) {
     if (!state.i2c_draft_initialized || state.i2c_draft_generation!=state.live->generation ||
         state.i2c_draft_selection_revision!=data.selection_revision) {
@@ -36,6 +47,9 @@ void observe(ViewState& state,const I2cViewData& data) {
         state.i2c_draft_generation=state.live->generation;
         state.i2c_draft_selection_revision=data.selection_revision;
         state.i2c_draft_initialized=true; state.i2c_target_mv=1100; state.i2c_nct_mapping=0;
+        with_nct_display(state,[&](const Nct3933Board& board) {
+            state.i2c_nct_mapping=static_cast<int>(load_nct3933_display(nct_display_file,board));
+        });
     }
     // A partial or failed explicit read must not erase established rows or edits.
     for (auto& old : state.i2c_field_cache) old.stale=true;
@@ -90,11 +104,15 @@ void draw_nct_mapping(ViewState& state) {
         fresh=fresh && found!=state.i2c_field_cache.end() && !found->stale && found->value && found->step && found->minimum && found->maximum;
     }
     ImGui::BeginDisabled(!ready(state) || !fresh); ImGui::SetNextItemWidth(360);
-    ImGui::Combo(tr("Output mapping"),&state.i2c_nct_mapping,modes,2);
+    if (ImGui::Combo(tr("Output mapping"),&state.i2c_nct_mapping,modes,2))
+        with_nct_display(state,[&](const Nct3933Board& board) {
+            save_nct3933_display(nct_display_file,board,static_cast<Nct3933Display>(state.i2c_nct_mapping));
+        });
     ImGui::EndDisabled();
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         ImGui::SetTooltip(tr("Use the mV mapping only for verified board wiring:\nOUT3 GPU, OUT1 memory, OUT2 PEX/PLL.\n-10 µA gives +10 mV GPU/memory or +66 mV PEX/PLL."));
-    ImGui::TextWrapped(tr("Select mV only after confirming this board's wiring and gains with a meter. This display choice applies to this connection."));
+    ImGui::TextWrapped(tr("Select mV only after confirming this board's wiring and gains with a meter. Druta remembers this display choice for this card and controller."));
+    if (!nct_display_error.empty()) ImGui::TextWrapped(tr("The display choice could not be loaded or saved: %s"),nct_display_error.c_str());
     if (!fresh) ImGui::TextDisabled(tr("Read settings before changing output units."));
     if (state.i2c_nct_mapping)
         ImGui::TextWrapped(tr("Positive mV raises voltage; negative mV lowers it. GPU/memory: 10 mV per 10 µA; PEX/PLL: 66 mV per 10 µA, with reversed sign. Configured offsets, not live rail voltages."));
@@ -333,6 +351,7 @@ void draw_i2c_gate(ViewState& state) {
     ImGui::EndDisabled();
     if (flashing) ImGui::PopStyleColor(2);
 }
+void set_nct3933_display_file(std::filesystem::path file) { nct_display_file=std::move(file); }
 void draw_i2c_panel(ViewState& state) {
     ImGui::PushID("i2c-controller");
     if (!state.live) { ImGui::TextDisabled(tr("I2C transport unavailable")); ImGui::PopID(); return; }

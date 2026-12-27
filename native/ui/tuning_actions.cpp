@@ -75,7 +75,8 @@ MaxItPlan discover_max_it(const LiveData& live, const dc_fan_state& fans, const 
         plan.reason = "The interface to hold and release a V/F point is unavailable.";
     return plan;
 }
-TuningActions::TuningActions(TuningApi api, dc_gpu* gpu, const dc_gpu_identity& identity) : api_(api), gpu_(gpu), identity_(identity) {}
+TuningActions::TuningActions(TuningApi api, dc_gpu* gpu, const dc_gpu_identity& identity)
+    : api_(std::move(api)), gpu_(gpu), identity_(identity), watch_(api_.markers, identity.uuid) {}
 CurvePlan TuningActions::prepare_max(const PlannerApi& api, CurvePlanRequest request, bool step_measured) const {
     request.kind = CurvePlanKind::ramp;
     // The released action used the planner's fallback when NVML did not measure
@@ -84,7 +85,41 @@ CurvePlan TuningActions::prepare_max(const PlannerApi& api, CurvePlanRequest req
     return plan_curve(api, request);
 }
 bool TuningActions::identity_ok() { dc_gpu_identity id{}; id.size = sizeof(id); return api_.identity && api_.identity(gpu_, &id) == DC_OK && same(identity_, id); }
-bool TuningActions::record(dc_rails_hold_record& out) { out = {}; out.size = sizeof(out); return api_.headroom_record && api_.headroom_record(gpu_, &out) == DC_OK; }
+bool TuningActions::record(dc_rails_hold_record& out) {
+    out = {}; out.size = sizeof(out);
+    if (!api_.headroom_record || api_.headroom_record(gpu_, &out) != DC_OK) return false;
+    watch_.mirror(out.present ? std::optional<HeadroomRaise>(headroom_raise(out)) : std::nullopt);
+    return true;
+}
+bool TuningActions::check_marker() {
+    watch_.check([&](dc_rails_limit_set& limits) { return api_.limits && api_.limits(gpu_, &limits) == DC_OK; });
+    return watch_.status.state == HeadroomMarkerStatus::State::foreign && adopt_foreign_priors();
+}
+bool TuningActions::adopt_foreign_priors() {
+    const auto& raise = watch_.status.raise;
+    if (!api_.initial_get || !api_.initial_set || !api_.lock || !api_.unlock || raise.rail < 0 || raise.rail >= DC_RAILS_COUNT ||
+        api_.lock(gpu_) != DC_OK) return false;
+    Unlock unlock{api_, gpu_};
+    const auto rail = static_cast<int32_t>(raise.rail);
+    int32_t has = 0, replaced = 0, values[DC_RAILS_LIMIT_FIELDS]{};
+    if (api_.initial_get(gpu_, rail, &has, values) != DC_OK || !has) return false;
+    HeadroomRaise adopted;
+    for (uint32_t i = 0; i < DC_RAILS_LIMIT_FIELDS; ++i) {
+        const auto prior = raise.without(rail, i, values[i]);
+        if (prior == values[i]) continue;
+        values[i] = static_cast<int32_t>(prior);
+        adopted.written_uv[i] = prior;
+    }
+    if (adopted.fields().empty() || api_.initial_set(gpu_, rail, values, &replaced) != DC_OK) return false;
+    watch_.status.adopted = adopted.fields();
+    return true;
+}
+TuningResult TuningActions::keep_raised() {
+    if (watch_.status.state != HeadroomMarkerStatus::State::raised) return {true, false, "headroom: no raised limits are waiting for an answer"};
+    watch_.keep();
+    return {true, false, "headroom: kept the raised limits as they are. 'Restart GPU device (PnP)' in the Device menu may clear "
+                         "them later (tested on one card so far)."};
+}
 bool TuningActions::restore_headroom(std::string& why, std::string* restored) {
     if (!api_.headroom_record && !state_.headroom) return true;
     dc_rails_hold_record before{}; if (!record(before)) { why = "Headroom record unreadable"; return false; }
@@ -135,16 +170,24 @@ TuningResult TuningActions::hold(uint32_t domain, uint32_t voltage_uv, bool head
         evidence->target_uv = voltage_uv;
         evidence->margin_mv = margin_mv;
         state_.last_headroom_apply = evidence;
-        if (!api_.headroom_record || !api_.headroom_apply || !api_.headroom_restore || !api_.headroom_live || !api_.headroom_overwritten) {
+        const bool interfaces = api_.headroom_record && api_.headroom_apply && api_.headroom_restore && api_.headroom_live && api_.headroom_overwritten;
+        if (const auto withheld = interfaces ? watch_.blocker() : std::string("Headroom interfaces unavailable"); !withheld.empty()) {
             evidence->outcome = HeadroomApplyOutcome::skipped_before_writer;
-            evidence->detail = "Headroom interfaces unavailable";
+            evidence->detail = withheld;
             result.ok = allow_skipped_headroom;
-            result.message = allow_skipped_headroom ? "V/F hold confirmed. Optional headroom skipped: " + evidence->detail
-                                                    : "Hold confirmed; headroom interfaces unavailable";
+            result.message = (allow_skipped_headroom ? "V/F hold confirmed. Optional headroom skipped: " : "Hold confirmed; ") + withheld;
             return result;
         }
         state_.headroom = true; dc_rails_hold_outcome raised{}; raised.size = sizeof(raised); dc_rails_setter_writes writes{}; writes.size = sizeof(writes);
-        auto s = api_.headroom_apply(gpu_, voltage_uv / 1000.0, margin_mv, 0, 0, xoc ? 1 : 0, nullptr, nullptr, &raised, &writes);
+        // A marker must be on disk before the limits move; without one the core refuses the raise.
+        const auto before_write = [](void* watch, const dc_rails_hold_record* planned, char*, size_t) noexcept -> int32_t {
+            try {
+                if (static_cast<HeadroomWatch*>(watch)->before_raise(headroom_raise(*planned))) return DC_RAILS_HOLD_HOOK_PROCEED;
+            } catch (...) {}
+            return DC_RAILS_HOLD_HOOK_FALSE;
+        };
+        auto s = api_.headroom_apply(gpu_, voltage_uv / 1000.0, margin_mv, 0, 0, xoc ? 1 : 0, before_write, &watch_, &raised, &writes);
+        const auto marker_problem = watch_.status.problem;
         if (s == DC_OK) {
             const auto* end = static_cast<const char*>(std::memchr(raised.message, 0, sizeof(raised.message)));
             if (end) evidence->detail.assign(raised.message, static_cast<size_t>(end - raised.message));
@@ -169,6 +212,7 @@ TuningResult TuningActions::hold(uint32_t domain, uint32_t voltage_uv, bool head
         }
         if (s != DC_OK || raised.ok != DC_RAILS_HOLD_OK) {
             result.message=raised.message[0] ? raised.message : "Hold confirmed; headroom not confirmed";
+            if (!marker_problem.empty()) result.message += ". " + marker_problem;
             const bool undispatched=s==DC_OK && raised.ok==DC_RAILS_HOLD_FAILED && !raised.aborted && !raised.key_error &&
                 raised.reserved==DC_RAILS_HOLD_WRITER_ISSUED_NO_SET && r.present==0 &&
                 writes.calls==1 && writes.attributes==1 && writes.last_attributes==1 &&

@@ -500,9 +500,7 @@ class Client final : public IBackend {
         if(!timing_cuda_) {
             wchar_t filename[32768]{};const auto count=GetModuleFileNameW(nullptr,filename,32768);
             if(!count||count>=32768){result.message="Could not locate the timing CUDA worker";return result;}
-            std::wstring path(filename,count);const auto slash=path.find_last_of(L"\\/");
-            if(slash==std::wstring::npos){result.message="Timing CUDA worker requires an absolute path";return result;}
-            timing_cuda_=make_timing_cuda_process(path.substr(0,slash+1)+L"druta-ui-timing-cuda.exe");
+            timing_cuda_=make_timing_cuda_process(filename);
         }
         if(!timing_cuda_||timing_cuda_->pending()){result.message="Previous CUDA worker exit is unconfirmed";return result;}
         auto finish=[&]{
@@ -680,7 +678,6 @@ class Client final : public IBackend {
     bool same_curve(const dc_vf_delta_snapshot& a, const dc_vf_delta_snapshot& b) { if (a.count != b.count || a.freq_div != b.freq_div) return false; for (uint32_t i = 0; i < a.count; ++i) { bool found = false; for (uint32_t j = 0; j < b.count; ++j) if (a.deltas[i].idx == b.deltas[j].idx && a.deltas[i].delta_khz == b.deltas[j].delta_khz) { found = true; break; } if (!found) return false; } return true; }
 
 #ifdef _WIN32
-    HMODULE module_ = nullptr;
 #endif
     bool valid() const { return api_.abi_version && api_.abi_version() == DC_ABI_VERSION && api_.enumerate && api_.open && api_.close && api_.identity; }
     bool identity(dc_gpu_identity& id) {
@@ -2200,7 +2197,10 @@ class Client final : public IBackend {
             if (!in_memory && !cmd.scoped_profile) throw std::runtime_error("No explicit profile selection/document");
             if (cmd.operation == Command::Operation::save_scoped_profile) {
                 if (cmd.profile_path.empty()) throw std::runtime_error("Choose a profile path");
-                write_profile(cmd.profile_path, capture_scoped_profile(captured, cmd.scoped_profile->selection));
+                auto wanted = captured;
+                if (const auto raise = outside_raise()) for (auto& row : wanted.entries)
+                    if (row.key.kind == ScopedKey::Kind::rail) row.value = raise->without(row.key.rail, row.key.field, row.value);
+                write_profile(cmd.profile_path, capture_scoped_profile(wanted, cmd.scoped_profile->selection));
                 result.ok = true; result.message = "Selected configured rail/power requests saved; omitted controls are unchanged. Loading previews; Apply is explicit."; return result;
             }
             const auto& document=in_memory?*in_memory:cmd.scoped_profile->document;
@@ -2310,7 +2310,8 @@ class Client final : public IBackend {
             if(api_.fan_state){auto fans=std::make_unique<dc_fan_state>();fans->size=sizeof(*fans);const auto status=retry(api_.fan_state,gpu_,fans.get());if(status==DC_OK&&fans->count){try{auto captured=capture_fan_profile(*id,*fans);doc["fan_control_state"]=captured["fan_control_state"];doc["fan_pct"]=fans->fans[0].level;bool uniform=true;for(uint32_t i=1;i<fans->count;++i)uniform=uniform&&fans->fans[i].manual==fans->fans[0].manual;if(uniform)doc["fan_manual"]=fans->fans[0].manual!=0;}catch(const std::exception& e){missing(std::string("Fan policy NOT captured (")+e.what()+")");}}else if(status==DC_E_FAILED||(has_caps&&(caps->present&(DC_C_FAN_MIN|DC_C_FAN_MAX))))missing("Fan policy NOT captured");}
             if(api_.boost){int32_t value=0;if(retry(api_.boost,gpu_,&value)==DC_OK&&value>=0&&value<=100)doc["volt_boost_pct"]=value;}
             constexpr const char* rail_names[]={"reliability","alt_reliability","overvoltage","vmin"};dc_rails_limit_set limits{};limits.size=sizeof(limits);const bool limits_ok=retry(api_.rails.limits,gpu_,&limits)==DC_OK&&limits.size==sizeof(limits)&&!(limits.present&~3u);dc_rails_hold_record hold{};hold.size=sizeof(hold);const auto hold_reader=api_.rails.hold?api_.rails.hold:api_.tuning.headroom_record;const bool hold_ok=retry(hold_reader,gpu_,&hold)==DC_OK&&hold.size==sizeof(hold)&&(hold.present==0||(hold.present==1&&hold.rail>=0&&hold.rail<2));
-            for(int rail=0;rail<2;++rail){uint32_t fields=0;if(!api_.rails.fields||retry(api_.rails.fields,gpu_,rail,&fields)!=DC_OK||fields!=4)continue;if(!limits_ok||!(limits.present&(1u<<rail))||!limits.rails[rail].has_base){missing("Per-rail limits NOT captured (rail "+std::to_string(rail)+")");continue;}if((hold_reader&&!hold_ok)||(!hold_reader&&tuning_&&tuning_->state().headroom)){missing("Per-rail user requests NOT captured (headroom record unreadable)");continue;}ProfileJson raw=ProfileJson::object(),absolute=ProfileJson::object();bool valid=true;for(uint32_t f=0;f<4;++f){const auto& r=limits.rails[rail];const double n=r.fields[f]*1000;const auto rounded=std::nearbyint(n);if(!std::isfinite(n)||rounded<INT32_MIN||rounded>INT32_MAX||std::abs(n-rounded)>0.000001||!std::isfinite(r.base[f])){valid=false;break;}int32_t value=static_cast<int32_t>(rounded);if(hold_ok&&hold.present&&hold.rail==rail&&hold.has_written[f]&&hold.has_prior[f]&&value==hold.written_uv[f])value=hold.prior_uv[f];raw[rail_names[f]]=value;absolute[rail_names[f]]=r.base[f]+double(value)/1000;}if(valid){doc["rail_limits_uv"][std::to_string(rail)]=std::move(raw);doc["rail_limits_mv"][std::to_string(rail)]=std::move(absolute);}else missing("Per-rail limits NOT captured (invalid signed request)");}
+            const auto other_raise=outside_raise();
+            for(int rail=0;rail<2;++rail){uint32_t fields=0;if(!api_.rails.fields||retry(api_.rails.fields,gpu_,rail,&fields)!=DC_OK||fields!=4)continue;if(!limits_ok||!(limits.present&(1u<<rail))||!limits.rails[rail].has_base){missing("Per-rail limits NOT captured (rail "+std::to_string(rail)+")");continue;}if((hold_reader&&!hold_ok)||(!hold_reader&&tuning_&&tuning_->state().headroom)){missing("Per-rail user requests NOT captured (headroom record unreadable)");continue;}ProfileJson raw=ProfileJson::object(),absolute=ProfileJson::object();bool valid=true;for(uint32_t f=0;f<4;++f){const auto& r=limits.rails[rail];const double n=r.fields[f]*1000;const auto rounded=std::nearbyint(n);if(!std::isfinite(n)||rounded<INT32_MIN||rounded>INT32_MAX||std::abs(n-rounded)>0.000001||!std::isfinite(r.base[f])){valid=false;break;}int32_t value=static_cast<int32_t>(rounded);if(hold_ok&&hold.present&&hold.rail==rail&&hold.has_written[f]&&hold.has_prior[f]&&value==hold.written_uv[f])value=hold.prior_uv[f];if(other_raise)value=static_cast<int32_t>(other_raise->without(rail,f,value));raw[rail_names[f]]=value;absolute[rail_names[f]]=r.base[f]+double(value)/1000;}if(valid){doc["rail_limits_uv"][std::to_string(rail)]=std::move(raw);doc["rail_limits_mv"][std::to_string(rail)]=std::move(absolute);}else missing("Per-rail limits NOT captured (invalid signed request)");}
             auto domain_requests=std::make_unique<dc_clkdom_requests>();domain_requests->size=sizeof(*domain_requests);const bool requests_ok=retry(api_.clkdom_requests,gpu_,domain_requests.get())==DC_OK&&domain_requests->size==sizeof(*domain_requests)&&domain_requests->count<=DC_CLKDOM_SLOTS;
             std::set<uint32_t> controls;if(api_.clkdom_controls){uint32_t selected[DC_CLKDOM_SLOTS]{};size_t n=0;if(retry(api_.clkdom_controls,gpu_,selected,static_cast<size_t>(DC_CLKDOM_SLOTS),&n)==DC_OK&&n<=DC_CLKDOM_SLOTS){for(size_t i=0;i<n;++i)if(selected[i]<32&&selected[i]!=0)controls.insert(selected[i]);}else missing("Clock-domain selection NOT captured");}
             if(api_.clkdom_domains&&api_.clkdom_offered){uint32_t selected[DC_CLKDOM_SLOTS]{};size_t n=0;if(retry(api_.clkdom_domains,gpu_,selected,static_cast<size_t>(DC_CLKDOM_SLOTS),&n)==DC_OK&&n<=DC_CLKDOM_SLOTS&&std::find(selected,selected+n,2u)!=selected+n&&api_.clkdom_offered(gpu_,2))controls.insert(2);}
@@ -3127,6 +3128,15 @@ class Client final : public IBackend {
         if (cmd.operation==Op::undo) return !undo_.empty() && hold_compatible_undo(undo_.back());
         return cmd.operation==Op::load_profile || cmd.operation==Op::apply_scoped_profile || cmd.operation==Op::apply_catalog_profile;
     }
+    // Limits raised by another window's hold or left by a crashed one are nobody's choice:
+    // profiles take the values from before.
+    std::optional<HeadroomRaise> outside_raise() {
+        if (!tuning_) return {};
+        tuning_->check_marker();
+        const auto state=tuning_->state();
+        const auto* raise=state.marker.outside();
+        return raise ? std::optional<HeadroomRaise>(*raise) : std::nullopt;
+    }
     ActionResult release_hold() {
         ActionResult out; out.ok=true;
         if (!tuning_ || !maintenance_needed()) { out.message="No owned V/F hold"; return out; }
@@ -3650,114 +3660,7 @@ public:
     explicit Client(CoreApi api,std::unique_ptr<TimingCudaProcess> workload={}) : api_(api),timing_cuda_(std::move(workload)) {}
     void configure_timing_capture_cancellation(std::function<bool()> cancelled) override {timing_capture_cancelled_=std::move(cancelled);}
     void configure_clock_check_cancellation(std::function<bool()> cancelled) override {clock_checks_cancelled_=std::move(cancelled);}
-#ifdef _WIN32
-    explicit Client(const std::wstring& path) {
-        api_.history=make_profile_history_sink();
-        // A fully qualified path is mandatory; never search for a same-named DLL.
-        if (path.size() < 3 || !((path[1] == L':' && (path[2] == L'\\' || path[2] == L'/')) || (path[0] == L'\\' && path[1] == L'\\'))) return;
-        module_ = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-        if (!module_) return;
-#define LOAD(member, name) api_.member = reinterpret_cast<decltype(api_.member)>(GetProcAddress(module_, #name))
-        LOAD(power_set_nvml, dc_pl_set_nvml);
-        LOAD(power_nvml_bounds, dc_pl_nvml_bounds);
-        LOAD(power_constraints, dc_pl_nvml_constraints_read);
-        LOAD(power_read_nvml, dc_pl_read_nvml);
-        LOAD(clock_classify, dc_clock_domains_classify);
-        LOAD(public_clocks, dc_gpu_public_clock_readings);
-        LOAD(clock_measurements, dc_gpu_clkdom_measurements);
-        api_.clock_test_wait = [](unsigned ms) { Sleep(ms); };
-        LOAD(clock_retry, dc_gpu_retry_clock_capabilities);
-        LOAD(clkdom_write_capability, dc_gpu_clkdom_offset_write_capability);
-        LOAD(clkdom_known_pattern, dc_gpu_clkdom_known_offset_pattern);
-        LOAD(refresh_capabilities, dc_gpu_refresh_capabilities);
-        LOAD(rails.writer_evidence, dc_rails_writer_evidence_get);
-        LOAD(frequency.lock, dc_gpu_lock); LOAD(frequency.unlock, dc_gpu_unlock); LOAD(frequency.identity, dc_gpu_identity_get);
-        LOAD(frequency.architecture, dc_gpu_architecture); LOAD(frequency.export_address, dc_export_address);
-        LOAD(frequency.capabilities, dc_gpu_capabilities_get); LOAD(frequency.lockable_clocks, dc_gpu_lockable_clocks);
-        LOAD(frequency.clock_status, dc_gpu_clk_lock_status); LOAD(frequency.clocks_lock, dc_gpu_clocks_lock);
-        LOAD(frequency.last_lock, dc_gpu_clocks_last_lock); LOAD(frequency.clocks_reset, dc_gpu_clocks_reset);
-        LOAD(frequency.legacy_supported, dc_legacy_p0_supported); LOAD(frequency.legacy_owned, dc_legacy_p0_owned);
-        LOAD(frequency.legacy_hold, dc_legacy_p0_hold); LOAD(frequency.legacy_release, dc_legacy_p0_release);
-        LOAD(perf.identity, dc_gpu_identity_get); LOAD(perf.read_group, dc_perf_read_group);
-        LOAD(arbitration.identity, dc_gpu_identity_get); LOAD(arbitration.lock, dc_gpu_lock); LOAD(arbitration.unlock, dc_gpu_unlock);
-        LOAD(arbitration.max_words, dc_cl_max_words); LOAD(arbitration.policy_table, dc_cl_policy_table);
-        LOAD(arbitration.table_get, dc_cl_table_get); LOAD(arbitration.geometry, dc_power_arbitration_geometry);
-        LOAD(arbitration.decode, dc_power_arbitration_decode);
-        LOAD(arbitration.reset_transport, dc_rm_transport_reset);
-        LOAD(power_integral.identity, dc_gpu_identity_get); LOAD(power_integral.lock, dc_gpu_lock); LOAD(power_integral.unlock, dc_gpu_unlock);
-        LOAD(power_integral.target_bind, dc_gpu_target_bind); LOAD(power_integral.probe_architecture, dc_perf_probe_architecture);
-        LOAD(power_integral.abi, dc_cl_abi); LOAD(power_integral.rm, dc_cl_rm);
-        LOAD(power_integral.legacy_board_info, dc_cl_legacy_board_info);
-        LOAD(power_integral.legacy_feedback, dc_cl_legacy_feedback_read);
-        LOAD(power_integral.transport_reset, dc_rm_transport_reset); LOAD(power_integral.policy_mask_set, dc_cl_policy_mask_set);
-        LOAD(power_integral.decode, dc_power_arbitration_decode);
-        LOAD(voltage_policy.identity, dc_gpu_identity_get); LOAD(voltage_policy.bind, dc_gpu_target_bind);
-        LOAD(voltage_policy.architecture_supported, dc_perf_probe_architecture); LOAD(voltage_policy.transport, dc_perf_transport);
-        LOAD(voltage_policy.escape, dc_rm_escape_raw); LOAD(voltage_policy.reset_transport, dc_rm_transport_reset);
-        LOAD(voltage_policy.lock, dc_gpu_lock); LOAD(voltage_policy.unlock, dc_gpu_unlock);
-        api_.power_saving.transport=api_.voltage_policy;
-        api_.clock_gating.transport=api_.voltage_policy;
-        LOAD(clock_gating.timing_power_transport, dc_rm_power_transport);
-        api_.voltage_tables.transport=api_.voltage_policy;
-        api_.voltage_limits.transport=api_.voltage_policy;
-        LOAD(voltage_tables.rails_blocks, dc_rails_blocks); LOAD(voltage_tables.rails_state, dc_rails_state);
-        LOAD(voltage_tables.rails_deltas, dc_rails_deltas); LOAD(voltage_tables.rails_refresh, dc_rails_refresh);
-        LOAD(voltage_tables.boost, dc_gpu_voltage_boost_get); LOAD(voltage_tables.interface_present, dc_nvapi_interface_present);
-        LOAD(voltage_limits.interface_present, dc_nvapi_interface_present);
-        api_.voltage_evidence.target=api_.voltage_policy;
-        LOAD(voltage_evidence.image, dc_gpu_vbios_image_get); LOAD(clock_bind, dc_gpu_vbios_target_bind);
-        LOAD(model_inputs, dc_gpu_model_inputs_get);
-        LOAD(voltage_evidence.peers, dc_voltage_peers_read);
-        LOAD(voltage_evidence.sha256, dc_sha256_hex);
-        LOAD(board_metadata, dc_cpc_read_metadata);
-        LOAD(voltage_evidence.blocks, dc_rails_blocks);
-        LOAD(voltage_evidence.state, dc_rails_state);
-        LOAD(voltage_evidence.deltas, dc_rails_deltas);
-        LOAD(voltage_evidence.caches, dc_rails_caches_get);
-        LOAD(voltage_evidence.refresh, dc_rails_refresh);
-        LOAD(voltage_evidence.interface_present, dc_nvapi_interface_present);
-        const auto request_set=reinterpret_cast<decltype(&dc_rails_request_packet_set)>(GetProcAddress(module_,"dc_rails_request_packet_set"));
-        if (request_set) api_.voltage_tables.public_set=[request_set](dc_gpu* gpu,uint8_t* bytes,size_t length,int32_t& status,dc_error& error) {
-            return request_set(gpu,bytes,length,&status,&error);
-        };
-        LOAD(planner.hard_deflatten, dc_vfp_compute_hard_deflatten);
-        LOAD(reset_all, dc_gpu_reset_all);
-        LOAD(tuning.lock, dc_gpu_lock); LOAD(tuning.unlock, dc_gpu_unlock); LOAD(tuning.identity, dc_gpu_identity_get);
-        LOAD(tuning.vf_status, dc_gpu_vf_lock_status); LOAD(tuning.clock_status, dc_gpu_clk_lock_status);
-        LOAD(tuning.vf_set, dc_gpu_vf_lock_set); LOAD(tuning.vf_clear, dc_gpu_vf_lock_clear);
-        LOAD(tuning.recovery_pending, dc_gpu_vf_lock_recovery_pending); LOAD(tuning.recover, dc_gpu_vf_lock_recover);
-        LOAD(tuning.headroom_record, dc_rails_hold_record_get); LOAD(tuning.headroom_apply, dc_rails_hold_apply);
-        LOAD(tuning.headroom_restore, dc_rails_hold_restore); LOAD(tuning.headroom_live, dc_rails_hold_live_ok);
-        LOAD(tuning.headroom_overwritten, dc_rails_hold_overwritten); LOAD(hold_architecture, dc_rails_hold_architecture);
-        LOAD(hold_ceiling, dc_rl_hold_headroom_ceiling_mv);
-        LOAD(cpc_live_read, dc_cpc_live_read);
-        LOAD(cpc_live_state, dc_cpc_live_state_get);
-        LOAD(i2c.identity, dc_gpu_identity_get); LOAD(i2c.read, dc_i2c_read); LOAD(i2c.write, dc_i2c_write);
-        LOAD(i2c.read_bytes,dc_i2c_read_bytes); LOAD(i2c.controller_write,dc_i2c_controller_write);
-        LOAD(i2c.verify_hold.architecture,dc_gpu_architecture);
-        LOAD(i2c.verify_hold.vf_status,dc_gpu_vf_lock_status);LOAD(i2c.verify_hold.clock_status,dc_gpu_clk_lock_status);
-        LOAD(i2c.verify_hold.vf_entry,dc_gpu_vf_lock_entry_get);LOAD(i2c.verify_hold.vf_set,dc_gpu_vf_lock_set);
-        LOAD(i2c.verify_hold.vf_pending,dc_gpu_vf_lock_recovery_pending);LOAD(i2c.verify_hold.vf_recovery_get,dc_gpu_vf_lock_recovery_get);
-        LOAD(i2c.verify_hold.vf_recovery_set,dc_gpu_vf_lock_recovery_set);LOAD(i2c.verify_hold.vf_recover,dc_gpu_vf_lock_recover);
-        LOAD(i2c.verify_hold.curve,dc_gpu_vf_curve_read);LOAD(i2c.verify_hold.vcore,dc_gpu_read_vcore_mv);
-        LOAD(i2c.verify_hold.legacy_supported,dc_legacy_p0_supported);LOAD(i2c.verify_hold.legacy_owned,dc_legacy_p0_owned);
-        LOAD(i2c.verify_hold.legacy_request,dc_legacy_p0_request);LOAD(i2c.verify_hold.legacy_release,dc_legacy_p0_release);
-        LOAD(i2c.verify_hold.telemetry,dc_gpu_read_telemetry);
-        LOAD(i2c.architecture,dc_gpu_architecture); LOAD(i2c.flags,dc_gpu_clkdom_flags_get);
-        LOAD(i2c.lock, dc_gpu_lock); LOAD(i2c.unlock, dc_gpu_unlock); LOAD(i2c.clocks, dc_gpu_lockable_clocks);
-        LOAD(i2c.clamp, dc_gpu_clocks_lock); LOAD(i2c.release, dc_gpu_clocks_reset);
-        LOAD(i2c.clock_status, dc_gpu_clk_lock_status); LOAD(i2c.vf_status, dc_gpu_vf_lock_status); LOAD(i2c.telemetry, dc_gpu_read_telemetry);
-        LOAD(rails.lock, dc_gpu_lock); LOAD(rails.unlock, dc_gpu_unlock); LOAD(rails.identity, dc_gpu_identity_get); LOAD(rails.limits, dc_rails_limits); LOAD(rails.fields, dc_rails_limit_fields); LOAD(rails.profile, dc_rails_profile); LOAD(rails.initial, dc_rails_initial_get); LOAD(rails.hold, dc_rails_hold_record_get); LOAD(rails.trace_size, dc_rails_setter_trace_size); LOAD(rails.set_raw, dc_rails_set_limits_raw); LOAD(rails.reset, dc_rails_reset_limits); LOAD(rails.state, dc_rails_state); LOAD(planner.deflatten, dc_vfp_compute_deflatten); LOAD(planner.ramp, dc_vfp_compute_ramp); LOAD(planner.rephase, dc_vfp_compute_rephase); LOAD(planner.predict, dc_vfp_predict_curve); LOAD(abi_version, dc_abi_version); LOAD(enumerate, dc_enumerate_gpus); LOAD(open, dc_gpu_open); LOAD(close, dc_gpu_close); LOAD(identity, dc_gpu_identity_get);
-        LOAD(telemetry, dc_gpu_read_telemetry); LOAD(capabilities, dc_gpu_capabilities_get); LOAD(range, dc_gpu_clock_offset_range_get); LOAD(scale, dc_gpu_mem_offset_scale); LOAD(step, dc_gpu_memory_offset_step_units); LOAD(set_offset, dc_gpu_clock_offset_set);
-        LOAD(lock, dc_gpu_lock); LOAD(unlock, dc_gpu_unlock); LOAD(power_bounds, dc_pl_bounds); LOAD(power_set, dc_pl_set); LOAD(power_message, dc_pl_message_get); LOAD(current_limits, dc_cl_get_current_limits); LOAD(policy_read, dc_cl_power_policies_read); LOAD(policy_set, dc_cl_set_power_policy); LOAD(policy_message, dc_cl_policy_message_get); LOAD(pins_get, dc_cl_pins_get); LOAD(current_limit_error,dc_cl_error_get); LOAD(pins_set, dc_cl_pins_set); LOAD(envelopes, dc_request_envelopes_get); LOAD(reset_curve, dc_gpu_vf_curve_reset); LOAD(clock_step, dc_gpu_clock_step_khz); LOAD(max_rise, dc_gpu_max_rise_khz); LOAD(snapshot, dc_gpu_vf_delta_snapshot); LOAD(apply_deltas, dc_gpu_vf_deltas_apply); LOAD(fan_set, dc_gpu_fan_set); LOAD(fan_reset, dc_gpu_fan_reset); LOAD(fan_restore, dc_gpu_fan_restore); LOAD(boost_set, dc_gpu_voltage_boost_set); LOAD(fan_state, dc_gpu_fan_state_get); LOAD(fan_caps, dc_gpu_fan_capabilities_get); LOAD(boost, dc_gpu_voltage_boost_get); LOAD(clkdom_ok, dc_gpu_clkdom_ok); LOAD(clkdom_layout, dc_gpu_clkdom_layout); LOAD(clkdom_domains, dc_gpu_clkdom_domains); LOAD(clkdom_controls, dc_gpu_clkdom_controls_for_ui); LOAD(clkdom_offered, dc_gpu_clkdom_offset_slider_offered); LOAD(clkdom_label, dc_gpu_clkdom_control_label); LOAD(clkdom_requests, dc_gpu_clkdom_requests); LOAD(clkdom_set, dc_gpu_clkdom_offset_set); LOAD(clkdom_blackwell, dc_gpu_clkdom_is_blackwell); LOAD(clkdom_pairing, dc_gpu_clkdom_pairing); LOAD(rail_cap, dc_gpu_rail_offset_capability); LOAD(rail_read, dc_gpu_rail_offset_read); LOAD(rail_set, dc_gpu_rail_offset_set); LOAD(msvdd_reset, dc_gpu_msvdd_offset_reset); LOAD(msvdd_domains,dc_gpu_msvdd_domains_get); LOAD(clkdom_flags_set, dc_gpu_clkdom_flags_set); LOAD(clkdom_flags, dc_gpu_clkdom_flags_get); LOAD(curve_layout, dc_gpu_vf_layout); LOAD(curve, dc_gpu_vf_curve_read); LOAD(power, dc_pl_read); LOAD(enforced_power, dc_pl_enforced_read); LOAD(native_power, dc_pl_native_power_limit);
-#undef LOAD
-    }
-#endif
-    ~Client() override { close();
-#ifdef _WIN32
-        if (module_ && !gpu_) FreeLibrary(module_);
-#endif
-    }
+    ~Client() override { close(); }
     PlannerApi planner_api() const override { return api_.planner; }
     void configure_i2c_discovery(std::function<bool()> cancelled, std::function<void(const I2cDiscoveryProgress&)> progress, const std::wstring& cache_path) override {
         discovery_cancelled_=std::move(cancelled); discovery_progress_=std::move(progress); route_cache_path_=cache_path;
@@ -3784,7 +3687,7 @@ public:
     bool open_target(const std::string& slot,std::string& error,VoltagePolicyAvailability& failure) {
         failure=VoltagePolicyAvailability::invalid;
         close(); if (gpu_) { error="Owned control recovery must finish before changing GPU"; return false; }
-        if (!valid()) { error = "Core DLL is missing required exports or has an incompatible ABI"; return false; }
+        if (!valid()) { error = "The core interface is incomplete or incompatible"; return false; }
         if (slot.empty()) {error="Empty GPU slot";return false;}
         if (api_.open(slot.c_str(), &gpu_) != DC_OK || !gpu_) {failure=VoltagePolicyAvailability::transient;error="Could not open selected GPU";return false;}
         opened_.size = sizeof(opened_);
@@ -3972,7 +3875,7 @@ public:
         last_.reset_controls_available=api_.reset_all && api_.tuning.vf_status && api_.tuning.clock_status;
         last_.timings=std::make_shared<TimingViewData>(timing_data_);
         if (i2c_session_) last_.i2c=i2c_session_->data();
-        if (!gpu_) { last_.max_it={}; last_.max_it_available=false; last_.status = valid() ? "No GPU selected" : "Core DLL unavailable or incompatible"; clock_tick(nullptr); return last_; }
+        if (!gpu_) { last_.max_it={}; last_.max_it_available=false; last_.status = valid() ? "No GPU selected" : "The core interface is incomplete or incompatible"; clock_tick(nullptr); return last_; }
         dc_gpu_identity id{}; if (!identity(id)) { last_.original_board_power_range.reset(); last_.max_it={}; last_.max_it_available=false; last_.connected = false; last_.status = "GPU identity read failed or changed"; clock_tick(nullptr); return last_; }
         // Only the explicit capability refresh releases this adapter's cached
         // discoveries and rearms its bounded read retries.
@@ -4171,6 +4074,10 @@ public:
         if (details) {
             last_.pascal_p0_nvvdd_effective_mv.reset();
             read_rails(pascal_curve_refresh ? &last_.pascal_p0_nvvdd_effective_mv : nullptr);
+        }
+        if (tuning_) {
+            if (tuning_->check_marker()) read_rails(nullptr);
+            last_.tuning = tuning_->state();
         }
         // Python refresh_rail_live every tick; the limits listing and boost only
         // with the full read. Display only: no request or preflight uses it.
@@ -4425,6 +4332,14 @@ public:
         }
         if (cmd.operation == Command::Operation::pascal_clock_read || cmd.operation == Command::Operation::pascal_clock_prepare || cmd.operation == Command::Operation::pascal_timing_read)
             return pascal_clock_action(cmd);
+        if (cmd.operation == Command::Operation::gpu_task) {
+            if (!cmd.task || !*cmd.task || !gpu_) { result.message = "Selected GPU unavailable."; return result; }
+            try {
+                result.message = (*cmd.task)(gpu_);
+                result.ok = true;
+            } catch (const std::exception& error) { result.message = error.what(); }
+            return result;
+        }
         if (cmd.operation == Command::Operation::read_tuning_support) {
             clear_tuning_inspection();
             dc_gpu_identity before{};
@@ -4507,6 +4422,10 @@ public:
             return r;
         }
         if (cmd.operation==Command::Operation::restore_raised_limits) return restore_raised_limits();
+        if (cmd.operation==Command::Operation::keep_raised_limits && tuning_) {
+            const auto r=tuning_->keep_raised(); last_.tuning=tuning_->state();
+            ActionResult out; out.ok=r.ok; out.message=r.message; return out;
+        }
         if (cmd.operation == Command::Operation::prepare_scoped_profile || cmd.operation == Command::Operation::save_scoped_profile) return scoped_action(cmd);
         if(cmd.operation==Command::Operation::save_fan_profile)return fan_profile_action(nullptr,cmd.profile_path);
         if (cmd.operation == Command::Operation::save_curve_profile) {
@@ -4823,24 +4742,22 @@ public:
 }
 std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api) { return std::make_unique<Client>(api); }
 std::unique_ptr<IBackend> create_core_backend_for_test(CoreApi api,std::unique_ptr<TimingCudaProcess> workload) { return std::make_unique<Client>(api,std::move(workload)); }
-std::unique_ptr<IBackend> create_core_backend(const std::wstring& path) {
-#ifdef _WIN32
-    return std::make_unique<Client>(path);
-#else
-    (void)path; return std::make_unique<Client>(CoreApi{});
-#endif
+std::unique_ptr<IBackend> create_core_backend(std::shared_ptr<HeadroomMarkers> markers) {
+    auto api = core_api();
+    api.tuning.markers = std::move(markers);
+    return std::make_unique<Client>(std::move(api));
 }
-PowerWeightCapture capture_power_weights_from_core(const std::wstring& path,const std::string& slot,const std::string& uuid,bool registry,bool clock_only,bool timing,bool board_ceiling,bool feedback){
+PowerWeightCapture capture_power_weights_from_core(const std::string& slot,const std::string& uuid,bool registry,bool clock_only,bool timing,bool board_ceiling,bool feedback){
 #ifdef _WIN32
     if(slot.empty()||uuid.empty())throw VoltageEquationEvidenceError("Weight capture target is incomplete",VoltagePolicyAvailability::invalid);
-    Client client(path);std::string why;VoltagePolicyAvailability failure{};
+    Client client(core_api());std::string why;VoltagePolicyAvailability failure{};
     if(!client.open_target(slot,why,failure))throw VoltageEquationEvidenceError("Cannot open weight capture target: "+why,failure);
     auto capture=feedback?client.capture_feedback_state(registry):board_ceiling?client.capture_board_firmware(registry):client.capture_weight_state(registry,clock_only,timing);
     if(board_ceiling)capture.board_ceiling=client.read_board_ceiling();
     if(std::string(capture.adapter.slot)!=slot||std::string(capture.adapter.uuid)!=uuid)throw std::runtime_error("Weight capture adapter differs from selected target");
     const auto closed=client.prepare_close();if(!closed.ok||closed.may_have_changed)throw std::runtime_error("Read-only weight capture did not close cleanly");client.close();return capture;
 #else
-    (void)path;(void)slot;(void)uuid;(void)registry;(void)clock_only;(void)timing;throw std::runtime_error("Weight host requires Windows");
+    (void)slot;(void)uuid;(void)registry;(void)clock_only;(void)timing;throw std::runtime_error("Weight host requires Windows");
 #endif
 }
 }

@@ -8,10 +8,10 @@
 #include <string>
 using namespace druta::ui;
 int wmain(int argc,wchar_t** argv) {
-    if (argc!=3) { std::cerr<<"usage: i2c_live_check ABSOLUTE_DLL ASCII_GPU_SLOT\n"; return 1; }
-    std::wstring wide_slot=argv[2]; std::string slot;
+    if (argc!=2) { std::cerr<<"usage: i2c_live_check ASCII_GPU_SLOT\n"; return 1; }
+    std::wstring wide_slot=argv[1]; std::string slot;
     for (wchar_t ch:wide_slot) { if(ch>127) return 1; slot.push_back(static_cast<char>(ch)); }
-    auto backend=create_core_backend(argv[1]); std::string error;
+    auto backend=create_core_backend(); std::string error;
     if (!backend->open(slot,error)) { std::cerr<<error<<'\n'; return 2; }
     std::cout<<"Ready. Commands: select PORT ADDR_DECIMAL [FAMILY], scan [FAMILY], recipe ID, gate 0|1, verify, apply VALUE [FIELD], read, release, quit\n"<<std::flush;
     std::string line;

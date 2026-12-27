@@ -7,7 +7,7 @@
 #include <stdexcept>
 using namespace druta::ui;
 int failures=0;void check(bool b,const char* why){if(!b){++failures;std::printf("FAIL: %s\n",why);}}
-int main(){DeviceRecoveryRequest req;req.parent_pid=45;req.target={"0000:09:00.0",L"PCI\\VEN_10DE&DEV_ABCD\\A",L"GPU"};req.uuid="GPU-alt";req.executable=L"C:\\Druta\\druta.exe";req.core=L"C:\\Druta\\drutacore.dll";req.receipt=L"C:\\Config\\receipt.json";
+int main(){DeviceRecoveryRequest req;req.parent_pid=45;req.target={"0000:09:00.0",L"PCI\\VEN_10DE&DEV_ABCD\\A",L"GPU"};req.uuid="GPU-alt";req.executable=L"C:\\Druta\\druta.exe";req.receipt=L"C:\\Config\\receipt.json";
  const auto command=device_recovery_relaunch_command(req);check(command.find(L"--gpu")!=std::wstring::npos && command.find(L"--expect-uuid")!=std::wstring::npos && command.find(L"--recovery-result")!=std::wstring::npos && command.find(L"--profile")==std::wstring::npos && command.find(L"--apply")==std::wstring::npos,"fresh relaunch carries identity and receipt only");
  auto no_uuid=req;no_uuid.uuid.clear();check(device_recovery_relaunch_command(no_uuid).find(L"--expect-uuid")==std::wstring::npos,"UUID absent remains optional");
  int writes=0,waits=0,restarts=0,launches=0;bool writable=true,exited=true,relaunch=true,fail_restart=false;DeviceRecoveryReceipt last;

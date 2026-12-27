@@ -4,7 +4,6 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <windows.h>
 using namespace druta::ui;
 static unsigned checks=0;
 #define CHECK(x) do { ++checks; if(!(x)){std::fprintf(stderr,"%s:%d: %s\n",__FILE__,__LINE__,#x);std::abort();} }while(false)
@@ -59,7 +58,7 @@ dc_status DC_CALL decode(const dc_power_layout*,const dc_arbitration_words* info
     return DC_OK;
 }
 }
-int wmain(int argc,wchar_t** argv){
+int main(){
     current.nvapi_ok=current.nvapi_selected=1;current.nvapi_handle=19;current.nvapi_devid=44;
     std::strcpy(current.slot,"0000:09:00.0");std::strcpy(current.uuid,"GPU-alternate");
     PowerArbitrationApi api{identify,lock,unlock,max_words,table,get,geometry,decode,reset_transport};
@@ -86,21 +85,12 @@ int wmain(int argc,wchar_t** argv){
     mismatch_at=0;auto missing_api=api;missing_api.table_get=nullptr;
     PowerArbitrationService missing(missing_api,reinterpret_cast<dc_gpu*>(1),current);
     CHECK(missing.refresh().error_kind==DC_ERR_UNSUPPORTED);
-    if(argc>1) {
-        HMODULE module=LoadLibraryExW(argv[1],nullptr,LOAD_WITH_ALTERED_SEARCH_PATH);CHECK(module);
-        auto real_geometry=reinterpret_cast<decltype(api.geometry)>(GetProcAddress(module,"dc_power_arbitration_geometry"));
-        auto real_decode=reinterpret_cast<decltype(api.decode)>(GetProcAddress(module,"dc_power_arbitration_decode"));
-        CHECK(real_geometry && real_decode);
-        if(real_geometry && real_decode) {
-            real_mode=true;status_absent=false;empty_mask=false;
-            auto real_api=api;real_api.geometry=real_geometry;real_api.decode=real_decode;
-            PowerArbitrationService real(real_api,reinterpret_cast<dc_gpu*>(1),current);
-            auto full=real.refresh();CHECK(full.freshness==ArbitrationFreshness::current && full.report->policy_count==1);
-            CHECK(full.report->policies[0].available && full.report->policies[0].requested==200000 && full.report->policies[0].effective==180000);
-            status_absent=true;auto missing_status=real.refresh();CHECK(missing_status.freshness==ArbitrationFreshness::stale && missing_status.message.find("STATUS")!=std::string::npos);
-            empty_mask=true;auto no_policies=real.refresh();CHECK(no_policies.freshness==ArbitrationFreshness::current && no_policies.report->policy_count==0);
-        }
-        FreeLibrary(module);
-    }
+    real_mode=true;status_absent=false;empty_mask=false;
+    auto real_api=api;real_api.geometry=dc_power_arbitration_geometry;real_api.decode=dc_power_arbitration_decode;
+    PowerArbitrationService real(real_api,reinterpret_cast<dc_gpu*>(1),current);
+    auto full=real.refresh();CHECK(full.freshness==ArbitrationFreshness::current && full.report->policy_count==1);
+    CHECK(full.report->policies[0].available && full.report->policies[0].requested==200000 && full.report->policies[0].effective==180000);
+    status_absent=true;auto missing_status=real.refresh();CHECK(missing_status.freshness==ArbitrationFreshness::stale && missing_status.message.find("STATUS")!=std::string::npos);
+    empty_mask=true;auto no_policies=real.refresh();CHECK(no_policies.freshness==ArbitrationFreshness::current && no_policies.report->policy_count==0);
     std::printf("power_arbitration_service_test: %u checks passed\n",checks);
 }

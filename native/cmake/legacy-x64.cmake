@@ -1,5 +1,5 @@
 # The legacy package uses the same MSVC C++17 sources and static CRT as the
-# normal desktop package. Only these four shipped images link the OS fallbacks.
+# normal desktop package. Only the shipped images link the OS fallbacks.
 if(NOT MSVC OR NOT CMAKE_CXX_COMPILER_ID STREQUAL "MSVC" OR NOT MSVC_CXX_ARCHITECTURE_ID STREQUAL "x64"
    OR NOT DRUTA_BUILD_UI)
   message(FATAL_ERROR "DRUTA_LEGACY_X64 requires the x64 MSVC desktop build with DRUTA_BUILD_UI=ON")
@@ -25,17 +25,10 @@ file(ARCHIVE_EXTRACT INPUT "${_yy_zip}" DESTINATION "${_yy_dir}" PATTERNS
      "LICENSE" "${_yy_obj}" "Config/x64/5.2.3790.txt" "Config/x64/6.0.6000.txt" "Config/x64/6.1.7600.txt")
 set(DRUTA_LEGACY_OBJECT "${_yy_dir}/${_yy_obj}")
 set(DRUTA_LEGACY_EXPORT_MAP_DIR "${_yy_dir}/Config/x64")
-set(DRUTA_LEGACY_LICENSE "${_yy_dir}/LICENSE")
 
 function(druta_legacy_x64_binary target subsystem)
   # link.exe resolves the runtime's import pointers from this object before
-  # searching Win32 import libraries. Use the upstream entry point for the
-  # dynamically loaded DLL so thread-local storage is initialized on XP x64.
+  # searching Win32 import libraries.
   target_sources(${target} PRIVATE "${DRUTA_LEGACY_OBJECT}")
   target_link_options(${target} PRIVATE /SUBSYSTEM:${subsystem},5.02)
-  get_target_property(kind ${target} TYPE)
-  if(kind STREQUAL "SHARED_LIBRARY")
-    target_link_options(${target} PRIVATE /ENTRY:DllMainCRTStartupForYY_Thunks
-      /alternatename:YY_ThunksOriginalDllMainCRTStartup=_DllMainCRTStartup)
-  endif()
 endfunction()
