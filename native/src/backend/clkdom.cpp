@@ -43,7 +43,11 @@ const std::map<std::uint32_t, std::string> kAmpereControls = {{1, "Crossbar"}, {
                                                               {5, "Video"}, {9, "HOST?"}};
 const std::map<std::uint32_t, std::string> kAdaControls = {{1, "Crossbar"}, {2, "Memory"}, {3, "SYS"},
                                                            {5, "Video"}, {9, "HOST?"}};
-const std::map<std::uint32_t, std::string> kBlackwellControls = {{1, "XBAR"}, {2, "MEM"}, {3, "SYSCLK"}, {4, "VIDEO"}};
+// CLK_DOMAINS INFO (0x20809019) on an RTX 5090 gives each control its API clock-domain bit: 0 GPC, 1 XBAR, 2 MCLK, 3 SYS,
+// 4 NVD, 5 PWR, 6 PCIEGEN, 7 DISP, 8 HUB, and no HOST. The offset range it lists for HUB is 0, so that row needs the
+// P0 check first.
+const std::map<std::uint32_t, std::string> kBlackwellControls = {{1, "XBAR"}, {2, "MEM"}, {3, "SYSCLK"}, {4, "VIDEO"},
+                                                                 {8, "HUB"}};
 // Logical-to-wire signs for the Blackwell controls (the UI sign is the wire sign).
 const std::map<std::uint32_t, std::int32_t> kBlackwellPolarity = {{1, 1}, {3, 1}, {4, 1}};
 // Which PRIVATE domain each CONTROL moves, per architecture; measured, never inferred from a name.
@@ -636,6 +640,7 @@ RailOffsetCapability ClkDom::rail_offset_capability(std::int64_t rail, std::opti
     understood_set.insert(0);
     // HUB is named only for its frequency row; no rail request was ever tried there.
     if (telemetry_.arch() == kArchTuring) understood_set.erase(4);
+    if (telemetry_.arch() == kArchBlackwell) understood_set.erase(8);
     std::vector<std::uint32_t> candidates;
     if (domain) {
         candidates.push_back(static_cast<std::uint32_t>(*domain));

@@ -140,7 +140,7 @@ TEST(clkdom_layout_follows_the_architecture) {
     } rows[] = {
         {4, "turing", 0x10C, {0, 1, 2, 3, 5, 9}}, {6, "turing", 0x10C, {0, 1, 2, 3, 4, 5, 9}},
         {7, "turing", 0x10C, {1, 2, 3, 5, 9}},    {8, "turing", 0x10C, {1, 2, 3, 5, 9}},
-        {10, "blackwell", 0x114, {1, 2, 3, 4}},
+        {10, "blackwell", 0x114, {1, 2, 3, 4, 8}},
     };
     for (const auto& row : rows) {
         Bench bench(row.architecture);

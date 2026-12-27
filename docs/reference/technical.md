@@ -142,7 +142,8 @@ with the clock pinned:
 | 3 | SYS | SYS | SYS | SYS |
 | 4 | no effect | | no effect | VIDEO |
 | 5 | VIDEO | VIDEO | VIDEO | |
-| 6, 7, 8 | no effect | | no effect | |
+| 6, 7 | no effect | | no effect | |
+| 8 | no effect | | no effect | HUB, no effect |
 | 9 | HOST, coarser step | HOST | HOST | |
 
 Control 9 used to be called LTC here. NVIDIA's open
@@ -152,8 +153,14 @@ HUB, NVD, PWR, DISP, PCIEGEN and HOST as 0 to 9, which agrees with every control
 above. That driver has no separate L2 cache clock. Its API domain bits put HUB at 3 and
 HOST at 5, the private domains shown as HUBCLK and HOSTCLK.
 
-Control 4 (HUB) runs at a fixed frequency in that table. Druta shows it on Turing, but
-the row stays locked until the check at P0 sees a clock follow it.
+On Blackwell the driver answers directly: `CLK_DOMAINS` INFO (`0x20809019`) holds the API
+domain bit of every control. An RTX 5090 with 617.42 lists 0 to 8 as GPC, XBAR, MCLK, SYS,
+NVD, PWR, PCIEGEN, DISP and HUB. It has no HOST control and reports no clock in private
+domain 5.
+
+HUB (control 4 on Turing, 8 on Blackwell) runs at a fixed frequency in the TU104 table, and
+the RTX 5090 lists an offset range of 0 for it. Druta shows the row, but it stays locked
+until the check at P0 sees a clock follow it.
 
 On the RTX 4080 SUPER only the programmed clocks showed the change. On the RTX 3070 Ti
 control 1 moved private domains 1, 2, 5 and 21 together. This is

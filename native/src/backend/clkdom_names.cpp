@@ -66,6 +66,7 @@ constexpr GradedName kPascalNames[] = {{16, "XBAR2CLK", kGradeLikely}, {17, "SYS
 constexpr GradedName kBlackwellNames[] = {
     {0, "GPC", kGradeConfirmed}, {4, "MEM", kGradeConfirmed},  {1, "XBAR", kGradeConfirmed},
     {2, "SYSCLK", kGradeLikely}, {21, "VIDEO", kGradeConfirmed}, {31, "PCIe link gen", kGradeLikely},
+    {3, "HUBCLK", kGradeLikely},  // API clock-domain bit 3, as on TU102
 };
 
 // RTX 3070 Ti beside GPU-Z 2.71.
