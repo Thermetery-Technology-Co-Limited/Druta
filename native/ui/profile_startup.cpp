@@ -209,8 +209,9 @@ std::string startup_profile_reason(const ProfileDescription& d, const std::strin
     // counterparts. Controller presets may require maintenance while hidden.
     bool manual = d.scope == ProfileScope::combined || d.scope == ProfileScope::fan ||
         d.scope == ProfileScope::python_rails || d.scope == ProfileScope::power_integral ||
-        d.scope == ProfileScope::icx || std::any_of(d.targets.begin(),d.targets.end(),[](const auto& t){
-            return t.compare(0,5,"rail:") == 0 || t == "clock-gating:3" || t == "i2c:controller";
+        d.scope == ProfileScope::icx || std::any_of(d.targets.begin(),d.targets.end(),[&](const auto& t){
+            // Every full tune of a card that reports rail limits contains them.
+            return (t.compare(0,5,"rail:") == 0 && d.scope != ProfileScope::python_full_tune) || t == "clock-gating:3" || t == "i2c:controller";
         });
     return manual ? "This profile includes controls that require manual application" : std::string{};
 }
@@ -256,6 +257,12 @@ void StartupProfileLaunch::start(Session& session, std::optional<StartupProfile>
     generation_ = session.snapshot()->generation;
     actions_.reset();
     xoc_actions_.reset();
+    rail_actions_.reset();
+    rail_limits_ = false;
+    if (profile_) {
+        const auto targets = inspect_profile(profile_->document).targets;
+        rail_limits_ = std::any_of(targets.begin(),targets.end(),[](const auto& t){ return t.compare(0,5,"rail:") == 0; });
+    }
     held_ = false;
     retried_ = retry_until_ = 0;
     if (hidden && !profile_) session.set_paused(true);
@@ -310,7 +317,16 @@ std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool h
         }
     }
     held_ = false;
-    if (current->generation == generation_ && !actions_ && !xoc_actions_ && reopen(session,*current)) return {};
+    // Turns on a session mode the profile needs. True while its answer is still to come.
+    const auto enable = [&](Command::Operation mode, std::optional<std::uint64_t>& sent) {
+        if (sent) return current->completed_actions <= *sent;
+        Command command;
+        command.operation = mode;
+        command.enabled = true;
+        sent = current->completed_actions;
+        return session.submit(std::move(command),current->generation,true);
+    };
+    if (current->generation == generation_ && !actions_ && !xoc_actions_ && !rail_actions_ && reopen(session,*current)) return {};
     if (current->generation != generation_ || !current->data.connected ||
         current->data.identity.uuid != profile_->uuid || current->selected_slot != profile_->slot) {
         result.message = "Sign-in profile skipped. The selected GPU is unavailable or changed.";
@@ -324,14 +340,11 @@ std::optional<StartupResult> StartupProfileLaunch::tick(Session& session, bool h
               "load it by hand if the limits stay unreadable");
         return {};
     } else if (!actions_ && profile_->xoc && !(current->data.xoc_known && current->data.xoc_enabled)) {
-        if (!xoc_actions_) {
-            Command command;
-            command.operation = Command::Operation::set_xoc;
-            command.enabled = true;
-            xoc_actions_ = current->completed_actions;
-            if (session.submit(std::move(command),current->generation,true)) return {};
-        } else if (current->completed_actions <= *xoc_actions_) return {};
+        if (enable(Command::Operation::set_xoc,xoc_actions_)) return {};
         result.message = "Sign-in profile skipped. XOC mode, which it needs, could not be turned on.";
+    } else if (!actions_ && rail_limits_ && !(current->data.rail_mode_known && current->data.rail_mode_enabled)) {
+        if (enable(Command::Operation::set_rail_mode,rail_actions_)) return {};
+        result.message = "Sign-in profile skipped. The rail limits mode, which it needs, could not be turned on.";
     } else if (!actions_) {
         Command command;
         command.operation = Command::Operation::apply_catalog_profile;

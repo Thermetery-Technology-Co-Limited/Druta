@@ -35,7 +35,8 @@ class PolicyAnnotations;
 struct StartupResult { bool ok; std::string message; };
 class StartupProfileLaunch {
     std::optional<StartupProfile> profile_;
-    std::optional<std::uint64_t> actions_, xoc_actions_;
+    std::optional<std::uint64_t> actions_, xoc_actions_, rail_actions_;
+    bool rail_limits_ = false;  // the profile writes rail limits, which need their session mode
     std::uint64_t generation_ = 0, held_actions_ = 0, held_poll_ = 0, retried_ = 0, retry_until_ = 0;
     bool reopen(Session&, const SessionSnapshot&);
     bool held_ = false;  // an earlier session's raised voltage limits are not judged or answered yet

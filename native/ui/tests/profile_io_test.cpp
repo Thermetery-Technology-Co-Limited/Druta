@@ -145,6 +145,10 @@ void invalid_inputs(const TestDirectory& directory) {
         raw_write(path, bytes);
         expect_failure([&] { (void)read_profile(path); }, "Duplicate JSON key", "duplicate decoded keys are rejected at any nesting level");
     }
+    for (const std::size_t depth : {65u, 20000u}) {
+        raw_write(path, "{\"a\":" + std::string(depth, '[') + std::string(depth, ']') + "}");
+        expect_failure([&] { (void)read_profile(path); }, "Too many nested values", "a document nested too deep to handle is refused");
+    }
     raw_write(path, "{\"array\":[{\"key\":1},{\"key\":2}],\"other\":{\"key\":3}}");
     check(read_profile(path)["array"].size() == 2, "identical key names in distinct objects remain valid");
     expect_failure([&] { (void)read_profile(L""); }, "Profile path", "empty path is rejected before file access");

@@ -39,7 +39,9 @@ Click its icon to open the window.
   load it by hand.
 - It is applied only to the card it was saved for, also after that card moved to
   another slot. There is one startup profile per Windows user.
-- XOC is turned on first when the profile needs it. A clock offset that this card
+- XOC and rail limits are turned on first when the profile needs them. Settings of a
+  separate voltage controller, and combined, fan and rail profiles, are only applied
+  by hand. A clock offset that this card
   accepts only after a test in the same session cannot be loaded at startup.
 - If the driver does not answer yet, Druta tries again for a minute.
 - **Profile actions > Disable startup profile** removes the task even if the file

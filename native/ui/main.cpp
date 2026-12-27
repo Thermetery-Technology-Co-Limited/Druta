@@ -1378,11 +1378,13 @@ struct App {
                                current->data.rail_mode_known && current->data.rail_mode_enabled, current->data.i2c.gate};
             if (mode_restore && mode_restore->targets(current->selected_slot, current->data.identity.uuid))
                 modes = modes | mode_restore->pending();
-            if (modes.xoc) relaunch.push_back(L"--restore-xoc");
-            if (modes.rail_limits) relaunch.push_back(L"--restore-rail-limits");
-            if (modes.i2c_rail) relaunch.push_back(L"--restore-i2c-rail");
-            if (const std::string& uuid = current->data.identity.uuid; !uuid.empty())
+            // The modes return only to a card that can be recognised again.
+            if (const std::string& uuid = current->data.identity.uuid; !uuid.empty()) {
+                if (modes.xoc) relaunch.push_back(L"--restore-xoc");
+                if (modes.rail_limits) relaunch.push_back(L"--restore-rail-limits");
+                if (modes.i2c_rail) relaunch.push_back(L"--restore-i2c-rail");
                 relaunch.insert(relaunch.end(), {L"--expect-uuid", std::wstring(uuid.begin(), uuid.end())});
+            }
             overrides::launch_helper(receipt, restore, relaunch);
             request_close();
         } catch (const std::exception& error) { fail(overrides::readable(error)); }

@@ -27,7 +27,7 @@ struct FakeBackend : IBackend {
     std::atomic<unsigned> reads{0}, actions{0};
     bool accept = true;
     std::atomic<int> failed_opens{0}, failed_reads{0};
-    std::atomic<bool> xoc{false};
+    std::atomic<bool> xoc{false}, rails{false}, refuse_rails{false};
     std::string slot = "slot-a";
     ProfileJson expected = daily().document;
     HANDLE entered = CreateEventW(nullptr,TRUE,FALSE,nullptr);
@@ -42,6 +42,8 @@ struct FakeBackend : IBackend {
         LiveData data;
         data.xoc_known = true;
         data.xoc_enabled = xoc;
+        data.rail_mode_known = true;
+        data.rail_mode_enabled = rails;
         data.connected = data.telemetry_valid = true;
         data.identity.nvapi_ok = 1;
         strcpy_s(data.identity.uuid,"gpu-a");
@@ -53,6 +55,12 @@ struct FakeBackend : IBackend {
             xoc = c.enabled;
             ActionResult done;
             done.ok = true;
+            return done;
+        }
+        if (c.operation == Command::Operation::set_rail_mode) {
+            ActionResult done;
+            done.ok = !refuse_rails;
+            rails = c.enabled && done.ok;
             return done;
         }
         CHECK(c.operation == Command::Operation::apply_catalog_profile);
@@ -142,6 +150,28 @@ static void startup_recovers(int failed_opens, int failed_reads, const char* slo
     CHECK(std::isinf(launch.wait_seconds(std::numeric_limits<double>::infinity())));
     session.begin_shutdown();
 }
+// A full tune with rail limits turns their mode on first, and does not apply without it.
+static void startup_rail_limits(bool refused) {
+    auto backend = std::make_unique<FakeBackend>();
+    auto raw = backend.get();
+    raw->refuse_rails = refused;
+    SetEvent(raw->proceed);
+    auto p = daily();
+    p.xoc = true;
+    p.document = raw->expected = {{"schema",2},{"saved_at","2026-12-27"},{"saved_ts",1.5},{"incomplete",ProfileJson::array()},
+        {"device",{{"name","GPU"},{"vbios",nullptr},{"driver",nullptr},{"uuid","gpu-a"},{"slot","slot-a"}}},
+        {"core_off_mhz",15},{"rail_limits_uv",{{"0",{{"reliability",0}}}}}};
+    validate_startup_profile(p);
+    Session session(std::move(backend),[]{});
+    session.start(p.slot,p.uuid);
+    StartupProfileLaunch launch;
+    launch.start(session,p,true);
+    PolicyAnnotations notes;
+    std::optional<StartupResult> result;
+    until([&]{ return result || (result = launch.tick(session,true,notes,0,true)); });
+    CHECK(result->ok == !refused && raw->actions == (refused ? 0u : 1u) && raw->xoc && raw->rails == !refused);
+    session.begin_shutdown();
+}
 static void startup_needs() {
     SessionSnapshot live;
     auto profile = [](const char* kind, int domain, int value) {
@@ -206,6 +236,14 @@ int main() {
     auto description = inspect_profile(daily().document);
     CHECK(startup_profile_reason(description,"gpu-a","slot-a").empty() && startup_profile_reason(description,"gpu-a","slot-b").empty());
     CHECK(!startup_profile_reason(description,"gpu-b","slot-a").empty());
+    {   // Rail limits alone are applied by hand; a full tune of any card that reports them contains them.
+        auto full = description;
+        full.scope = ProfileScope::python_full_tune;
+        full.targets.push_back("rail:0:0");
+        CHECK(startup_profile_reason(full,"gpu-a","slot-a").empty());
+        full.targets.push_back("i2c:controller");
+        CHECK(!startup_profile_reason(full,"gpu-a","slot-a").empty());
+    }
     for (auto target : {"clock-gating:3","i2c:controller","rail:0:0"}) {
         auto restricted = description;
         restricted.targets.push_back(target);
@@ -232,6 +270,8 @@ int main() {
     startup_recovers(0,1,"slot-a",false);
     startup_recovers(0,0,"slot-b",false);
     startup_recovers(0,0,"slot-a",true);
+    startup_rail_limits(false);
+    startup_rail_limits(true);
     startup_needs();
     validate_task_xml();
     std::puts("Startup profile session, boot journal, validation and task schema passed.");

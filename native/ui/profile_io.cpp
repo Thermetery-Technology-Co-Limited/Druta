@@ -156,7 +156,9 @@ ProfileJson read_profile(const std::wstring& path, std::size_t maximum_bytes) {
     }
     try {
         std::vector<std::unordered_set<std::string>> keys;
-        const auto callback = [&keys](int, ProfileJson::parse_event_t event, ProfileJson& parsed) {
+        const auto callback = [&keys](int depth, ProfileJson::parse_event_t event, ProfileJson& parsed) {
+            // No profile nests this deep, and a document that does would exhaust the stack when it is copied.
+            if (depth > 64) throw std::runtime_error("Too many nested values");
             if (event == ProfileJson::parse_event_t::object_start) keys.emplace_back();
             else if (event == ProfileJson::parse_event_t::object_end) keys.pop_back();
             else if (event == ProfileJson::parse_event_t::key && !keys.back().insert(parsed.get<std::string>()).second)

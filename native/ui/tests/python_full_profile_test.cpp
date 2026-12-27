@@ -25,6 +25,9 @@ int main(){
  auto ncp=source;ncp["i2c"]={{"profile","NCP4206 output (port 2, 0x20; physical rail unassigned)"},{"sha256","66ccd56952a7f320da421e7ecdbd96ad868e692bfe173a784ea28529e59eaff0"},{"port",2},{"addr7",32},{"rail","Controller output"},{"display_name","ncp"},{"control",{{"kind","absolute_vid"},{"enabled",true},{"command",80}}}};CHECK(describe_python_full_profile(ncp).valid);ncp["i2c"]["control"]["command"]=1;rejects([&]{select_python_full_profile(ncp,{"clock:memory"});});
  auto coarse=source;coarse["i2c"]["offset_mv"]=12.6;rejects([&]{select_python_full_profile(coarse,{"clock:memory"});});coarse=source;coarse["i2c"]["sha256"]="unknown";rejects([&]{select_python_full_profile(coarse,{"clock:memory"});});coarse=source;coarse["i2c"].erase("rail");rejects([&]{select_python_full_profile(coarse,{"clock:memory"});});
  auto fan=source;fan["fan_control_state"]={{"source","nvml"},{"fans",ProfileJson::array({{{"id",1},{"manual",true},{"policy",1},{"level",42}}})}};auto fd=describe_python_full_profile(fan);CHECK(std::find(fd.targets.begin(),fd.targets.end(),"fan:policy")!=fd.targets.end());
+ // A speed alone does not say who set it: the rest of the file still loads.
+ auto speed=source;speed["fan_pct"]=42;fd=describe_python_full_profile(speed);CHECK(std::find(fd.targets.begin(),fd.targets.end(),"fan:policy")==fd.targets.end()&&fd.incomplete==std::vector<std::string>{"fan control policy"});
+ speed["fan_manual"]=true;fd=describe_python_full_profile(speed);CHECK(std::find(fd.targets.begin(),fd.targets.end(),"fan:policy")!=fd.targets.end()&&fd.incomplete.empty());
  bad=source;bad["i2c"]["format"]="unknown";rejects([&]{select_python_full_profile(bad,{"clock:memory"});});
  std::printf("Python full profile parser passed\n");return 0;
 }
