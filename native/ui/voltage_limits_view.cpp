@@ -76,9 +76,9 @@ std::vector<VoltageLimitsIntent> draw_voltage_limits(VoltageLimitsViewState& sta
    if(row.lower)ImGui::Text(tr("Loaded lower bound: %lld uV"),static_cast<long long>(*row.lower));if(row.reported)ImGui::Text(tr("Independently reported policy: %.3f mV"),double(*row.reported)/1000.0);
    ImGui::Checkbox(tr_label("Include in saved profile"),&draft->include);
    const bool ready=!busy&&unlocked&&row.writable&&row.value&&!(data->recovery_pending);
-   ImGui::BeginDisabled(!ready);ImGui::SetNextItemWidth(180);
+   ImGui::BeginDisabled(!ready);ImGui::SetNextItemWidth(dpi_px(180));
    if(ImGui::InputScalar(row.key.kind==VoltageLimitKind::switch_delay?tr("Delay (us)"):tr("Upper / constant (uV)"),ImGuiDataType_S64,&draft->value)){draft->dirty=true;show_value(*draft,draft->value);}
-   if(row.key.kind==VoltageLimitKind::rel){ImGui::SetNextItemWidth(180);if(ImGui::InputScalar(tr_label("Lower (uV)"),ImGuiDataType_S64,&draft->lower)){draft->dirty=true;show_lower(*draft,draft->lower);}}
+   if(row.key.kind==VoltageLimitKind::rel){ImGui::SetNextItemWidth(dpi_px(180));if(ImGui::InputScalar(tr_label("Lower (uV)"),ImGuiDataType_S64,&draft->lower)){draft->dirty=true;show_lower(*draft,draft->lower);}}
    const auto request=[&](bool lower){VoltageLimitRequest r;r.key=row.key;r.value=draft->value;if(lower)r.lower=draft->lower;r.binding=draft->binding;r.expected_value=draft->expected_value;r.expected_lower=draft->expected_lower;return r;};
    // The hold refuses these buttons only; the inputs above stay editable.
    ImGui::BeginDisabled(hold!=nullptr);

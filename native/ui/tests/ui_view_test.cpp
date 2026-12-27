@@ -2147,6 +2147,23 @@ void i2c_panel_wiring(Presentation presentation) {
     };
     panel_frame(); panel_frame();
     check(state.commands.empty(), "showing the I2C panel does not probe or write automatically");
+    for (const float scale : {1.0f, 1.5f, 2.0f}) {
+        apply_theme(scale); ImGui::GetStyle().FontScaleDpi = scale;
+        panel_frame();
+        auto* window = ImGui::FindWindowByName(panel_name);
+        const auto width = [&](const char* label) {
+            const ImGuiID id = panel_id(label);
+            ImGui::GetCurrentContext()->NavWindow = window;
+            ImGui::SetNavID(id, ImGuiNavLayer_Main, 0, {0, 0, 0, 0});
+            panel_frame();
+            return window->NavRectRel[ImGuiNavLayer_Main];
+        };
+        const ImRect combo = width("IC to scan"), full = width("Full scan");
+        check(combo.GetWidth() >= 224 * scale, "the scan choice grows with the display scale");
+        check(full.GetWidth() > 0 && full.Max.x <= window->Size.x, "the scan buttons stay inside the window at a high display scale");
+    }
+    apply_theme(1); ImGui::GetStyle().FontScaleDpi = 1;
+    panel_frame(); state.commands.clear();
     activate_panel("Connect / Scan");
     check(state.commands.size() == 1 && state.commands[0].operation == Command::Operation::i2c_scan,
         "legacy Connect / Scan is an explicit discovery intent without a voltage request");

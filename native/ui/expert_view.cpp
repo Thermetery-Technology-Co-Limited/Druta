@@ -34,12 +34,6 @@ void heading(const char* text, float size) {
     ImGui::PopFont();
 }
 
-void same_line_if_fits(float width) {
-    const auto& style = ImGui::GetStyle();
-    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <=
-        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine();
-}
-
 bool gold_button(const char* label, float width = 0) {
     ImGui::PushStyleColor(ImGuiCol_Button, gold);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1, .87f, .55f, 1));

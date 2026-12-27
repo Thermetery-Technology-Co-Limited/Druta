@@ -266,7 +266,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
                 ImGui::SeparatorText(i==0?tr("Lower feedback bound"):tr("Upper feedback bound"));
                 ImGui::BeginDisabled(context.busy);ImGui::Checkbox(tr_label("Include in profile"),&state.included[row.policy][i]);ImGui::EndDisabled();
                 ImGui::Text(tr("Request: %.8g%% (raw %u) | reported default: %.8g%% (raw %u)"),power_integral_raw_to_percent(current),static_cast<unsigned>(current),power_integral_raw_to_percent(reported),static_cast<unsigned>(reported));
-                ImGui::BeginDisabled(context.busy);ImGui::SetNextItemWidth(145);
+                ImGui::BeginDisabled(context.busy);ImGui::SetNextItemWidth(dpi_px(145));
                 if(ImGui::InputDouble(tr_label("Adjustment (%)"),&state.percent[row.policy][i],0,0,"%.8f"))state.dirty[row.policy][i]=true;
                 ImGui::EndDisabled();
                 edit_buttons(row,i);
@@ -313,7 +313,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
             if(ImGui::RadioButton(tr("Upper firmware bound"),!state.firmware_lower)){state.firmware_lower=false;reset();}
             ImGui::SameLine();
             if(ImGui::RadioButton(tr("Lower firmware bound"),state.firmware_lower)){state.firmware_lower=true;reset();}
-            ImGui::SetNextItemWidth(125);
+            ImGui::SetNextItemWidth(dpi_px(125));
             ImGui::InputDouble(tr_label("Requested firmware bound (%)"),&state.firmware_percent,0,0,"%.15g");
             if(ImGui::Button(tr_label("Reset firmware draft")))reset();
             ImGui::EndDisabled();

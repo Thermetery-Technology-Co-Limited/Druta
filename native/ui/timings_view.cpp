@@ -732,7 +732,7 @@ void draw_comparison(const TimingsViewState& state,const TimingSnapshot& current
 // Native single-field Preview / Apply for the selected field.
 void draw_single_field(TimingsViewState& state,const TimingViewData& data,bool busy,bool unlocked,TimingsViewOutput& out){
     if(!state.field.empty()) {
-        ImGui::Text(tr("Selected: %s"),state.field.c_str()); ImGui::SetNextItemWidth(140);
+        ImGui::Text(tr("Selected: %s"),state.field.c_str()); ImGui::SetNextItemWidth(dpi_px(140));
         ImGui::InputScalar(tr_label("Field value"),ImGuiDataType_U32,&state.value);
         const auto* selected=field(data,state.field);
         ImGui::BeginDisabled(busy||!selected||!editable(data,*selected)||state.value>selected->maximum);
@@ -952,7 +952,7 @@ TimingsViewOutput draw_timings(TimingsViewState& state,const TimingViewData* dat
     if(!data){ImGui::TextDisabled(tr("No helper configured"));return out;}
     ImGui::BeginDisabled(!can_capture_timing(data,busy));
     ImGui::BeginDisabled(!unlocked);
-    ImGui::SetNextItemWidth(110);ImGui::InputDouble(tr_label("P0 capture V/F cap (mV)"),&state.capture_cap_mv,0,0,"%.2f");
+    ImGui::SetNextItemWidth(dpi_px(110));ImGui::InputDouble(tr_label("P0 capture V/F cap (mV)"),&state.capture_cap_mv,0,0,"%.2f");
     ImGui::EndDisabled();
     if(ImGui::Button(tr_label("Capture at performance band"))){Command c;c.operation=Command::Operation::timings_capture_p0;c.timing_generation=generation;c.curve_cap_mv=state.capture_cap_mv;c.timing_allow_hold=unlocked;out.commands.push_back(c);}
     ImGui::EndDisabled();

@@ -2,6 +2,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 #include "shunt_view.h"
 #include "translations.h"
+#include "classic_layout.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cmath>
@@ -158,7 +159,7 @@ void draw_shunt_window(ShuntViewState& state) {
     std::size_t remove_resistor = state.parallel_resistors.size();
     for (std::size_t i = 0; i < state.parallel_resistors.size(); ++i) {
         ImGui::PushID(static_cast<int>(i));
-        ImGui::SetNextItemWidth(150);
+        ImGui::SetNextItemWidth(dpi_px(150));
         ImGui::InputDouble(i == 0 ? tr("Base shunt mOhm") : tr("Stacked resistor mOhm"), &state.parallel_resistors[i], 0, 0, "%.4g");
         if (i >= 2) { ImGui::SameLine(); if (ImGui::SmallButton(tr("Remove resistor"))) remove_resistor = i; }
         ImGui::PopID();

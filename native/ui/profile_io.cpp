@@ -59,6 +59,19 @@ struct File {
     }
 };
 
+// Another window that reads or publishes the same file holds it only for a moment. Something
+// that keeps it is still reported.
+template <class Attempt> bool while_in_use(Attempt attempt, bool denied_too) {
+    const auto start = GetTickCount64();
+    while (!attempt()) {
+        const DWORD code = GetLastError();
+        if ((code != ERROR_SHARING_VIOLATION && !(denied_too && code == ERROR_ACCESS_DENIED)) ||
+            GetTickCount64() - start >= 250) { SetLastError(code); return false; }
+        Sleep(5);
+    }
+    return true;
+}
+
 struct TemporaryFile {
     std::wstring path;
     File file{INVALID_HANDLE_VALUE};
@@ -132,9 +145,12 @@ ProfileJson read_profile(const std::wstring& path, std::size_t maximum_bytes) {
     const auto full_path = absolute_path(path);
     std::string bytes;
     {
-        File file(CreateFileW(full_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
-            OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr));
-        if (file.handle == INVALID_HANDLE_VALUE) failure("Open profile", full_path, GetLastError());
+        File file{INVALID_HANDLE_VALUE};
+        if (!while_in_use([&] {
+                file.handle = CreateFileW(full_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
+                    OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
+                return file.handle != INVALID_HANDLE_VALUE;
+            }, false)) failure("Open profile", full_path, GetLastError());
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file.handle, &size)) failure("Read profile size", full_path, GetLastError());
         if (size.QuadPart < 0 || size.QuadPart > static_cast<LONGLONG>(maximum_bytes))
@@ -204,18 +220,21 @@ void write_profile(const std::wstring& path, const ProfileJson& document, Profil
     // Serialize Druta writers across windows. Validate the reviewed document after staging
     // the new bytes so a stale capture cannot overwrite a newer named profile.
     const auto lock_path = sidecar_path(full_path, L".druta-write-lock");
-    File publication(CreateFileW(lock_path.c_str(), GENERIC_WRITE | DELETE, 0,
-        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr));  // one left by a power loss is reused
-    if (publication.handle == INVALID_HANDLE_VALUE) failure("Lock profile for saving", full_path, GetLastError());
+    File publication{INVALID_HANDLE_VALUE};
+    if (!while_in_use([&] {  // a lock left by a power loss is reused; one being deleted denies access
+            publication.handle = CreateFileW(lock_path.c_str(), GENERIC_WRITE | DELETE, 0,
+                nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_TEMPORARY | FILE_FLAG_DELETE_ON_CLOSE, nullptr);
+            return publication.handle != INVALID_HANDLE_VALUE;
+        }, true)) failure("Lock profile for saving", full_path, GetLastError());
     if (mode == ProfileWriteMode::update_only) {
         if (!expected_document || read_profile(full_path) != *expected_document)
             throw std::runtime_error("The named profile changed. Refresh the library and review the update again.");
-        if (!ReplaceFileW(full_path.c_str(), temporary.path.c_str(), nullptr, 0, nullptr, nullptr))
+        if (!while_in_use([&] { return ReplaceFileW(full_path.c_str(), temporary.path.c_str(), nullptr, 0, nullptr, nullptr) != FALSE; }, true))
             failure("Update existing profile", full_path, GetLastError());
     } else {
         DWORD flags = MOVEFILE_WRITE_THROUGH;
         if (mode == ProfileWriteMode::replace_or_create) flags |= MOVEFILE_REPLACE_EXISTING;
-        if (!MoveFileExW(temporary.path.c_str(), full_path.c_str(), flags))
+        if (!while_in_use([&] { return MoveFileExW(temporary.path.c_str(), full_path.c_str(), flags) != FALSE; }, true))
             failure(mode == ProfileWriteMode::create_only ? "Create new profile" : "Replace profile", full_path, GetLastError());
     }
     temporary.owned = false;

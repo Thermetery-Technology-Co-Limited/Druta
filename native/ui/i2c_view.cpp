@@ -110,7 +110,7 @@ void draw_nct_mapping(ViewState& state) {
             [&](const auto& field){return field.key==key;});
         fresh=fresh && found!=state.i2c_field_cache.end() && !found->stale && found->value && found->step && found->minimum && found->maximum;
     }
-    ImGui::BeginDisabled(!ready(state) || !fresh); ImGui::SetNextItemWidth(360);
+    ImGui::BeginDisabled(!ready(state) || !fresh); ImGui::SetNextItemWidth(dpi_px(360));
     if (ImGui::Combo(tr("Output mapping"),&state.i2c_nct_mapping,modes,2))
         with_nct_display(state,[&](const Nct3933Board& board) {
             save_nct3933_display(nct_display_file,board,static_cast<Nct3933Display>(state.i2c_nct_mapping));
@@ -291,7 +291,7 @@ void draw_manual(ViewState& state,const I2cViewData& data,const I2cControlProfil
     const bool gated=ready(state) && !data.gate;
     ImGui::BeginDisabled(!ready(state) || !state.controls_unlocked || !data.gate);
     if (profile && !profile->presets_mv.empty()) {
-        ImGui::SetNextItemWidth(240);
+        ImGui::SetNextItemWidth(dpi_px(240));
         if (ImGui::BeginCombo(tr_label("Nominal request preset"),tr("Stage a nominal request"))) {
             for (double value : profile->presets_mv) {
                 if (!std::isfinite(value) || value<low || value>high) continue;
@@ -336,14 +336,14 @@ void draw_manual(ViewState& state,const I2cViewData& data,const I2cControlProfil
         }
         ImGui::EndChild(); return;
     }
-    ImGui::SetNextItemWidth(320);
+    ImGui::SetNextItemWidth(dpi_px(320));
     if (ImGui::SliderScalar(tr("Manual command (mV)"),ImGuiDataType_Double,&state.i2c_target_mv,&low,&high,"%.2f") &&
         profile && std::isfinite(profile->step_mv) && profile->step_mv>0)
         state.i2c_target_mv=std::clamp(std::round(state.i2c_target_mv/profile->step_mv)*profile->step_mv,low,high);
     flash_gate_attempt(state,gated);
-    ImGui::SameLine(); ImGui::SetNextItemWidth(110); ImGui::InputDouble("##manual-mv",&state.i2c_target_mv,0,0,"%.2f");
+    same_line_if_fits(dpi_px(110)); ImGui::SetNextItemWidth(dpi_px(110)); ImGui::InputDouble("##manual-mv",&state.i2c_target_mv,0,0,"%.2f");
     flash_gate_attempt(state,gated); ImGui::EndDisabled();
-    ImGui::SameLine(); ImGui::BeginDisabled(!ready(state) || !state.controls_unlocked || !data.gate || !data.verified || !status.writable);
+    same_line_button_if_fits(tr_label("Apply")); ImGui::BeginDisabled(!ready(state) || !state.controls_unlocked || !data.gate || !data.verified || !status.writable);
     if (ImGui::Button(tr_label("Apply"))) queue(state,Command::Operation::i2c_apply,state.i2c_target_mv);
     flash_gate_attempt(state,gated);
     ImGui::EndDisabled();
@@ -382,11 +382,11 @@ void draw_i2c_panel(ViewState& state) {
     }
     ImGui::BeginDisabled(!can || owned);
     state.i2c_scan_scope=std::clamp(state.i2c_scan_scope,0,int(i2c_family_names.size())-1);
-    ImGui::SetNextItemWidth(classic ? classic_px(260) : 225);
+    ImGui::SetNextItemWidth(classic ? classic_px(260) : dpi_px(225));
     ImGui::Combo(tr("IC to scan"),&state.i2c_scan_scope,i2c_family_names.data(),int(i2c_family_names.size()));
-    ImGui::SameLine();
+    same_line_button_if_fits(tr_label("Connect / Scan"));
     if (ImGui::Button(tr_label("Connect / Scan"))) { auto c=command(state,Command::Operation::i2c_scan); c.i2c_family=static_cast<I2cFamily>(state.i2c_scan_scope); state.commands.push_back(c); }
-    ImGui::SameLine();
+    same_line_button_if_fits(tr_label("Full scan"));
     if (ImGui::Button(tr_label("Full scan"))) { auto c=command(state,Command::Operation::i2c_scan); c.i2c_family=static_cast<I2cFamily>(state.i2c_scan_scope); c.i2c_full_scan=true; state.commands.push_back(c); }
     char selected_label[160]{};
     if (data.selected) std::snprintf(selected_label,sizeof(selected_label),tr("%s / port %u, 0x%02X"),i2c_family_name(data.family),data.selected->port,data.selected->addr7);
@@ -403,8 +403,8 @@ void draw_i2c_panel(ViewState& state) {
         ImGui::EndCombo();
     }
     if (ImGui::CollapsingHeader(tr_label("Advanced routing"))) {
-        ImGui::SetNextItemWidth(80); ImGui::InputInt(tr("Port"),&state.i2c_port,0);
-        ImGui::SameLine(); ImGui::SetNextItemWidth(80);
+        ImGui::SetNextItemWidth(dpi_px(80)); ImGui::InputInt(tr("Port"),&state.i2c_port,0);
+        ImGui::SameLine(); ImGui::SetNextItemWidth(dpi_px(80));
         ImGui::InputScalar(tr_label("Address (hex)"),ImGuiDataType_S32,&state.i2c_address,nullptr,nullptr,"%02X",ImGuiInputTextFlags_CharsHexadecimal);
         ImGui::SameLine();
         ImGui::BeginDisabled(state.i2c_scan_scope==0);
@@ -432,7 +432,7 @@ void draw_i2c_panel(ViewState& state) {
         const auto profile_it=std::find_if(data.control_profiles.begin(),data.control_profiles.end(),[&](const auto& p){return p.id==data.control_profile;});
         const auto* profile=profile_it==data.control_profiles.end()?nullptr:&*profile_it;
         if (data.family==I2cFamily::mp2888) {
-            ImGui::BeginDisabled(!can); ImGui::SetNextItemWidth(300);
+            ImGui::BeginDisabled(!can); ImGui::SetNextItemWidth(dpi_px(300));
             if (ImGui::BeginCombo(tr_label("Control recipe"),profile?profile->label.c_str():tr("Select recipe"))) {
                 for (const auto& choice : data.control_profiles) {
                     ImGui::BeginDisabled(!choice.available);

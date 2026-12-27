@@ -48,6 +48,16 @@ inline constexpr const char* classic_panic_label = "Panic Button\n(PnP Reset, De
 struct ClassicFonts { ImFont* body = nullptr; ImFont* heading = nullptr; ImFont* mono = nullptr; ImFont* mono_plain = nullptr; bool classic = false; };
 inline ClassicFonts classic_fonts;
 inline float classic_px(float value) { return value * ImGui::GetFontSize() / 16.0f; }
+// A width that grows with the display scale, as the font and padding do.
+inline float dpi_px(float value) { return value * ImGui::GetStyle().FontScaleDpi; }
+inline void same_line_if_fits(float width) {
+    const auto& style = ImGui::GetStyle();
+    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <=
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine();
+}
+inline void same_line_button_if_fits(const char* label) {
+    same_line_if_fits(ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2);
+}
 // Released 1.9.1 druta.py ACCENT and DIM text colours.
 inline const ImVec4 classic_accent_text{74.0f / 255, 163.0f / 255, 1, 1};
 inline const ImVec4 classic_dim_text{139.0f / 255, 144.0f / 255, 153.0f / 255, 1};

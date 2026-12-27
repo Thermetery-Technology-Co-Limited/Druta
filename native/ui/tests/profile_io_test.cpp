@@ -11,6 +11,8 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <vector>
 
 namespace {
 using namespace druta::ui;
@@ -228,6 +230,24 @@ void preserve_on_failure(const TestDirectory& directory) {
         check(read_profile(valid) == original, "eligible long destination permits atomic creation");
     }
 }
+// Two windows save the same settings file while a third reads it.
+void windows_at_once(const TestDirectory& directory) {
+    const auto path = directory.file(L"at-once.json");
+    write_profile(path, ProfileJson{{"by", 0}, {"n", 0}});
+    std::vector<std::string> errors(4);
+    std::vector<std::thread> windows;
+    for (int id = 0; id < 4; ++id) windows.emplace_back([&, id] {
+        try {
+            for (int n = 0; n < 60; ++n) {
+                if (id < 2) write_profile(path, ProfileJson{{"by", id}, {"n", n}});
+                else for (int i = 0; i < 5; ++i) if (!read_profile(path).contains("n")) throw std::runtime_error("incomplete document");
+            }
+        } catch (const std::exception& error) { errors[id] = error.what(); }
+    });
+    for (auto& window : windows) window.join();
+    for (const auto& error : errors) check(error.empty(), error.c_str());
+    check(temporary_count(directory) == 0, "saves at the same time leave no staging file");
+}
 } // namespace
 
 int wmain(int argc, wchar_t* argv[]) {
@@ -241,6 +261,7 @@ int wmain(int argc, wchar_t* argv[]) {
         invalid_inputs(directory);
         size_bounds(directory);
         preserve_on_failure(directory);
+        windows_at_once(directory);
     } catch (const std::exception& error) {
         check(false, error.what());
     }

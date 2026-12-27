@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "policy_workspace_view.h"
 #include "translations.h"
+#include "classic_layout.h"
 #include <imgui.h>
 #include <algorithm>
 #include <cstdio>
@@ -26,13 +27,13 @@ PolicyWorkspaceOutput draw_policy_workspace(PolicyWorkspaceViewState& state,Poli
    const bool custom=row.key.policy<32 && (state.custom_note[row.key.policy] || (!note.empty()&&!known));
    const char* choice=custom?choices[5]:note.empty()?choices[0]:note.c_str();
    ImGui::BeginDisabled(!row.fresh || !row.channel || !row.policy_type);
-   ImGui::SetNextItemWidth(180);if(ImGui::BeginCombo(tr("Connector"),choice)){
+   ImGui::SetNextItemWidth(dpi_px(180));if(ImGui::BeginCombo(tr("Connector"),choice)){
     for(unsigned i=0;i<6;++i)if(ImGui::Selectable(choices[i],std::string(choice)==choices[i])){
       if(row.key.policy<32)state.custom_note[row.key.policy]=i==5;
       if(i!=5)try{notes.set_channel(*snapshot,row.key,i==0?"":choices[i]);out.save_annotations=true;}catch(const std::exception& e){state.status=e.what();}
     }ImGui::EndCombo();}
    if(custom){try{const auto editable=normalize_policy_label(known?std::string{}:note,true);std::snprintf(state.label.data(),state.label.size(),"%s",editable.c_str());}catch(const std::exception& e){state.label[0]=0;state.status=e.what();}
-    ImGui::SetNextItemWidth(240);if(ImGui::InputText(tr("Display note"),state.label.data(),state.label.size()))try{notes.set_channel(*snapshot,row.key,normalize_policy_label(state.label.data()));out.save_annotations=true;}catch(const std::exception& e){state.status=e.what();}}
+    ImGui::SetNextItemWidth(dpi_px(240));if(ImGui::InputText(tr("Display note"),state.label.data(),state.label.size()))try{notes.set_channel(*snapshot,row.key,normalize_policy_label(state.label.data()));out.save_annotations=true;}catch(const std::exception& e){state.status=e.what();}}
    ImGui::EndDisabled();
    ImGui::PopID();}
   ImGui::BeginDisabled(busy||!connected||state.selected.empty());if(ImGui::Button(tr("Preview selected maxima")))state.preview=preview_policy_max(*snapshot,state.selected);ImGui::EndDisabled();

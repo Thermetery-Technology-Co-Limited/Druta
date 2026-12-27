@@ -150,9 +150,9 @@ std::vector<FrequencyLockIntent> draw_frequency_lock(FrequencyLockViewState& sta
             data.ownership.confirmed?" (confirmed)":" (unconfirmed)",data.ownership.recovery?"; recovery/release required":"");
         ImGui::SeparatorText(tr("NVML frequency request"));
         ImGui::BeginDisabled(context.busy);
-        ImGui::SetNextItemWidth(140);
+        ImGui::SetNextItemWidth(dpi_px(140));
         if(ImGui::InputScalar(tr_label("Minimum MHz"),ImGuiDataType_S64,&state.minimum_mhz))state.dirty=state.initialized=true;
-        ImGui::SameLine();ImGui::SetNextItemWidth(140);
+        ImGui::SameLine();ImGui::SetNextItemWidth(dpi_px(140));
         if(ImGui::InputScalar(tr_label("Maximum MHz"),ImGuiDataType_S64,&state.maximum_mhz))state.dirty=state.initialized=true;
         ImGui::EndDisabled();
         const bool range=range_ok(state,data);
