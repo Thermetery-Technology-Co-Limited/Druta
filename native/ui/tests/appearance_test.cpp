@@ -42,6 +42,14 @@ int wmain(int argc, wchar_t** argv) {
                "explicit window identity survives translation");
         expect(std::string(tr_label("Apply##a")) != tr_label("Apply##b"), "different apply actions remain distinct");
     }
+    expect(!prefs.focused && !read_profile(file.wstring()).contains("layout"), "the layout stays the default until one is chosen");
+    for (const bool focused : {true, false}) {
+        prefs.focused = focused;
+        prefs.save(file);
+        Appearance loaded;
+        loaded.restore(file);
+        expect(loaded.focused == focused, "layout round trip");
+    }
     Appearance no_font;
     no_font.chinese_font = false;
     no_font.restore(file);

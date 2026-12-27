@@ -188,6 +188,8 @@ ToolbarProfileSaveResult save_toolbar_profile(const ProfileLibraryDirectory& nat
         }
     }
     result.notice = derived_current_note(omitted_derived);
+    if (!entry.description.incomplete.empty())
+        result.notice += (result.notice.empty() ? "" : "; ") + missing_settings_note(entry.description.incomplete);
     entry.name = profile_library_named_stem(request.name);
     entry.path = profile_library_named_path(native, request.name);
     entry.id = profile_library_id(entry.path);

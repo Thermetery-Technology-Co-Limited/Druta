@@ -12,6 +12,8 @@ struct ProfileDescription {
     std::optional<std::string> uuid,slot;
     // Canonical semantic write targets, not display labels or raw snapshots.
     std::vector<std::string> targets;
+    // What the capture could not read. The rest can be applied; nothing of it runs at sign-in.
+    std::vector<std::string> incomplete;
 };
 struct ProfileComponent {std::string name;ProfileJson document;};
 const char* profile_scope_name(ProfileScope scope);

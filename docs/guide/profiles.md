@@ -54,7 +54,8 @@ profile**. Two profiles that change the same thing are refused.
 It accepts everything Druta saves, including fans, rail limits, power policies,
 voltage tables, power-saving requests, timings and controller settings, and also
 the JSON profiles of the older Python version of Druta. Items it does not
-understand are named and refused, never dropped silently.
+understand are named and refused, never dropped silently. Profiles from Python
+Druta 1.0 to 1.2 do not say which card they belong to and are not accepted.
 
 A saved controller setting needs that controller connected and usually verified
 in the current session. iCX, timings and a second controller cannot all be combined.

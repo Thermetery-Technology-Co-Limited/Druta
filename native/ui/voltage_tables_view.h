@@ -13,6 +13,7 @@ struct VoltageTablesDraft {
     VoltageTableKey key;std::array<char,64> text{};
     bool dirty=false,include=false;
     std::string binding;std::optional<int32_t> expected;
+    std::optional<int32_t> sent; // what Apply last asked for; the draft ends when it reads back, a refused one stays
 };
 // Classic: the last action a family's controls sent (a Read or a request) and, from the
 // first revision published after it, that action's result. A single field's Apply also keeps

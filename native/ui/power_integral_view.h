@@ -35,7 +35,7 @@ struct PowerIntegralViewState {
     std::array<std::array<bool,2>,32> included{};
     std::optional<ProfileJson> loaded_document;
     std::vector<PowerIntegralRequest> loaded_requests;
-    // The value last sent for a loaded bound. Once it reads back, the bound is no longer staged.
+    // The value last sent for a bound. Once it reads back, the edit or the loaded request ends; a refused one stays.
     std::array<std::array<std::optional<uint16_t>,2>,32> loaded_sent{};
     int firmware_policy=-1;
     bool firmware_lower=false;

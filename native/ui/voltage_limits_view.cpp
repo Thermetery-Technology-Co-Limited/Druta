@@ -25,6 +25,8 @@ void sync_voltage_limits_view(VoltageLimitsViewState& state,const VoltageLimitsD
    // A bound typed but not sent stays, and starts from what the card holds now.
    if(!found->value_invalid&&!found->lower_invalid&&found->value==*found->sent_value&&(found->sent_lower||!row.lower||found->lower==*row.lower))found->dirty=false;
    found->expected_value=row.value;found->expected_lower=row.lower;found->sent_value.reset();found->sent_lower.reset();}
+  // Sending a refused value again starts from the value shown now; a new one keeps its own start.
+  else if(found->dirty&&found->sent_value==found->value&&(!found->sent_lower||found->sent_lower==found->lower)&&!row.stale&&row.binding==found->binding){found->expected_value=row.value;found->expected_lower=row.lower;}
   if(!found->dirty){found->sent_value.reset();found->sent_lower.reset();found->value=row.value.value_or(0);found->lower=row.lower.value_or(0);found->binding=row.binding;found->expected_value=row.value;found->expected_lower=row.lower;
    const bool delay=row.key.kind==VoltageLimitKind::switch_delay;
    std::snprintf(found->value_text.data(),found->value_text.size(),"%s",row.value?(delay?std::to_string(*row.value):voltage_limits_mv_text(*row.value)).c_str():"");

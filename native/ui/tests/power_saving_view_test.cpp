@@ -70,7 +70,9 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
         auto& idle_draft=*std::find_if(part.drafts.begin(),part.drafts.end(),[](const auto& d){return d.key.family==PowerSavingFamily::idle_threshold;});
         std::strcpy(idle_draft.text.data(),"4321");idle_draft.dirty=true;
         ImGui::ActivateItemByID(part_id("Apply",PowerSavingFamily::idle_threshold));out=draw_part(PowerSavingFamily::idle_threshold);
-        CHECK(out.size()==1&&out[0].requests[0].value==4321&&out[0].requests[0].binding=="current-route"&&!idle_draft.dirty);
+        CHECK(out.size()==1&&out[0].requests[0].value==4321&&out[0].requests[0].binding=="current-route");
+        draw_part(PowerSavingFamily::idle_threshold);CHECK(idle_draft.dirty&&!std::strcmp(idle_draft.text.data(),"4321")); // stays until it reads back
+        {const auto held=data.rows[0].value;data.rows[0].value=4321;draw_part(PowerSavingFamily::idle_threshold);CHECK(!idle_draft.dirty);data.rows[0].value=held;draw_part(PowerSavingFamily::idle_threshold);}
         {   // Apply is inert, and keeps the edit, while locked, busy, recovering, stale or not writable.
             std::strcpy(idle_draft.text.data(),"4322");idle_draft.dirty=true;
             const auto inert=[&](bool busy=false,bool unlocked=true){ImGui::ActivateItemByID(part_id("Apply",PowerSavingFamily::idle_threshold));

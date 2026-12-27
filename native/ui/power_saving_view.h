@@ -10,7 +10,8 @@ struct PowerSavingIntent {
     std::vector<PowerSavingRequest> requests;std::vector<PowerSavingKey> selection;
     bool lifecycle_release=false;
 };
-struct PowerSavingDraft {PowerSavingKey key;std::array<char,32> text{};bool dirty=false,include=false;std::string binding;std::optional<uint32_t> expected;};
+struct PowerSavingDraft {PowerSavingKey key;std::array<char,32> text{};bool dirty=false,include=false;std::string binding;std::optional<uint32_t> expected;
+    std::optional<uint32_t> sent;}; // what Apply last asked for; the draft ends when it reads back, a refused one stays
 // Classic status line (released 1.9.1 panels): the last request a row's own buttons
 // sent and the data revision then, so the line can name what a later readback shows.
 // prior: the action before it, which a failure still describes until this one's result

@@ -48,7 +48,15 @@ void sync_voltage_tables_view(VoltageTablesViewState& state,const VoltageTablesD
     retire_landed(state.staged,state.staged_sent,reached,same);retire_landed(state.offsets_staged,state.offsets_sent,reached,same);
     for(const auto& row:data->rows){auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});
         if(draft==state.drafts.end()){state.drafts.push_back({});draft=state.drafts.end()-1;draft->key=row.key;seed(*draft,row);}
-        else if(!draft->dirty&&!row.stale)seed(*draft,row);
+        else if(!row.stale){
+            if(draft->dirty&&draft->sent&&row.binding==draft->binding){
+                // Sending a refused value again starts from the value shown now; a new one keeps its own start.
+                const bool changed=parse_voltage_table_mv(draft->text.data())!=draft->sent,landed=row.value==draft->sent;
+                if(landed||!changed)draft->expected=row.value;
+                if(landed){draft->dirty=changed;draft->sent.reset();}
+            }
+            if(!draft->dirty){draft->sent.reset();seed(*draft,row);}
+        }
     }
 }
 bool stage_voltage_tables_document(VoltageTablesViewState& state,const ProfileJson& document,const VoltageTablesData& data){
@@ -234,7 +242,7 @@ void draw_offsets_part(VoltageTablesViewState& state,const VoltageTablesData* da
     const auto parsed=draft?parse_voltage_table_mv(draft->text.data()):std::nullopt;
     const bool ready=row&&!busy&&unlocked&&row->writable&&!row->stale&&!data->offset_recovery_pending;
     ImGui::SameLine();ImGui::BeginDisabled(!ready||!parsed||hold);
-    if(ImGui::Button(tr_label("Apply now"))){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->dirty=false;}
+    if(ImGui::Button(tr_label("Apply now"))){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->sent=*parsed;}
     ImGui::EndDisabled();hold_hint(hold);
     // Save offset profile saves every listed offset; loading stages it for review here.
     std::vector<VoltageTableKey> keys;for(const auto* r:rows)keys.push_back(r->key);
@@ -284,7 +292,7 @@ void draw_requests_part(VoltageTablesViewState& state,const VoltageTablesData* d
         const bool ready=row&&!busy&&unlocked&&row->writable&&!row->stale&&!data->recovery_pending;
         std::snprintf(label,sizeof(label),tr("Apply %s"),tr(request_fields[field]));
         ImGui::SameLine();ImGui::BeginDisabled(!ready||!parsed||hold);
-        if(ImGui::Button(label)){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->dirty=false;}
+        if(ImGui::Button(label)){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row->key,*parsed,draft->binding,draft->expected}},{}});draft->sent=*parsed;}
         ImGui::EndDisabled();hold_hint(hold);
         if(field>=4){ImGui::SameLine();classic_text(vcrit_note);}
         ImGui::PopID();}
@@ -320,9 +328,9 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
             if(ImGui::InputText("##mv",draft->text.data(),draft->text.size()))draft->dirty=true;ImGui::EndDisabled();
             const auto parsed=parse_voltage_table_mv(draft->text.data());const bool ready=!busy&&unlocked&&row.writable&&!row.stale&&!data->recovery_pending;
             ImGui::TableSetColumnIndex(3);ImGui::BeginDisabled(!ready||!parsed||hold_blocker);
-            if(ImGui::Button(tr_label("Apply"))){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->dirty=false;}
+            if(ImGui::Button(tr_label("Apply"))){out.push_back({VoltageTablesIntent::Operation::apply,1,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->sent=*parsed;}
             ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.initial||hold_blocker);
-            if(ImGui::Button(tr_label("Restore initial")))out.push_back({VoltageTablesIntent::Operation::restore_initial,1,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
+            if(ImGui::Button(tr_label("Restore initial"))){out.push_back({VoltageTablesIntent::Operation::restore_initial,1,{}, {row.key}});draft->dirty=false;}ImGui::EndDisabled();hold_hint(hold_blocker);
             ImGui::TableSetColumnIndex(4);ImGui::Checkbox(tr_label("Include"),&draft->include);ImGui::PopID();ImGui::PopID();
         }ImGui::EndTable();
     }
@@ -355,7 +363,7 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
                     ImGui::TableSetColumnIndex(1);ImGui::Text("%s%s",row.value?mv(*row.value).c_str():tr("unavailable"),row.stale?tr(" (stale)"):"");if(!row.message.empty()&&ImGui::IsItemHovered())ImGui::SetTooltip("%s",row.message.c_str());if(row.reported)ImGui::TextDisabled(tr("Policy %s"),policy_mv(*row.reported).c_str());
                     ImGui::TableSetColumnIndex(2);ImGui::SetNextItemWidth(-1);ImGui::BeginDisabled(busy);if(ImGui::InputText("##mv",draft->text.data(),draft->text.size()))draft->dirty=true;ImGui::EndDisabled();
                     const auto parsed=parse_voltage_table_mv(draft->text.data());const bool ready=!busy&&unlocked&&row.writable&&!row.stale&&!data->offset_recovery_pending;
-                    ImGui::TableSetColumnIndex(3);ImGui::BeginDisabled(!ready||!parsed||hold_blocker);if(ImGui::Button(tr_label("Apply"))){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->dirty=false;}ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.initial||hold_blocker);if(ImGui::Button(tr_label("Restore initial")))out.push_back({VoltageTablesIntent::Operation::restore_initial,2,{}, {row.key}});ImGui::EndDisabled();hold_hint(hold_blocker);
+                    ImGui::TableSetColumnIndex(3);ImGui::BeginDisabled(!ready||!parsed||hold_blocker);if(ImGui::Button(tr_label("Apply"))){out.push_back({VoltageTablesIntent::Operation::apply,2,{{row.key,*parsed,draft->binding,draft->expected}}, {}});draft->sent=*parsed;}ImGui::EndDisabled();hold_hint(hold_blocker);ImGui::SameLine();ImGui::BeginDisabled(!ready||!row.initial||hold_blocker);if(ImGui::Button(tr_label("Restore initial"))){out.push_back({VoltageTablesIntent::Operation::restore_initial,2,{}, {row.key}});draft->dirty=false;}ImGui::EndDisabled();hold_hint(hold_blocker);
                     ImGui::TableSetColumnIndex(4);ImGui::Checkbox(tr_label("Include"),&draft->include);ImGui::PopID();ImGui::PopID();
                 }ImGui::EndTable();
             }

@@ -204,6 +204,7 @@ std::string startup_profile_reason(const ProfileDescription& d, const std::strin
     if (!d.valid) return d.error.empty() ? "Invalid profile" : d.error;
     if (uuid.empty() || slot.empty()) return "A GPU with a known UUID and PCI slot is required";
     if (!same_card(d,uuid,slot)) return "The selected profile belongs to another GPU";
+    if (!d.incomplete.empty()) return "Some settings could not be read when this profile was saved. Save it again for sign-in";
     // Keep the released manual-only scopes manual, including their native
     // counterparts. Controller presets may require maintenance while hidden.
     bool manual = d.scope == ProfileScope::combined || d.scope == ProfileScope::fan ||

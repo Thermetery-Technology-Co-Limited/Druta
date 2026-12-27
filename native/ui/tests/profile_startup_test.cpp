@@ -211,6 +211,11 @@ int main() {
         restricted.targets.push_back(target);
         CHECK(!startup_profile_reason(restricted,"gpu-a","slot-a").empty());
     }
+    {
+        auto partial = description;
+        partial.incomplete = {"fan policy"};
+        CHECK(!startup_profile_reason(partial,"gpu-a","slot-a").empty());
+    }
     ProfileJson journal = ProfileJson::object();
     CHECK(!claim_startup_boot(journal,{"one",false}).empty());
     CHECK(!claim_startup_boot(journal,{"one",true}).empty());

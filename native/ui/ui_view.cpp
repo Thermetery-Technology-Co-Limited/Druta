@@ -166,7 +166,7 @@ void select_adapter(ViewState& state, const SessionSnapshot& snapshot, const std
         std::string staged;
         if (const auto edits = curve_pending_edits(state.curve_draft.baseline(), state.curve_draft.draft()))
             staged = std::to_string(edits) + " staged V/F edit(s)";
-        if (const auto writes = state.timings_view.staged.size())
+        if (const auto writes = snapshot.data.timings ? timing_pending_changes(state.timings_view, *snapshot.data.timings) : state.timings_view.staged.size())
             staged += (staged.empty() ? "" : " and ") + std::to_string(writes) + " staged timing write(s)";
         if (!staged.empty() && state.switch_armed != slot) {
             state.switch_armed = slot;

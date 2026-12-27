@@ -27,6 +27,7 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
   state.drafts[0].dirty=true;state.drafts[0].value=12;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].value==12&&out[0].requests[0].expected_value==14);data.rows[0].value=12;frame(state,&data,true);}
  {// A refused request keeps the typed value; a staged profile ends once it reads back.
   state.drafts[0].dirty=true;state.drafts[0].value=14;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1);++data.revision;frame(state,&data,true);CHECK(state.drafts[0].dirty&&state.drafts[0].value==14);
+  data.rows[0].value=13;out=frame(state,&data,true,false,"Apply selected",0);CHECK(out.size()==1&&out[0].requests[0].value==14&&out[0].requests[0].expected_value==13);data.rows[0].value=12; // retry after another program changed it
   frame(state,&data,true,false,"Use current",0);CHECK(!state.drafts[0].dirty&&state.drafts[0].value==12);
   VoltageLimitRequest r;r.key=device.key;r.value=15;r.binding=device.binding;r.expected_value=12;state.staged={r};out=frame(state,&data,true,false,"Apply staged voltage profile");CHECK(out.size()==1&&state.staged.size()==1);frame(state,&data,true);CHECK(state.staged.size()==1);
   data.rows[0].value=15;frame(state,&data,true);CHECK(state.staged.empty());data.rows[0].value=12;frame(state,&data,true);}

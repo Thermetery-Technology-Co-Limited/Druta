@@ -4,12 +4,12 @@
 #include <algorithm>
 #include <vector>
 namespace druta::ui {
-// Once everything that was sent reads back, it is no longer staged. Requests that did not land stay for review.
+// A sent request that reads back is no longer staged. Requests that did not land stay for review and can be sent again.
 template<class Request, class Reached, class Same>
 void retire_landed(std::vector<Request>& staged, std::vector<Request>& sent, Reached reached, Same same) {
-    if (sent.empty() || !std::all_of(sent.begin(),sent.end(),reached)) return;
+    const auto landed = std::stable_partition(sent.begin(),sent.end(),[&](const Request& s){ return !reached(s); });
     staged.erase(std::remove_if(staged.begin(),staged.end(),[&](const Request& r){
-        return std::any_of(sent.begin(),sent.end(),[&](const Request& s){ return same(r,s); }); }),staged.end());
-    sent.clear();
+        return std::any_of(landed,sent.end(),[&](const Request& s){ return same(r,s); }); }),staged.end());
+    sent.erase(landed,sent.end());
 }
 }

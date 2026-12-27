@@ -62,12 +62,16 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
     }
     if(data.current && !context.busy)for(const auto& row:data.rows)if(row.policy<32)for(size_t i=0;i<2;++i) {
         auto& sent=state.loaded_sent[row.policy][i];const uint16_t value=i==0?row.lower:row.upper;
-        if(!sent || !row.available || *sent!=value)continue;
+        if(!sent || !row.available)continue;
+        // Sending a refused value again starts from the value shown now; a new one keeps its own start.
+        const bool changed=power_integral_percent_to_raw(state.percent[row.policy][i])!=*sent;
+        if(*sent==value || !changed)state.baseline[row.policy][i]=value;
+        if(*sent!=value)continue;
         const auto field=i==0?PowerIntegralField::lower:PowerIntegralField::upper;auto& loaded=state.loaded_requests;
         loaded.erase(std::remove_if(loaded.begin(),loaded.end(),[&](const auto& r){return r.policy==row.policy&&r.field==field;}),loaded.end());
         if(loaded.empty())state.loaded_document.reset();
-        if(power_integral_percent_to_raw(state.percent[row.policy][i])==*sent)state.dirty[row.policy][i]=false;
-        state.baseline[row.policy][i]=value;sent.reset();
+        if(!changed)state.dirty[row.policy][i]=false;
+        sent.reset();
     }
     for(const auto& row:data.rows)if(row.policy<32) {
         if(state.selected_policy<0)state.selected_policy=static_cast<int>(row.policy);
@@ -80,7 +84,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
     if(!inline_panel && !state.open)return intents;
     auto emit=[&](PowerIntegralAction action,uint32_t policy=0,PowerIntegralField field=PowerIntegralField::lower,uint32_t raw=0,std::optional<uint16_t> expected_override={}){
         auto expected=expected_override.value_or(policy<32?state.baseline[policy][field==PowerIntegralField::lower?0:1]:uint16_t{0});
-        if(action==PowerIntegralAction::apply){const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==policy&&r.field==field;});if(loaded!=state.loaded_requests.end()&&loaded->expected){expected=*loaded->expected;state.loaded_sent[policy][field==PowerIntegralField::lower?0:1]=static_cast<uint16_t>(raw);}}
+        if(action==PowerIntegralAction::apply){const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==policy&&r.field==field;});if(loaded!=state.loaded_requests.end()&&loaded->expected)expected=*loaded->expected;state.loaded_sent[policy][field==PowerIntegralField::lower?0:1]=static_cast<uint16_t>(raw);}
         intents.push_back({action,policy,field,raw,expected,context.generation,context.slot,context.uuid});
     };
     bool recovery=false;for(const auto& row:data.rows)for(const auto& owner:row.undo)recovery=recovery || owner.recovery;
@@ -94,7 +98,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
         const auto loaded=std::find_if(state.loaded_requests.begin(),state.loaded_requests.end(),[&](const auto& r){return r.policy==row.policy&&r.field==field;});
         const bool loaded_binding_matches=loaded==state.loaded_requests.end()||(loaded->type==row.type&&loaded->channel==row.channel&&loaded->unit==row.unit&&loaded->binding==row.binding);
         ImGui::BeginDisabled(!ready || !raw || !valid(raw.value_or(0)) || !loaded_binding_matches);
-        if(ImGui::Button(tr_label("Apply now"))){emit(PowerIntegralAction::apply,row.policy,field,*raw);if(loaded==state.loaded_requests.end())state.dirty[row.policy][i]=false;}
+        if(ImGui::Button(tr_label("Apply now"))){emit(PowerIntegralAction::apply,row.policy,field,*raw);}
         ImGui::EndDisabled();ImGui::SameLine();
         ImGui::BeginDisabled(!ready || !valid(reported));
         if(ImGui::Button(tr_label("Use reported default"))){emit(PowerIntegralAction::reported_default,row.policy,field,reported,current);state.dirty[row.policy][i]=false;}

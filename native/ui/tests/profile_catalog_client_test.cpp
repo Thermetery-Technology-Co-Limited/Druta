@@ -95,6 +95,9 @@ static void full_tune_tests(){
  auto a=catalog_api();a.set_offset=full_memory_set;a.policy_read=full_policies;a.policy_set=full_policy_set;auto client=create_core_backend_for_test(a);CHECK(client->open("0000:02:00.0",error));
  auto doc=full_document();auto before=writes,before_curve=curve_writes;CHECK(client->execute(catalog_command(doc,true)).ok&&writes==before&&curve_writes==before_curve);
  auto applied=client->execute(catalog_command(doc));if(!applied.ok)std::fprintf(stderr,"Full tune: %s\n",applied.message.c_str());CHECK(applied.ok&&current==80&&boost_value==30&&delta==1000&&delta2==2000&&core_value==30);CHECK(client->execute(undo).ok&&current==40&&boost_value==10&&delta==123&&delta2==456);
+ // A capture that missed the curve still restores what it holds.
+ auto partial=doc;partial["incomplete"]={"V/F curve: not readable"};partial["vf_deltas"]=nullptr;partial["core_off_mhz"]=nullptr;before_curve=curve_writes;applied=client->execute(catalog_command(partial));
+ CHECK(applied.ok&&current==80&&boost_value==30&&delta==123&&curve_writes==before_curve);CHECK(client->execute(undo).ok&&current==40&&boost_value==10);
  // No historical geometry is claimed: complete current indices are required,
  // then the preflight binding stays fixed through earlier component writes.
  auto invalid=doc;invalid["vf_deltas"]["5"]=3;before=writes;CHECK(!client->execute(catalog_command(invalid)).ok&&writes==before);

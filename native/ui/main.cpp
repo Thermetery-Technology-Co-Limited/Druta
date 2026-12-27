@@ -1085,8 +1085,9 @@ struct App {
         SetForegroundWindow(window);
     }
     void request_close(bool for_device_restart=false) {
+        // Another click on the close button does not undo a close that leaves the settings on the card.
+        restart_shutdown = for_device_restart || (closing && restart_shutdown);
         closing = true;
-        restart_shutdown = for_device_restart;
         if (session) {if(for_device_restart)session->begin_device_restart_shutdown();else session->begin_shutdown();}
         else quit = true;
         SetWindowTextW(window, L"Druta - finishing current operation and closing");
@@ -2517,8 +2518,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     app.scale_override = options.scale;
     // The renderer harness has named captures beginning with its Focused layout.
-    app.view.presentation = options.presentation.value_or(options.smoke_dir.empty() ?
-        druta::ui::default_presentation : druta::ui::Presentation::focused);
+    auto layout = options.smoke_dir.empty() ? druta::ui::default_presentation : druta::ui::Presentation::focused;
+    if (!options.presentation && !options.preview && options.smoke_dir.empty()) try {
+        // The size of the window depends on the layout, so it is needed before the rest of the preferences.
+        druta::ui::Appearance saved;
+        saved.restore(appearance_path());
+        if (saved.focused) layout = *saved.focused ? druta::ui::Presentation::focused : druta::ui::Presentation::classic;
+    } catch (const std::exception&) {}
+    app.view.presentation = options.presentation.value_or(layout);
     const bool classic = app.view.presentation == druta::ui::Presentation::classic;
     WNDCLASSEXW wc{sizeof(wc), CS_CLASSDC, window_proc, 0, 0, instance, nullptr,
         LoadCursorW(nullptr, IDC_ARROW), nullptr, nullptr, window_class, nullptr};

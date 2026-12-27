@@ -17,6 +17,7 @@ void Appearance::restore(const std::filesystem::path& preferences) {
     if (!std::filesystem::exists(preferences)) return;
     const auto document = read_profile(preferences.wstring());
     language = language_from_code(document.value("language", ""));
+    if (const auto layout = document.value("layout", ""); !layout.empty()) focused = layout == "focused";
     const auto path = document.value("theme", "");
     if (!path.empty()) {
         skin_path = std::filesystem::u8path(path);
@@ -33,6 +34,7 @@ void Appearance::save(const std::filesystem::path& preferences) const {
         ? read_profile(preferences.wstring()) : ProfileJson::object();
     document["language"] = languages[static_cast<unsigned>(language)].code;
     document["theme"] = skin_path.u8string();
+    if (focused) document["layout"] = *focused ? "focused" : "classic";
     write_profile(preferences.wstring(), document);
 }
 
@@ -42,8 +44,13 @@ void skin_picker(ViewState& state, float width) {
     const bool classic = state.presentation == Presentation::classic;
     ImGui::SetNextItemWidth(width);
     if (!ImGui::BeginCombo("##presentation", classic ? tr("Verbose (Classic)") : tr("Focused"))) return;
-    if (ImGui::Selectable(tr("Verbose (Classic)"), classic)) state.presentation = Presentation::classic;
-    if (ImGui::Selectable(tr("Focused"), !classic)) state.presentation = Presentation::focused;
+    const auto choose = [&](Presentation layout) {
+        state.presentation = layout;
+        prefs.focused = layout == Presentation::focused;
+        prefs.changed = true;
+    };
+    if (ImGui::Selectable(tr("Verbose (Classic)"), classic)) choose(Presentation::classic);
+    if (ImGui::Selectable(tr("Focused"), !classic)) choose(Presentation::focused);
     ImGui::Separator();
     if (!prefs.skin.name.empty()) ImGui::TextDisabled("%s", prefs.skin.name.c_str());
     if (ImGui::Selectable(tr("Default colors"), prefs.skin_path.empty())) {

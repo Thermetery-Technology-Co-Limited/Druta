@@ -277,6 +277,12 @@ void run(){
         ImGui::ActivateItemByID(part_id(VoltageTablesPart::requests,"Apply REL",0));check(draw_part(VoltageTablesPart::requests).size()==1,"Apply REL sends again");
         data.message="Admission gate disabled or unavailable; no SET issued";++data.revision;draw_part(VoltageTablesPart::requests);
         check(has("Could not apply request: Admission gate disabled or unavailable; no SET issued")&&count("no SET issued")==1,"a failed Apply reads as the panel's failure, once");
+        check(draft->dirty&&!std::strcmp(draft->text.data(),"5"),"a refused value stays in its box");
+        {   // Another program changed it meanwhile: after the refusal the next Apply starts from the value shown.
+            const auto held=data.rows[0].value;data.rows[0].value=7000;ImGui::ActivateItemByID(part_id(VoltageTablesPart::requests,"Apply REL",0));
+            const auto again=draw_part(VoltageTablesPart::requests);check(again.size()==1&&again[0].requests[0].value==5000&&again[0].requests[0].expected==7000,"a retry is possible");
+            data.rows[0].value=5000;draw_part(VoltageTablesPart::requests);check(!draft->dirty,"the edit ends when it reads back");data.rows[0].value=held;draw_part(VoltageTablesPart::requests);
+        }
         // The value the field already holds: the panel's no-change line.
         std::strcpy(draft->text.data(),"4");draft->dirty=true;
         ImGui::ActivateItemByID(part_id(VoltageTablesPart::requests,"Apply REL",0));check(draw_part(VoltageTablesPart::requests).size()==1,"Apply REL sends the held value");
@@ -344,6 +350,7 @@ void hold_refuses_table_writes(){
     out=press(state,data,"Apply staged profile");check(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].value==1500,"with no hold, the staged Apply sends");
     data.recovery_pending=true;out=press(state,data,"Recover selected voltage requests");data.recovery_pending=false;
     check(out.size()==1&&out[0].operation==VoltageTablesIntent::Operation::recover,"with no hold, Recover sends");
+    check(!state.drafts[0].dirty,"Restore initial ends the edit");std::strcpy(state.drafts[0].text.data(),"2");state.drafts[0].dirty=true;
     out=press(state,data,"Apply",false,true,0,0);check(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].value==2000,"with no hold, the table row's Apply sends");
     std::strcpy(state.drafts[0].text.data(),"2");state.drafts[0].dirty=true;
     out=draw(false,"Apply REL",0);check(out.size()==1&&out[0].requests.size()==1&&out[0].requests[0].value==2000,"with no hold, the Classic field's Apply sends");
