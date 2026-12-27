@@ -276,9 +276,40 @@ void earlier_versions() {
     const auto refused = retire_python_startup_task([]() -> bool { throw std::runtime_error("Access denied"); });
     CHECK(has(refused, "could not be removed") && has(refused, "Access denied") && has(refused, "Task Scheduler"));
 }
+
+// The user's own voltage ceiling leaves out what another session raised, from the first read on.
+std::int32_t raised_uv = 31000;
+void raised_ceiling() {
+    Folder folder; Processes processes;
+    processes.run(10, 5000); processes.run(20, 6000);
+    identity.size = sizeof(identity); identity.nvapi_ok = identity.nvapi_selected = 1;
+    strcpy_s(identity.slot, "0000:02:00.0"); strcpy_s(identity.uuid, "GPU-capture");
+    const auto directory = folder.path / "active";
+    auto all = raise();
+    for (int i = 0; i < 3; ++i) { all.written_uv[i] = 31000; all.prior_uv[i] = 6000; }
+    const auto open = [&] {
+        auto api = core(std::make_shared<HeadroomMarkers>(directory, processes.as(10)));
+        api.rails.limits = [](dc_gpu*, dc_rails_limit_set* out) -> dc_status {
+            out->present = 1; out->rails[0].has_base = 1; out->rails[0].type = 0;
+            for (int i = 0; i < 3; ++i) { out->rails[0].fields[i] = raised_uv / 1000.0; out->rails[0].base[i] = 1093.75; }
+            out->rails[0].base[3] = 800; return DC_OK; };
+        api.tuning.limits = api.rails.limits; api.rails.lock = api.lock; api.rails.unlock = api.unlock; api.rails.identity = api.identity;
+        api.rails.hold = [](dc_gpu*, dc_rails_hold_record* out) -> dc_status { out->present = 0; return DC_OK; };
+        auto backend = create_core_backend_for_test(api); std::string why;
+        CHECK(backend->open(identity.slot, why)); return backend; };
+    const auto ceiling = [](IBackend& backend) { const auto live = backend.read(true); CHECK(live.nvvdd_ceiling); return live.nvvdd_ceiling->mv; };
+    CHECK(HeadroomMarkers(directory, processes.as(20)).mark(identity.uuid, all).ok);
+    CHECK(ceiling(*open()) == 1099.75);  // the other window is still open
+    processes.end(20);
+    CHECK(ceiling(*open()) == 1099.75);  // it ended without restoring
+    std::filesystem::remove_all(directory); raised_uv = 6000; processes.run(20, 7000);
+    const auto backend = open(); CHECK(ceiling(*backend) == 1099.75);
+    raised_uv = 31000; CHECK(HeadroomMarkers(directory, processes.as(20)).mark(identity.uuid, all).ok);
+    CHECK(ceiling(*backend) == 1099.75);  // raised while this one is open
+}
 }
 int main() {
-    clock_gap(); nct_display(); held_startup(); captures(); earlier_versions();
+    clock_gap(); nct_display(); held_startup(); captures(); earlier_versions(); raised_ceiling();
     ImGui::CreateContext(); ImPlot::CreateContext();
     auto& io = ImGui::GetIO();
     io.IniFilename = nullptr; io.DeltaTime = 1.0f / 60;

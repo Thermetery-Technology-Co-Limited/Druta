@@ -4179,7 +4179,10 @@ public:
             read_rails(pascal_curve_refresh ? &last_.pascal_p0_nvvdd_effective_mv : nullptr);
         }
         if (tuning_) {
-            if (tuning_->check_marker()) read_rails(nullptr);
+            // The voltage ceiling leaves out a raise that is not the user's, so it is worked out again when the marker names another one.
+            const auto outside = [&] { const auto marker = tuning_->state().marker; const auto* raise = marker.outside(); return raise ? std::optional<HeadroomRaise>(*raise) : std::nullopt; };
+            const auto before = outside(); const bool changed = tuning_->check_marker(); const auto after = outside();
+            if (changed || before.has_value() != after.has_value() || (after && !after->same_limits(*before))) read_rails(nullptr);
             last_.tuning = tuning_->state();
         }
         // Python refresh_rail_live every tick; the limits listing and boost only
