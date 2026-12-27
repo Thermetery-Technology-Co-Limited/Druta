@@ -306,6 +306,7 @@ TimingPlan TimingsService::preview(const std::string& field,uint32_t value) {
     auto h=transport_.run(TimingCommand::help,"","",0,false,false);if(!run_ok(h)||!contract(h.output).valid){p.message="Unrecognized helper command contract";return p;}
     auto snap=capture_locked(api_,gpu_,target_,transport_);remember_initial(snap,transport_.token());return make_plan(snap,field,value,transport_.token());
 }
+namespace {std::string failed_write(const TimingPlan&,const TimingPlan&,const TimingSnapshot&,const TimingSnapshot&,bool);}
 TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<void(const TimingPlan&)>& before_write,TimingRange range) {
     TimingResult result;if(!plan.ok){result.message="Preview is invalid";return result;}
     Guard g(api_,gpu_);if(!g.held){result.message="GPU lock unavailable";return result;}
@@ -334,7 +335,8 @@ TimingResult TimingsService::apply(const TimingPlan& plan,const std::function<vo
         after.memory_after_mhz==guarded.memory_after_mhz&&after.pstate_before==guarded.pstate_before&&
         after.pstate_after==guarded.pstate_after&&after.offset_before==guarded.offset_before&&
         after.offset_after==guarded.offset_after&&row!=after.broadcast.end()&&row->value==plan.target_word;
-    result.message=result.ok?"Selected timing request and preserved register bits read back exactly":"Timing write failed or readback is uncertain; retain Undo";
+    result.message=result.ok?"Selected timing request and preserved register bits read back exactly":
+        failed_write(plan,make_plan(after,plan.field,plan.value,transport_.token()),guarded,after,run_ok(write))+(result.undo?". Undo timing write puts back what was sent":"");
     return result;
 }
 TimingResult TimingsService::restore(const TimingPlan& undo) {
@@ -396,6 +398,15 @@ bool preserved(const TimingSnapshot& before,const TimingSnapshot& after,const Ti
     for(const auto& old:before.broadcast){const auto now=std::find_if(after.broadcast.begin(),after.broadcast.end(),[&](const auto& w){return w.name==old.name&&w.offset==old.offset;});
         if(now==after.broadcast.end()||now->value!=(old.name==step.reg?step.target_word:old.value))return false;}
     return true;
+}
+std::string failed_write(const TimingPlan& step,const TimingPlan& checked,const TimingSnapshot& before,const TimingSnapshot& after,bool accepted){
+    std::string text=step.field+": asked "+std::to_string(step.value)+", was "+std::to_string(step.prior);
+    if(checked.ok)text+=", reads "+std::to_string(checked.prior);
+    if(!checked.ok||!same_band(before,after))return text+". The readback could not confirm it: "+(after.ok?std::string("the memory clock state changed"):after.message);
+    if(!accepted)return text+". Refused or failed: nvtune reported an error";
+    if(preserved(before,after,TimingPlan{}))return text+". Dropped: the hardware ignored the write";
+    if(checked.prior==step.value)return text+". Other register bits changed as well";
+    return text+". The register holds neither value";
 }
 }
 TimingBatchPlan timing_undo_record(const TimingPlan& undo){
@@ -482,13 +493,7 @@ TimingBatchResult TimingsService::apply_batch(const TimingBatchPlan& plan,const 
         const auto checked=make_plan(after,step.field,step.value,transport_.token());
         if(!run_ok(write)||!preserved(guarded,after,step)||!same_field_plan(step,checked,false)){
             // What became of each field: this one, those before it and those never sent.
-            std::string text=step.field+": asked "+std::to_string(step.value)+", was "+std::to_string(step.prior);
-            if(checked.ok)text+=", reads "+std::to_string(checked.prior);
-            if(!checked.ok||!same_band(guarded,after))text+=". The readback could not confirm it: "+(after.ok?std::string("the memory clock state changed"):after.message);
-            else if(!run_ok(write))text+=". Refused or failed: nvtune reported an error";
-            else if(preserved(guarded,after,TimingPlan{}))text+=". Dropped: the hardware ignored the write";
-            else if(checked.prior==step.value)text+=". Other register bits changed as well";
-            else text+=". The register holds neither value";
+            std::string text=failed_write(step,checked,guarded,after,run_ok(write));
             std::string landed,unsent;const auto add=[](std::string& list,const std::string& name){list+=(list.empty()?"":", ")+name;};
             bool later=false;for(const auto& field:fresh.fields){if(field.field==step.field){later=true;continue;}
                 if(field.value==field.prior)continue;add(later?unsent:landed,field.field);}

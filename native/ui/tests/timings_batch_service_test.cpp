@@ -167,5 +167,7 @@ int main(){
         if(field=="B")CHECK(has("B: asked 25, was 18, reads 18")&&has("Landed: A.")&&has("Not sent: C"));
         if(field=="C")CHECK(has("Landed: A, B.")&&!has("Not sent"));
         t.ignored.clear();CHECK(s.restore(*r.undo).ok&&t.words[0]==0xA5A51234);}
+    {Mock t;t.ignored="A";TimingsService s(api,reinterpret_cast<dc_gpu*>(1),gpu_id,t);const auto r=s.apply(s.preview("A",60));
+        CHECK(!r.ok&&r.message.find("A: asked 60, was 52, reads 52. Dropped")!=std::string::npos);}
     std::printf("timings_batch_service_test: %u checks passed\n",checks);
 }
