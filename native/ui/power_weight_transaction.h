@@ -13,6 +13,8 @@ struct PowerWeightBoundaryResult {
  // Removal only: the registry is original again, and the running image is neither the edited nor the saved one.
  // The saved one contained an override that is gone by now.
  bool other_image=false;
+ // Removal only: the registry and the running image are original; another comparison failed.
+ bool original_image=false;
 };
 struct PowerWeightRegistryRecovery {VoltageScaffoldWindowsTarget windows;PowerWeightRegistrySnapshot registry;};
 struct PowerWeightTransactionApi {
@@ -46,6 +48,11 @@ PowerWeightTransactionResult recover_staged_clocks(PowerWeightTransactionApi&, P
 bool power_weight_verify_registry(const PowerWeightReceipt&,const PowerWeightRegistrySnapshot& current,bool original,bool staged=false);
 // Decides PowerWeightBoundaryResult::other_image from one fresh capture.
 bool power_weight_other_image(const PowerWeightReceipt&,const PowerWeightReceiptDerived&,const PowerWeightCapture&);
+// Decides PowerWeightBoundaryResult::original_image from one fresh capture.
+bool power_weight_original_image(const PowerWeightReceipt&,const PowerWeightCapture&);
+// Windows gave this GPU another driver key, for example in a clean driver installation, and that holds none of the
+// override's records: nothing is left to remove.
+bool power_weight_abandoned(const PowerWeightReceipt&,const PowerWeightCapture&);
 class PowerWeightTransaction {
 public:
  PowerWeightTransaction(PowerWeightTransactionApi,dc_gpu*,const dc_gpu_identity&);

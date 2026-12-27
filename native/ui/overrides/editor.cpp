@@ -687,7 +687,9 @@ Target find_recovery(dc_gpu* gpu, Host& host, EditorData& data) {
         target = host.resolve(gpu);
         data.slot = target.slot;
     });
-    if (!data.slot.empty()) part(data, Part::receipt, [&] { data.receipt = recovery_receipt(host, data.slot); });
+    if (!data.slot.empty()) part(data, Part::receipt, [&] {
+        data.receipt = data.error(Part::target).empty() ? active_receipt(host, target) : recovery_receipt(host, data.slot);
+    });
     return target;
 }
 }  // namespace

@@ -381,6 +381,15 @@ Target WindowsHost::resolve(dc_gpu* gpu) {
     return {found.slot, found.instance_id, found.driver_key};
 }
 
+std::optional<Target> WindowsHost::present(const std::string& slot) {
+    try {
+        const std::string instance = narrow(resolve_restart_target(slot, enumerate_restart_targets()).instance_id);
+        return Target{slot, instance, driver_key(instance)};
+    } catch (const std::exception&) {
+        return std::nullopt;
+    }
+}
+
 Json read_managed(void* key) {
     Json state = Json::object();
     DWORD count = 0;

@@ -300,8 +300,38 @@ bool power_weight_other_image(const PowerWeightReceipt& receipt,const PowerWeigh
  if(receipt.is_maxwell_power())return c.image!=derived.maxwell_plan.expected_image;
  return derived.plan.expected_image&&c.image!=*derived.plan.expected_image;
 }
+bool power_weight_original_image(const PowerWeightReceipt& receipt,const PowerWeightCapture& c) {
+ return c.image_availability==VoltagePolicyAvailability::available&&!c.image.empty()&&c.image==receipt.image&&
+        c.registry_availability==VoltagePolicyAvailability::available&&c.registry&&
+        power_weight_verify_registry(receipt,*c.registry,true);
+}
+bool power_weight_abandoned(const PowerWeightReceipt& receipt,const PowerWeightCapture& c) {
+ try {
+  if(!c.windows||c.windows->slot!=receipt.windows.slot||c.windows->instance_id!=receipt.windows.instance_id||
+     c.windows->driver_key.empty()||c.windows->driver_key==receipt.windows.driver_key||
+     c.registry_availability!=VoltagePolicyAvailability::available||!c.registry)return false;
+  const auto written=names(derive_weight_receipt(receipt).after),current=names(*c.registry);
+  return std::none_of(receipt.issued_names.begin(),receipt.issued_names.end(),[&](const auto& name){
+   const auto ours=written.find(fold(name)),now=current.find(fold(name));
+   return ours!=written.end()&&now!=current.end()&&ours->second.type==now->second.type&&ours->second.bytes==now->second.bytes;});
+ } catch(...) { return false; }
+}
 PowerWeightTransaction::PowerWeightTransaction(PowerWeightTransactionApi api,dc_gpu* gpu,const dc_gpu_identity& opened):api_(std::move(api)),gpu_(gpu),opened_(opened){}
-PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation operation,const PowerWeightReceipt& input,bool original){PowerWeightTransactionResult result;if(input.is_pascal_clocks())return clock_session(api_,gpu_,opened_,operation,input);
+PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation operation,const PowerWeightReceipt& input,bool original){PowerWeightTransactionResult result;
+ if(operation==PowerWeightOperation::remove&&api_.capture&&api_.persist&&api_.clear_active)try {
+  const auto now=api_.capture(gpu_,true);
+  if(opened_.size==sizeof(opened_)&&text(opened_.uuid)==input.uuid&&text(now.adapter.uuid)==input.uuid&&
+     power_weight_abandoned(input,now)) {
+   auto receipt=input;receipt.phase="removed";receipt.uncertain=false;
+   receipt.message="Windows gave this GPU a new driver key without this override, so there was nothing left to remove";
+   api_.persist(receipt,false);
+   result.ok=result.no_change=api_.clear_active(receipt);result.message=receipt.message;
+   result.receipt=std::make_shared<const PowerWeightReceipt>(std::move(receipt));
+   if(result.ok)return result;
+   result={};
+  }
+ } catch(const std::exception&) {result={};} // the removal below reads again and reports
+ if(input.is_pascal_clocks())return clock_session(api_,gpu_,opened_,operation,input);
  PowerWeightReceipt receipt=input;const bool maxwell=receipt.is_maxwell_power();bool published=false,journal_attempted=false;
  const auto persist=[&](bool create){require(bool(api_.persist),"Weight receipt persistence unavailable");journal_attempted=true;api_.persist(receipt,create);published=true;};
  const auto capture=[&]{if(!api_.capture)throw VoltageEquationEvidenceError("Fresh weight transaction capture unavailable",VoltagePolicyAvailability::unsupported);auto c=api_.capture(gpu_,true);if(c.adapter.size==sizeof(c.adapter)&&text(c.adapter.uuid).empty())throw VoltageEquationEvidenceError("Current live UUID unavailable",VoltagePolicyAvailability::unsupported);binding(c,receipt,opened_,operation==PowerWeightOperation::remove);return c;};
@@ -356,9 +386,12 @@ PowerWeightTransactionResult PowerWeightTransaction::run(PowerWeightOperation op
    }
   }
   const bool other_image=verify_original&&proof.other_image;
-  if(!other_image)boundary(proof);
+  const bool settled=verify_original&&!proof.ok&&!proof.timed_out&&proof.original_image;
+  if(!other_image&&!settled)boundary(proof);
   receipt.phase=verify_original?"removed":"active";receipt.uncertain=false;
-  receipt.message=other_image?other_image_message:(receipt.feedback_edit||receipt.board_ceiling)?proof.message:maxwell?
+  receipt.message=other_image?other_image_message:
+   settled?"Original registry settings and BIOS image restored. The driver settings could not be compared with the original ones: "+proof.message:
+   (receipt.feedback_edit||receipt.board_ceiling)?proof.message:maxwell?
    (verify_original?"Original complete power image verified after removal":"Expected complete power image verified after activation"):
    (verify_original?"Original complete image and INFO verified after removal":
     (!receipt.is_pascal_clocks()&&!proof.message.empty()?proof.message:

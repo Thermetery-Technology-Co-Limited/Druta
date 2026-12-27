@@ -23,6 +23,7 @@ uint16_t word16(const Bytes& b,size_t at){require(at<=b.size()&&2<=b.size()-at,"
 // record is present, even if that record writes the original weight. Accept
 // only the observed framebuffer-to-system-memory descriptor transition in a
 // recognized Turing FWSEC command. Every other image byte must still match.
+}
 bool frts_relocation_only(const Bytes& expected,const Bytes& actual,uint32_t architecture){
  if(architecture!=6 || expected.size()!=actual.size())return false;
  std::optional<size_t> address;
@@ -48,6 +49,7 @@ bool frts_relocation_only(const Bytes& expected,const Bytes& actual,uint32_t arc
         std::equal(expected.begin()+a+4,expected.begin()+t,actual.begin()+a+4)&&
         std::equal(expected.begin()+t+4,expected.end(),actual.begin()+t+4);
 }
+namespace {
 bool layout_equal(const PowerRelationshipLayout& a,const PowerRelationshipLayout& b) {
  return a.info_command==b.info_command&&a.info_size==b.info_size&&
         a.policy_base==b.policy_base&&a.policy_stride==b.policy_stride;

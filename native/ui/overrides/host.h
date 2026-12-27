@@ -22,6 +22,7 @@ public:
     std::filesystem::path directory() override;
     void save(const std::filesystem::path& path, const Json& document) override;
     Target resolve(dc_gpu* gpu) override;
+    std::optional<Target> present(const std::string& slot) override;
     Json registry(const Target& target) override;
     void write_registry(const Target& target, const Json& expected, const Json& desired) override;
     Snapshot observe(const Json& receipt, const std::vector<std::string>& names) override;

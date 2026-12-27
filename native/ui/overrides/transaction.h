@@ -19,6 +19,7 @@
 
 #include <filesystem>
 #include <string>
+#include <optional>
 #include <vector>
 
 #include "common.h"
@@ -55,6 +56,8 @@ public:
     virtual void save(const std::filesystem::path& path, const Json& document) = 0;  // atomic and flushed
     virtual void remove(const std::filesystem::path& path);                          // a saved file
     virtual Target resolve(dc_gpu* gpu) = 0;
+    // The GPU Windows has in this slot now, without opening it; nothing when that cannot be told.
+    virtual std::optional<Target> present(const std::string& slot);
     virtual Json registry(const Target& target) = 0;  // the managed values
     // Writes the difference after checking the whole managed set still equals
     // expected, and reads it back. A failure undoes its own writes.

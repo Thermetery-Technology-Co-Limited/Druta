@@ -354,6 +354,38 @@ void single_writer_checks(){
   weight_check(!power_weight_other_image(*applied.receipt,derived,c),"An image that cannot be read proves nothing");
  }
  {
+  // The driver was updated: registry and image are original again, but its INFO cannot be compared.
+  TransactionFake f;auto api=f.api();
+  PowerWeightTransaction txn(api,nullptr,f.weights.current.adapter);
+  const auto applied=txn.run(PowerWeightOperation::apply,f.receipt());
+  api.fresh_verify=[&](const PowerWeightReceipt& r,bool original){
+   PowerWeightBoundaryResult proof;proof.message="Relationship INFO layout changed";
+   proof.original_image=original && power_weight_original_image(r,f.weights.current);
+   return proof;
+  };
+  PowerWeightTransaction updated(api,nullptr,f.weights.current.adapter);
+  weight_check(!updated.run(PowerWeightOperation::verify,*applied.receipt).ok && f.active,"An active override is still held to the full comparison");
+  const auto removed=updated.run(PowerWeightOperation::remove,*applied.receipt);
+  weight_check(removed.ok && !f.active && removed.message.find("could not be compared")!=std::string::npos &&
+               removed.message.find("INFO layout changed")!=std::string::npos,"The removal ends when nothing is left to undo");
+  auto c=f.weights.current;c.image.back()^=1;
+  weight_check(!power_weight_original_image(*applied.receipt,c),"Another image is not the original one");
+ }
+ {
+  // A clean driver installation: another key without the records.
+  TransactionFake f;auto api=f.api();
+  const auto before=*f.weights.current.registry;
+  PowerWeightTransaction txn(api,nullptr,f.weights.current.adapter);
+  const auto applied=txn.run(PowerWeightOperation::apply,f.receipt());
+  f.weights.current.windows->driver_key.back()='9';
+  const auto writes=f.writes,restarts=f.restarts;
+  weight_check(!txn.run(PowerWeightOperation::remove,*applied.receipt).ok && f.active,"Records that came along keep the override open");
+  f.weights.current.registry=before;
+  const auto removed=txn.run(PowerWeightOperation::remove,*applied.receipt);
+  weight_check(removed.ok && removed.no_change && !f.active && f.writes==writes && f.restarts==restarts &&
+               removed.message.find("new driver key")!=std::string::npos,"Nothing is written to the new key");
+ }
+ {
   // The same for a feedback default, whose undo is otherwise held to the exact registry from before.
   TransactionFake f;f.weights.current=feedback_fixture();auto api=f.api();
   f.weights.current.registry->push_back(record(f,L"romOverride00"));

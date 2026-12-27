@@ -15,6 +15,7 @@
 #include "idle_power.h"
 #include "model_inputs.h"
 #include "power.h"
+#include "power_relationships.h"
 #include "power_weight_receipt.h"
 #include "profile_io.h"
 #include "public_limits.h"
@@ -423,7 +424,9 @@ private:
     bool runs_other_image(const Snapshot& snapshot, const Json& desired) {
         if (!requires_image()) return false;
         const std::string running = sha256(snapshot.image);
-        if (running == receipt_.at("before_image_sha256") || running == receipt_.at("after_image_sha256")) return false;
+        if (running == receipt_.at("before_image_sha256") || running == receipt_.at("after_image_sha256") ||
+            running == loaded("after_image_sha256"))
+            return false;
         require(host_.registry(target_) == desired, "Registry settings changed during the GPU restart");
         return true;
     }
@@ -469,6 +472,13 @@ private:
                                       : plan.at("patches").empty() ||
                                             same_bios_plan(plan_bios_edit(base.image.bytes, changes), plan),
                     "Saved changes no longer match the typed BIOS plan");
+            planned_ = base.image.bytes;
+            for (const Json& patch : plan.at("patches")) {
+                const Bytes bytes = unhex(patch.at("after"), patch.at("after").get_ref<const std::string&>().size() / 2);
+                const std::size_t offset = patch.at("offset");
+                require(offset <= planned_.size() && bytes.size() <= planned_.size() - offset, "Malformed BIOS plan");
+                std::copy(bytes.begin(), bytes.end(), planned_.begin() + static_cast<std::ptrdiff_t>(offset));
+            }
             require(plan.at("expected_sha256") == receipt_.at("after_image_sha256"),
                     "Saved image digest differs from the typed BIOS plan");
             const ClockScope scope = clock_bios_scope(base.image.inspection, changes);
@@ -518,12 +528,25 @@ private:
         return observe(contract_names(receipt_, contracts_));
     }
     void check_image(const Snapshot& snapshot, const char* expected, const char* message) {
-        if (requires_image()) require(sha256(snapshot.image) == receipt_.at(expected), message);
+        if (!requires_image()) return;
+        const std::string running = sha256(snapshot.image);
+        if (running == loaded(expected)) return;
+        // A driver that finds an override record can move a working region of the firmware and
+        // writes the new address into the image it reports.
+        require(!receipt_.contains("loaded_image_sha256") && !planned_.empty() &&
+                    frts_relocation_only(planned_, snapshot.image, receipt_.value("architecture", 0u)),
+                message);
+        receipt_["loaded_image_sha256"] = running;
+    }
+    // The digest that the image of this name has when the driver reports it.
+    Json loaded(const char* image) const {
+        const Json& reported = member(receipt_, "loaded_image_sha256");
+        return image == std::string("after_image_sha256") && reported.is_string() ? reported : receipt_.at(image);
     }
 
     // The driver forgot the user's voltage requests; send them once.
     Snapshot replay(const Json& desired, const char* phase, const char* image) {
-        const Json& expected = receipt_.at(image);
+        const Json expected = loaded(image);
         journal("voltage-replay-attempted", {{"phase", phase}, {"expected_image_sha256", expected}});
         try {
             const Json result = host_.replay(target_, desired, expected);
@@ -539,6 +562,39 @@ private:
         return fresh;
     }
 
+    // Months can pass before voltage offset definitions are removed. The requests to send again are
+    // then the present ones, not those of the installation. Kept for a restore that is interrupted.
+    Json requests_to_keep() {
+        if (!installs_offsets() || contracts_.requests.is_null()) return contracts_.requests;
+        if (used_as_ == "active") {
+            try {
+                receipt_["restore_requests"] = seen(observe({kImage, kRequests}), kRequests);
+            } catch (const std::exception&) {
+                receipt_["restore_requests"] = nullptr;  // unknown requests are not sent
+            }
+            journal("requests-captured");
+        }
+        return receipt_.contains("restore_requests") ? receipt_["restore_requests"] : contracts_.requests;
+    }
+    // The registry is original and so is the running image: nothing of the edit is left. A comparison
+    // that fails now, for example because the driver was updated since, is reported but does not keep
+    // the undo open. Requests that could not be sent get one more Restore.
+    std::string finish_original(Snapshot& fresh, const Json& requests) {
+        receipt_["runtime_verified_fields"] = Json::array();
+        try {
+            if (!requests.is_null()) fresh = replay(requests, "restore", "before_image_sha256");
+        } catch (const std::exception& error) {
+            if (used_as_ != "recovery-required") throw;
+            return "; the voltage requests could not be sent again: " + readable(error);
+        }
+        try {
+            receipt_["runtime_verified_fields"] = verify(receipt_, contracts_, fresh, true);
+        } catch (const std::exception& error) {
+            return "; the driver settings could not be compared with the original ones: " + readable(error);
+        }
+        return "";
+    }
+
     void change() {
         const Json current = host_.registry(target_);
         require(restore_ || current == receipt_.at("before"), "Registry settings differ from the saved transaction");
@@ -551,6 +607,7 @@ private:
         journal("begin", {{"action", restore_ ? "restore" : "apply"}});
         // Whatever stops this process from here on, Druta can find the undo.
         activate(path());
+        const Json requests = restore_ ? requests_to_keep() : contracts_.requests;
         attempted_ = true;
         if (!offset_profile_.is_null()) host_.save(scaffold_profile_path(host_, target_.slot), offset_profile_);
         host_.write_registry(target_, current, desired);
@@ -568,18 +625,22 @@ private:
             return;
         }
         check_image(fresh, image, "The driver did not load exactly the expected BIOS image");
-        const bool starting = !empty(contracts_.startup) && !restore_;
-        if (starting) verify_startup_activation(seen(fresh, kStartup), contracts_.startup);
-        if (!contracts_.requests.is_null())
-            fresh = replay(starting ? contracts_.startup.at("after_requests") : contracts_.requests,
-                           restore_ ? "restore" : "apply", image);
-        receipt_["runtime_verified_fields"] = verify(receipt_, contracts_, fresh, restore_);
+        std::string note;
+        if (restore_) {
+            note = finish_original(fresh, requests);
+        } else {
+            const bool starting = !empty(contracts_.startup);
+            if (starting) verify_startup_activation(seen(fresh, kStartup), contracts_.startup);
+            if (!requests.is_null())
+                fresh = replay(starting ? contracts_.startup.at("after_requests") : requests, "apply", image);
+            receipt_["runtime_verified_fields"] = verify(receipt_, contracts_, fresh, false);
+        }
         receipt_["state"] = restore_ ? "restored" : "active";
         receipt_["ok"] = true;
         std::string message = restore_ ? "Transaction registry settings restored" : "Registry overrides active";
         if (requires_image()) message += "; exact running BIOS image verified";
         if (!receipt_["runtime_verified_fields"].empty()) message += "; selected driver readbacks verified";
-        receipt_["message"] = message + (restore_ ? forget_offsets() : "");
+        receipt_["message"] = message + note + (restore_ ? forget_offsets() : "");
         activate(restore_ ? parent() : Json(path()));
         journal("verified", {{"observed_image_sha256", requires_image() ? Json(sha256(fresh.image)) : Json()}});
     }
@@ -648,12 +709,14 @@ private:
     Json offset_profile_;     // to save before the registry can load the definitions; null for any other edit
     bool attempted_ = false;  // to write the registry
     bool restarted_ = false;  // the GPU, or tried to
+    Bytes planned_;           // the image the edit should load, when applying one
     std::string used_as_;     // the state this run found, when the receipt was used before
 };
 
 }  // namespace
 
 void Host::remove(const std::filesystem::path& path) { std::filesystem::remove(path); }
+std::optional<Target> Host::present(const std::string&) { return std::nullopt; }
 
 Target target_of(const Json& receipt) {
     const Json& target = member(receipt, "target");
@@ -732,6 +795,7 @@ Json prepare(dc_gpu* gpu, const Json& edit, Host& host) {
         : changes.empty() ? Json{{"baseline_sha256", digest}, {"expected_sha256", digest}, {"patches", Json::array()}}
                           : plan_bios_edit(base.image.bytes, changes);
     receipt["verify_bios"] = verify_bios;
+    receipt["architecture"] = binding(gpu).at("architecture");
     receipt["before_image_sha256"] = digest;
     receipt["after_image_sha256"] = receipt["plan"]["expected_sha256"];
 
@@ -851,11 +915,55 @@ Json pointed(Host& host, const std::filesystem::path& pointer) {
     require(receipt.is_string(), "Druta's saved registry state is malformed");
     return load_receipt(host, std::filesystem::u8path(receipt.get<std::string>()));
 }
+
+// Whether these registry values hold something that the receipt wrote.
+bool holds_edit(const Json& receipt, const Json& current) {
+    const Json &before = receipt.at("before"), &after = receipt.at("after");
+    for (const auto& item : after.items()) {
+        const Json& value = entry_of(after, item.key());
+        if (value != entry_of(before, item.key()) && value == entry_of(current, item.key())) return true;
+    }
+    return false;
+}
+// Saved for the slot the GPU was in; the bus numbers change when other devices are added.
+void move_slot(Json& value, const std::string& from, const std::string& to) {
+    if (value.is_object() && value.contains("slot") && value["slot"] == from) value["slot"] = to;
+    if (value.is_structured())
+        for (Json& child : value) move_slot(child, from, to);
+}
 }  // namespace
 
-Json active_receipt(Host& host, const Target& target) { return pointed(host, active_path(host, target)); }
+Json active_receipt(Host& host, const Target& target) {
+    Json receipt = pointed(host, active_path(host, target));
+    if (receipt.is_null()) return receipt;
+    const Target saved = target_of(receipt);
+    if (fold(saved.driver_key) != fold(target.driver_key)) {
+        // A clean driver installation gave the GPU another key. When that holds nothing of the
+        // edits, they are gone and there is nothing left to undo.
+        const Json current = host.registry(target);
+        std::vector<Json> chain{receipt};
+        while (member(chain.back(), "parent").is_string())
+            chain.push_back(load_receipt(host, std::filesystem::u8path(chain.back()["parent"].get<std::string>())));
+        for (const Json& one : chain)
+            if (holds_edit(one, current)) return receipt;
+        for (const Json& one : chain)
+            if (!group(one, kScaffoldChanges).empty()) remove_scaffold_profile(host, one);
+        host.save(active_path(host, target), {{"receipt", nullptr}});
+        return nullptr;
+    }
+    if (saved.slot != target.slot) {
+        const Json old = receipt;
+        move_slot(receipt, saved.slot, target.slot);
+        host.save(receipt["path"].get<std::string>(), receipt);
+        if (!group(receipt, kScaffoldChanges).empty() && remove_scaffold_profile(host, old).empty() &&
+            !std::filesystem::exists(scaffold_profile_path(host, target.slot)))
+            host.save(scaffold_profile_path(host, target.slot), scaffold_profile(receipt));
+    }
+    return receipt;
+}
 
 Json recovery_receipt(Host& host, const std::string& slot) {
+    if (const auto now = host.present(slot)) return active_receipt(host, *now);
     Json found;
     std::string unreadable;
     std::error_code error;

@@ -226,15 +226,35 @@ TEST(scaffold_that_cannot_be_verified_is_undone) {
     machine.outcome = {true, false, "Restart completed"};
     check_recovery(machine, original, true, "a refused restart");
 
-    // The original image is back, but the driver still reports other equations.
+    // The original image is back, but the driver reports other equations: nothing is left to undo.
     const Json active = machine.apply(kInstall);
     machine.quiet();
     machine.on_observe = [&] { machine.voltage.info[info_at(1) + 30] = 1; };
     result = machine.run(active, true);
     machine.on_observe = [] {};
-    CHECK(result["state"] == "recovery-required" && contains(result["message"], "not the original ones"));
-    CHECK(machine.has_profile());
-    check_recovery(machine, original, true, "a removal the driver did not confirm");
+    CHECK(result["state"] == "restored" && contains(result["message"], "not the original ones"));
+    CHECK(original.in(machine, true) && !machine.has_profile());
+
+    // The present voltage requests are kept, not those of the day of the installation.
+    machine.boot();
+    machine.request();
+    Json later = machine.apply(kInstall);
+    machine.voltage.offsets = {};
+    machine.voltage.boost = 0;
+    machine.quiet();
+    CHECK_EQ(state_of(machine.run(later, true)), "restored");
+    CHECK(machine.voltage.boost == 0 && machine.voltage.offsets == decltype(machine.voltage.offsets){});
+
+    // A driver that never takes them does not keep the undo open for ever.
+    machine.request();
+    later = machine.apply(kInstall);
+    machine.quiet();
+    machine.on_replay = [](Json) -> Json { fail("Rail CONTROL SET returned -1"); };
+    result = machine.run(later, true);
+    CHECK_EQ(result["state"], "recovery-required");
+    result = machine.run(result, true);
+    CHECK(result["state"] == "restored" && contains(result["message"], "could not be sent again"));
+    CHECK(active_receipt(machine, machine.target).is_null() && !machine.has_profile());
 }
 
 TEST(scaffold_needs_the_state_it_was_prepared_for) {

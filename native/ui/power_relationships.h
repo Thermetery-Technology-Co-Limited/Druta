@@ -62,6 +62,8 @@ PowerWeightPlan plan_power_relationship_weights(const std::vector<uint8_t>& imag
 PowerWeightPlan plan_firmware_feedback(const std::vector<uint8_t>& image,const PowerRelationshipIdentity&,
  const PowerRelationshipLayout&,const std::vector<uint8_t>& info,const std::vector<uint8_t>& control,
  const FirmwareFeedbackEdit&);
+// Whether the images differ only in where the driver put the FWSEC FRTS working region.
+bool frts_relocation_only(const std::vector<uint8_t>& expected,const std::vector<uint8_t>& actual,uint32_t architecture);
 struct PowerWeightVerification {bool ok=false;std::string message;bool image_verified=false;};
 // Exact INFO preservation is mandatory. Supplying an image additionally
 // verifies complete planned/original image equality; no archive hash repair.

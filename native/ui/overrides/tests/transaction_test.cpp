@@ -3,6 +3,7 @@
 //
 // prepare() and execute() against a simulated machine.
 #include "machine.h"
+#include "power_relationships.h"
 
 using namespace druta::ui::overrides;
 using namespace druta::ui::overrides::fixture;
@@ -573,6 +574,83 @@ TEST(transaction_undo_is_bound_to_the_gpu_of_every_contract) {
     CHECK_EQ(state_of(machine.run(altered, true)), "active");
     CHECK(machine.values == present && !machine.count("write") && !machine.count("restart"));
     CHECK_EQ(state_of(machine.run(active, true)), "restored");
+}
+
+TEST(transaction_undo_after_the_pc_changed) {
+    // A clean driver installation: another key without the records.
+    {
+        Machine machine;
+        machine.apply(kPowerEdit);
+        machine.apply({{"clock_vf_changes", {{"clock_vf.smoothening", false}}}});
+        const Json with_records = machine.values;
+        machine.target.driver_key.back() = '7';
+        CHECK(!active_receipt(machine, machine.target).is_null());  // the records came along
+        machine.values = Json::object();
+        machine.boot();
+        CHECK(active_receipt(machine, machine.target).is_null() && recovery_receipt(machine, kSlot).is_null());
+        CHECK_EQ(state_of(machine.run(prepare(machine.card.gpu, kPowerEdit, machine))), "active");
+    }
+    // Another device was added in front of the GPU.
+    {
+        Machine machine;
+        const Original original(machine);
+        machine.apply(kPowerEdit);
+        const std::string slot = "0000:02:00.0";
+        const Target moved{slot, machine.target.instance_id, machine.target.driver_key};
+        const Json receipt = active_receipt(machine, moved);
+        CHECK(target_of(receipt) == moved && load_receipt(machine, path_of(receipt)) == receipt);
+        CHECK(receipt["plan"] == load_receipt(machine, path_of(receipt))["plan"]);
+    }
+    // Another GPU took the slot; Windows keeps the key of the old one.
+    {
+        struct Pc : Machine {
+            std::optional<Target> present(const std::string&) override { return target; }
+        } machine;
+        machine.apply(kPowerEdit);
+        CHECK(!recovery_receipt(machine, kSlot).is_null());
+        machine.target.instance_id.replace(machine.target.instance_id.find("DEV_") + 4, 4, "2C02");
+        machine.target.driver_key.back() = '2';
+        CHECK(recovery_receipt(machine, kSlot).is_null());
+    }
+}
+
+TEST(transaction_accepts_a_relocated_firmware_region) {
+    Bytes command(0x7C);
+    const std::pair<std::size_t, std::uint32_t> words[] = {
+        {0, 0x50414D44}, {4, 0x00400003}, {0x0C, 44}, {0x2C, 0x15}, {0x50, 1}, {0x54, 24}, {0x64, 2},
+        {0x68, 1}, {0x6C, 20}, {0x70, 0x1FE000}, {0x74, 0x100}, {0x78, 2}};
+    for (const auto& [at, value] : words) put32(command, at, value);
+    Bytes planned(0x200);
+    std::copy(command.begin(), command.end(), planned.begin() + 0x40);
+    Bytes running = planned;
+    put32(running, 0x40 + 0x70, 0x123456);
+    put32(running, 0x40 + 0x78, 1);
+    CHECK(druta::ui::frts_relocation_only(planned, running, 6) && !druta::ui::frts_relocation_only(planned, running, 7));
+    running[0x1F0] ^= 1;
+    CHECK(!druta::ui::frts_relocation_only(planned, running, 6));
+
+    // The driver moves the region at every start that finds an override record.
+    Machine machine;
+    const std::size_t at = machine.bios.size() - 0x100;
+    bool more = false;
+    machine.loads = [&](Bytes image) {
+        std::copy(command.begin(), command.end(), image.begin() + static_cast<std::ptrdiff_t>(at));
+        if (entry_of(machine.values, "romOverride00").is_null()) return image;
+        put32(image, at + 0x70, 0x123456);
+        put32(image, at + 0x78, 1);
+        if (more) image[at + 0x90] ^= 1;
+        return image;
+    };
+    machine.card.set_nvml_architecture(6);
+    machine.boot();
+    const Original original(machine);
+    const Json active = machine.apply(kPowerEdit);
+    CHECK(active["loaded_image_sha256"] == sha256(machine.running) &&
+          active["loaded_image_sha256"] != active["after_image_sha256"]);
+    CHECK_EQ(state_of(machine.run(active, true)), "restored");
+    CHECK(machine.running == original.running && machine.values == original.values);
+    more = true;  // any other difference is refused as before
+    CHECK_EQ(state_of(machine.run(prepare(machine.card.gpu, kPowerEdit, machine))), "rolled-back");
 }
 
 TEST(transaction_receipts_on_disk) {
