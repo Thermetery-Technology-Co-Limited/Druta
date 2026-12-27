@@ -234,7 +234,10 @@ void write_profile(const std::wstring& path, const ProfileJson& document, Profil
     } else {
         DWORD flags = MOVEFILE_WRITE_THROUGH;
         if (mode == ProfileWriteMode::replace_or_create) flags |= MOVEFILE_REPLACE_EXISTING;
-        if (!while_in_use([&] { return MoveFileExW(temporary.path.c_str(), full_path.c_str(), flags) != FALSE; }, true))
+        // A read-only file or a folder stays denied; one that another window reads does not.
+        const DWORD attributes = GetFileAttributesW(full_path.c_str());
+        const bool held = attributes == INVALID_FILE_ATTRIBUTES || !(attributes & (FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_DIRECTORY));
+        if (!while_in_use([&] { return MoveFileExW(temporary.path.c_str(), full_path.c_str(), flags) != FALSE; }, held))
             failure(mode == ProfileWriteMode::create_only ? "Create new profile" : "Replace profile", full_path, GetLastError());
     }
     temporary.owned = false;

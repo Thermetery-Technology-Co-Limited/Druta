@@ -668,6 +668,11 @@ class Client final : public IBackend {
         for (uint32_t i = 0; i < state.count; ++i) { const auto& a = state.fans[i]; auto& b = snap.fans[i]; if (a.level > 100 || (a.manual != 0 && a.manual != 1)) return false; for (uint32_t j = 0; j < i; ++j) if (state.fans[j].id == a.id) return false; b.has_manual = b.has_id = b.level_valid = b.has_policy = 1; b.manual = a.manual; b.id = a.id; b.level = static_cast<int32_t>(a.level); b.policy = a.policy; }
         return true;
     }
+    static bool same_fans(const dc_fan_snapshot& a, const dc_fan_snapshot& b) {
+        if (!a.count || a.count != b.count || std::strcmp(a.source, b.source)) return false;
+        return std::all_of(a.fans, a.fans + a.count, [&](const auto& x) { return std::any_of(b.fans, b.fans + b.count, [&](const auto& y) {
+            return x.id == y.id && x.manual == y.manual && x.policy == y.policy && (!x.manual || x.level == y.level); }); });
+    }
     bool capture_curve(dc_vf_delta_snapshot& snap) {
         snap = {}; snap.size = sizeof(snap);
         if (retry(api_.snapshot, gpu_, &snap) != DC_OK || !snap.count || snap.count > DC_VFP_POINTS || !snap.freq_div) return false;
@@ -4728,6 +4733,12 @@ public:
             else if (auto_request) status = api_.fan_reset(gpu_, &out);
             else status = api_.fan_set(gpu_, static_cast<int32_t>(cmd.value), &out);
             result.may_have_changed |= !(undoing&&rebased_fan_undo&&fan_undo_noop); result.ok = status == DC_OK && out.ok;
+            // The write this entry belongs to can have been refused as well. The fans still as saved are undone.
+            if (undoing && !rebased_fan_undo && !result.ok && captured && same_fans(prior.fan, undo_.back().fan)) {
+                dc_fan_snapshot now{}; dc_gpu_identity now_id{};
+                result.ok = capture_fan(now) && identity(now_id) && same_fans(now, undo_.back().fan);
+                if (result.ok) out.ok = 1;
+            }
             if(undoing&&rebased_fan_undo&&result.ok){
                 dc_gpu_identity verified_id{};dc_fan_state after{};after.size=sizeof(after);
                 if(!identity(verified_id)||retry(api_.fan_state,gpu_,&after)!=DC_OK||!identity(verified_id)||!fan_profile_matches(*rebased_fan_undo,after)){

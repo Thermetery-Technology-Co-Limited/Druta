@@ -22,7 +22,7 @@ int core_low = -1000, core_high = 2000, mem_low = -1000, mem_high = 2000, teleme
 int curve_div = 1, voltage_shift = 0, base_shift = 0, layout_shift = 0, curve_read_fail = 0;
 int clock_step_fail = 0; uint32_t test_clock_step = 1000; int32_t test_clock_measured = 1; bool nonlinear_curve = false;
 int core_value = 30, boost_value = 10, delta = 123, delta2 = 456, curve_failure = 0, curve_writes = 0, fan_mode = 0, fan_level = 40, last_core_preserve = -1; bool fan_auto = false, fan_refuse = false, fan_post_fail = false, curve_corrupt = false, curve_geometry_corrupt = false; int fan_read_fail = 0;
-bool delay_fan_readback = false;
+bool delay_fan_readback = false, fan_denied = false;
 int stale_fan_level = -1;
 int delayed_fan_writes = 0;
 dc_gpu* handle = reinterpret_cast<dc_gpu*>(1);
@@ -72,9 +72,9 @@ dc_status DC_CALL envelopes(dc_request_envelopes* e) { e->max_abs_delta_khz = 10
 dc_status DC_CALL curve_reset(dc_gpu*, dc_outcome* o) { ++curve_writes; delta = delta2 = 0; o->ok = 1; return DC_OK; }
 dc_status DC_CALL fan_get(dc_gpu*, dc_fan_state* s) { if (fan_mode == 2 || fan_read_fail > 0) { if (fan_read_fail > 0) --fan_read_fail; return DC_E_UNAVAILABLE; } std::memcpy(s->source, "nvml", 5); s->count = 2; for (int i = 0; i < 2; ++i) { s->fans[i].id = i; s->fans[i].level = (stale_fan_level >= 0 ? stale_fan_level : fan_level) + (fan_mode == 1 ? i : 0); s->fans[i].policy = fan_auto ? 0u : 1u; s->fans[i].default_policy = 0; s->fans[i].manual = !fan_auto; s->fans[i].min = 0; s->fans[i].max = 100; } stale_fan_level = -1; return DC_OK; }
 dc_status DC_CALL fan_caps(dc_gpu*, dc_fan_capabilities* c) { c->manual = 1; c->automatic = 1; c->max = 100; return DC_OK; }
-dc_status DC_CALL fan_set(dc_gpu*, int32_t x, dc_outcome* o) { if (delay_fan_readback) { stale_fan_level = fan_level; ++delayed_fan_writes; } if (!fan_refuse) { fan_level = x; fan_mode = 0; fan_auto = false; } if (fan_post_fail) fan_read_fail = 2; o->ok = 1; return DC_OK; }
+dc_status DC_CALL fan_set(dc_gpu*, int32_t x, dc_outcome* o) { if (fan_denied) { o->ok = 0; return DC_OK; } if (delay_fan_readback) { stale_fan_level = fan_level; ++delayed_fan_writes; } if (!fan_refuse) { fan_level = x; fan_mode = 0; fan_auto = false; } if (fan_post_fail) fan_read_fail = 2; o->ok = 1; return DC_OK; }
 dc_status DC_CALL fan_reset(dc_gpu*, dc_outcome* o) { fan_level = 20; fan_auto = true; if (fan_mode == 2) fan_mode = 0; o->ok = 1; return DC_OK; }
-dc_status DC_CALL fan_restore(dc_gpu*, const dc_fan_snapshot* s, dc_outcome* o) { CHECK(s->count == 2); fan_level = s->fans[0].level; fan_mode = s->fans[1].level != s->fans[0].level ? 1 : 0; fan_auto = !s->fans[0].manual; o->ok = 1; return DC_OK; }
+dc_status DC_CALL fan_restore(dc_gpu*, const dc_fan_snapshot* s, dc_outcome* o) { if (fan_denied) { o->ok = 0; return DC_OK; } CHECK(s->count == 2); fan_level = s->fans[0].level; fan_mode = s->fans[1].level != s->fans[0].level ? 1 : 0; fan_auto = !s->fans[0].manual; o->ok = 1; return DC_OK; }
 dc_status DC_CALL boost_get(dc_gpu*, int32_t* v) { *v = boost_value; return DC_OK; }
 dc_status DC_CALL boost_set(dc_gpu*, int64_t v, dc_outcome* o) { ++boost_writes; boost_value = static_cast<int>(v); o->ok = 1; return DC_OK; }
 uint32_t board = 200000; int64_t peer = 100, pinned_value = 100; bool table_fail = false, board_mismatch = false, peer_fail = false, geometry_change = false, xoc_live = false; bool pin_present = true; int power_writes = 0, policy_writes = 0, policy_reads = 0, pin_writes = 0; bool policy_external_test = false, policy_change_board = false, policy_drop_pin = false;
@@ -2649,6 +2649,15 @@ int main() {
     linked_rail_history_tests(rail_api,undo);
     rail_readout_tests(rail_api);
     hold_gate_suite::hold_gate_tests(rail_api,directory,undo);
+    {   // A driver that refuses every fan write leaves the Undo entries below it reachable.
+        fan_mode = 0; fan_auto = false; fan_level = 40; current = 40; auto denied = create_core_backend_for_test(api());
+        std::string why; CHECK(denied->open("0000:02:00.0", why)); denied->read(true);
+        CHECK(denied->execute(command(Command::Operation::apply, 100)).ok && current == 200);
+        Command duty = fan; duty.operation = Command::Operation::apply; duty.value = 70; Command back; back.operation = Command::Operation::undo;
+        fan_denied = true; CHECK(!denied->execute(duty).ok && fan_level == 40);
+        fan_level = 55; CHECK(!denied->execute(back).ok && current == 200); // changed since: the refused Undo is a failure
+        fan_level = 40; CHECK(denied->execute(back).ok); CHECK(denied->execute(back).ok && current == 40); fan_denied = false;
+    }
     fan_mode = 0; fan_auto = false; fan_level = 40; fan_refuse = true; fan.value = 60; fan.operation = Command::Operation::apply;
     CHECK(!b->execute(fan).ok && b->read(false).undo_available); fan_refuse = false;
     delay_fan_readback = true;

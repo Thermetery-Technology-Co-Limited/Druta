@@ -598,7 +598,23 @@ private:
         return "";
     }
 
+    // Another window can have added an edit since this receipt was read. Restoring it would drop the
+    // undo of the newer one. A pointer that cannot be read does not stand in the way.
+    bool newer_edit() const {
+        try {
+            const Json saved = read_profile(active_path(host_, target_).wstring());
+            const Json& active = member(saved, "receipt");
+            if (!active.is_string()) return false;
+            const auto other = std::filesystem::u8path(active.get<std::string>());
+            return other.stem() != std::filesystem::u8path(path()).stem() && std::filesystem::exists(other);
+        } catch (const std::exception&) {
+            return false;
+        }
+    }
+
     void change() {
+        require(!restore_ || !newer_edit(),
+                "The overrides were changed in another window. Read them again before restoring");
         const Json current = host_.registry(target_);
         require(restore_ || current == receipt_.at("before"), "Registry settings differ from the saved transaction");
         const Json& after = receipt_.at("after");

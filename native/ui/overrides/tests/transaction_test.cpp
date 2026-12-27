@@ -653,6 +653,20 @@ TEST(transaction_accepts_a_relocated_firmware_region) {
     CHECK_EQ(state_of(machine.run(prepare(machine.card.gpu, kPowerEdit, machine))), "rolled-back");
 }
 
+TEST(transaction_restore_keeps_an_edit_another_window_added) {
+    Machine machine;
+    machine.apply({{"clock_vf_changes", {{"clock_vf.monotonicity", false}}}});
+    const Json seen = active_receipt(machine, machine.target);  // what this window shows
+    machine.apply({{"named_changes", {{kSpeedo, 2100}}}});
+    const Json values = machine.values, newer = active_receipt(machine, machine.target);
+    CHECK(contains(machine.run(seen, true)["message"].get<std::string>(), "another window"));
+    CHECK(machine.values == values && active_receipt(machine, machine.target)["path"] == newer["path"]);
+    CHECK(active_receipt(machine, machine.target)["state"] == "active");
+    CHECK(machine.run(newer, true)["state"] == "restored");  // newest first, then the one below it
+    CHECK(machine.run(active_receipt(machine, machine.target), true)["state"] == "restored");
+    CHECK(active_receipt(machine, machine.target).is_null() && machine.values != values);
+}
+
 TEST(transaction_receipts_on_disk) {
     Machine machine;
     const Json receipt = machine.apply(kPowerEdit);

@@ -30,13 +30,14 @@ static dc_status DC_CALL coupled_escape(dc_gpu* gpu,uint8_t* bytes,size_t size,c
 }
 static PowerSavingApi coupled_api(){auto a=api();a.transport.escape=coupled_escape;return a;}
 // Refuses a request in full (RM status, nothing changed), or loses the reads after a DIFR request.
-static int refuse_difr=0,refuse_idle=0,refuse_allocation=0,lose_reads_after_difr=0,lost_reads=0;
+static int refuse_difr=0,refuse_idle=0,refuse_adaptive=0,refuse_hold=0,refuse_release=0,refuse_allocation=0,lose_reads_after_difr=0,lost_reads=0;
 static dc_status DC_CALL refusing_escape(dc_gpu* gpu,uint8_t* bytes,size_t size,const dc_escape_fields* fields,int32_t* nt,dc_error* error){
     auto* packet=reinterpret_cast<uint32_t*>(bytes);const auto refused=[&](size_t status){packet[11]=1;packet[status]=27;*nt=0;return DC_OK;};
     if(packet[4]==0x0500002A&&refuse_allocation)return refused(19);
     const bool difr=packet[14]==0x20802801&&packet[17]!=3;
     if(difr&&refuse_difr)return refused(16);
     if(packet[14]==0x2080E802&&half(bytes+68,8)==0x3A&&refuse_idle)return refused(16);
+    if((packet[14]==0x2080E802&&half(bytes+68,4)==4&&refuse_adaptive)||(packet[14]==0xB0CC0301&&refuse_hold)||(packet[14]==0xB0CC0302&&refuse_release))return refused(16);
     if(lost_reads&&packet[14]==0x2080A801){--lost_reads;*nt=-1;return DC_OK;}
     const auto status=escape(gpu,bytes,size,fields,nt,error);if(difr)lost_reads=lose_reads_after_difr;return status;
 }
@@ -64,6 +65,20 @@ static void refused_requests(){
         f.other[9]=0x81;CHECK(s.recover().ok&&f.other[9]==0x80&&!s.has_owned_requests()&&!s.state().recovery_pending);
         s.read();CHECK(s.apply(request(s,PowerSavingFamily::difr,0,1)).ok);refuse_difr=1;sets=f.sets;CHECK(!s.apply(request(s,PowerSavingFamily::difr,0,0)).ok);
         refuse_difr=0;CHECK(!s.recover().ok&&f.sets==sets&&s.has_owned_requests()); // a counted release is never sent twice
+    }
+    {   // A refused adaptive request locks nothing, and leaves an older uncertain one as it was.
+        Fake f;PowerSavingService s(a,f.gpu(),f.identity);s.read();refuse_adaptive=1;const auto refused=s.apply(request(s,PowerSavingFamily::adaptive,0,0));
+        CHECK(!refused.ok&&!refused.may_have_changed&&!s.state().recovery_pending&&s.apply(request(s,PowerSavingFamily::idle_threshold,0,5000)).ok);refuse_adaptive=0;s.read();
+        f.fail_set=true;CHECK(!s.apply(request(s,PowerSavingFamily::adaptive,0,0)).ok&&s.state().recovery_pending);f.fail_set=false;
+        refuse_adaptive=1;CHECK(!s.apply(request(s,PowerSavingFamily::adaptive,0,1)).ok&&s.state().recovery_pending&&row(s,PowerSavingFamily::adaptive).uncertain);refuse_adaptive=0;
+    }
+    {   // The profiler object is freed when its hold is refused, and also when only the release is.
+        Fake f;PowerSavingService s(a,f.gpu(),f.identity);s.read();refuse_hold=refuse_release=1;
+        CHECK(!s.apply(request(s,PowerSavingFamily::gr_elpg,0,1)).ok&&f.handle==0&&!s.state().recovery_pending&&!s.has_owned_requests());refuse_hold=0;
+        s.read();CHECK(s.apply(request(s,PowerSavingFamily::gr_elpg,0,1)).ok&&f.handle);CHECK(s.release_owned().ok&&f.handle==0&&!s.has_owned_requests());
+        for(auto& reasons:f.reasons)reasons&=~1u; // the driver drops them with the object
+        s.read();CHECK(s.apply(request(s,PowerSavingFamily::gr_elpg,0,1)).ok&&!s.apply(request(s,PowerSavingFamily::gr_elpg,0,0)).ok&&s.state().recovery_pending);
+        CHECK(s.recover().ok&&f.handle==0&&!s.state().recovery_pending);refuse_release=0;
     }
     {   // No object exists after a refused allocation, so it can be tried again.
         Fake f;PowerSavingService s(a,f.gpu(),f.identity);s.read();refuse_allocation=1;const auto refused=s.apply(request(s,PowerSavingFamily::gr_elpg,0,1));
