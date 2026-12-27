@@ -86,14 +86,14 @@ const PowerSavingLastAction* last_action(const PowerSavingViewState& state,const
     const auto it=std::find_if(state.last.begin(),state.last.end(),[&](const auto& a){return a.key==key;});return it==state.last.end()?nullptr:&*it;}
 // Each action also drops the host's note about the previous one.
 void remember(PowerSavingViewState& state,const PowerSavingData* data,const PowerSavingKey& key,PowerSavingLastAction::Kind kind,uint32_t value=0,std::optional<bool> before={}){
-    PowerSavingLastAction action{key,kind,value,before,data?data->revision:0,{},{}};
+    PowerSavingLastAction action{key,kind,value,before,data?data->revision:0,{},{},false};
     const auto it=std::find_if(state.last.begin(),state.last.end(),[&](const auto& a){return a.key==key;});
     if(it==state.last.end())state.last.push_back(action);else{action.prior=it->kind;*it=action;}
     state.status.clear();}
 // The first revision published after an action carries that action's result, which the
 // status line reports in place of the host's "queued" note.
 void settle(PowerSavingViewState& state,const PowerSavingData* data){
-    if(data)for(auto& a:state.last)if(!a.outcome&&data->revision!=a.revision){a.outcome=data->message;state.status.clear();}}
+    if(data)for(auto& a:state.last)if(!a.outcome&&data->revision!=a.revision){a.outcome=data->message;a.failed=data->failed;state.status.clear();}}
 }
 // The panels' _format lines (gr_gating_live_panel.py, individual_power_gating_panel.py,
 // gr_idle_threshold_panel.py, adaptive_power_panel.py, difr_live_panel.py), from the
@@ -194,8 +194,8 @@ std::string power_saving_status(const PowerSavingViewState& state,const PowerSav
         if(family==PowerSavingFamily::individual&&row->availability==A::unsupported&&!row->stale)return "Status refreshed.";
         // Without an operation this view sent (Undo, Recover or Restore initial), the reason alone.
         return op?failed(*op,row->message):named(row->message);}
-    // A request whose outcome is uncertain: its failure, in the service's own account.
-    if(published&&last->kind!=Kind::read&&row->uncertain&&last->outcome&&!last->outcome->empty())return failed(last->kind,*last->outcome);
+    // A request that was refused, failed or has an uncertain outcome, in the service's own account.
+    if(published&&last->kind!=Kind::read&&(row->uncertain||last->failed)&&last->outcome&&!last->outcome->empty())return failed(last->kind,*last->outcome);
     // An adaptive request marks the thresholds stale (gr_idle_threshold_panel.py invalidate_related).
     if(idle&&row->stale&&row->availability==A::available)return "Refresh status before applying.";
     if(!read_ok(*row))return prompt;

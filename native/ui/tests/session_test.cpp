@@ -241,6 +241,14 @@ static void action_entries_name_their_result() {
     s=run(select,true);
     CHECK(s->log.back().id==s->last_action_log_id&&s->log.back().operation==Command::Operation::timings_select_helper&&s->log.back().automatic);
     CHECK(!s->last_action_requested&&!s->last_action_readback&&!s->last_action_may_have_changed);
+    // A panel's queued line ends with its own command, gives that command's result when asked
+    // to, and never replaces a text the panel has shown since.
+    std::string cleared="queued",shown="queued",changed="queued";std::vector<QueuedNote> notes;
+    const auto queue=[&](std::string& status,bool result){notes.push_back({&status,status,s->generation,s->completed_actions,result});};
+    queue(cleared,false);queue(shown,true);queue(changed,true);changed="Profile staged";
+    settle_queued_notes(notes,*s);CHECK(notes.size()==3&&cleared=="queued"&&shown=="queued");
+    s=run(select,false);settle_queued_notes(notes,*s);
+    CHECK(notes.empty()&&cleared.empty()&&shown==s->log.back().message&&changed=="Profile staged");
     session.note(true,"fixture UI line");s=session.snapshot();
     CHECK(s->log.back().message=="fixture UI line"&&!s->log.back().operation&&!s->log.back().automatic);
     fake->result_requested=950;fake->result_readback=950;fake->result_changed=true;run(power,false);

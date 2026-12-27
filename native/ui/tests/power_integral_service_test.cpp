@@ -255,6 +255,8 @@ void bounds(){
     check(!s.apply(0,PowerIntegralField::lower,4097).ok && !s.apply(0,PowerIntegralField::upper,0).ok
         && !s.apply(0,PowerIntegralField::upper,65536).ok && !s.apply(32,PowerIntegralField::upper,5000).ok && f.sets==0,"bounds and absent policy preconditions");
     check(!s.apply(0,PowerIntegralField::upper,5000,3000).ok && f.sets==0,"stale selected-field draft rejected");
+    check(s.data().message.find("changed since this draft was read")!=std::string::npos,"the panel gets the reason a request was refused");
+    check(!s.undo(0,PowerIntegralField::upper).ok && s.data().message=="No selected-field Undo / Restore owned by this session","and the reason an Undo was refused");
 }
 void failures_and_recovery(){
     Fake f;PowerIntegralService s(api(),f.gpu(),f.id);f.fail_set=true;

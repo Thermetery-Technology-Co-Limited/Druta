@@ -50,10 +50,18 @@ inline ClassicFonts classic_fonts;
 inline float classic_px(float value) { return value * ImGui::GetFontSize() / 16.0f; }
 // A width that grows with the display scale, as the font and padding do.
 inline float dpi_px(float value) { return value * ImGui::GetStyle().FontScaleDpi; }
-inline void same_line_if_fits(float width) {
-    const auto& style = ImGui::GetStyle();
-    if (ImGui::GetItemRectMax().x + style.ItemSpacing.x + width <=
-        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x) ImGui::SameLine();
+// The size a window first opens at: scaled like its content, but never larger than the screen.
+inline void first_window_size(float width, float height) {
+    const auto work = ImGui::GetMainViewport()->WorkSize;
+    ImGui::SetNextWindowSize({std::min(dpi_px(width), work.x * 0.94f), std::min(dpi_px(height), work.y * 0.94f)}, ImGuiCond_FirstUseEver);
+}
+inline bool fits_same_line(float width) {
+    return ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + width <=
+        ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+}
+inline void same_line_if_fits(float width) { if (fits_same_line(width)) ImGui::SameLine(); }
+inline void same_line_input_if_fits(float width, const char* label) {
+    same_line_if_fits(width + ImGui::GetStyle().ItemInnerSpacing.x + ImGui::CalcTextSize(label, nullptr, true).x);
 }
 inline void same_line_button_if_fits(const char* label) {
     same_line_if_fits(ImGui::CalcTextSize(label, nullptr, true).x + ImGui::GetStyle().FramePadding.x * 2);

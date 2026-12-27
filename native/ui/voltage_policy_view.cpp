@@ -16,7 +16,7 @@ void sync_voltage_policy_view(VoltagePolicyViewState& state,const VoltagePolicyD
     if(data)for(auto& last:state.last)if(last&&!last->outcome&&data->revision!=last->revision)last->outcome=data->message;
     // An applied profile is no longer staged once every flag reads back.
     if(data&&state.staged&&state.staged_sent){bool landed=true;for(size_t i=0;i<3;++i)if(state.staged->selection&(1u<<i))landed=landed&&data->rows[i].current==((state.staged->values&(1u<<i))!=0);
-        if(landed){state.staged.reset();state.staged_sent=false;}}
+        if(landed){state.staged.reset();state.staged_sent=false;state.status.clear();}}
     if(data)for(size_t i=0;i<3;++i){if(!state.dirty[i]){state.draft_baseline[i].reset();if(data->rows[i].current)state.drafts[i]=*data->rows[i].current;}
         else if(!state.draft_baseline[i]&&data->rows[i].current)state.draft_baseline[i]=data->rows[i].current;}
 }

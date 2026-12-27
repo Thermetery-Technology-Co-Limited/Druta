@@ -304,7 +304,9 @@ bool PowerIntegralService::dispatch(const Snapshot& state,uint32_t policy,PowerI
     return false;
 }
 void PowerIntegralService::set_history_callback(std::function<void()> callback){history_callback_=std::move(callback);}
-PowerIntegralResult PowerIntegralService::apply(uint32_t policy,PowerIntegralField field,uint32_t raw,std::optional<uint16_t> expected) {
+// Every answer to a request reaches the panel, refusals before a write too.
+PowerIntegralResult PowerIntegralService::report(PowerIntegralResult result){data_.message=result.message;return result;}
+PowerIntegralResult PowerIntegralService::apply(uint32_t policy,PowerIntegralField field,uint32_t raw,std::optional<uint16_t> expected) {return report([&]()->PowerIntegralResult{
     PowerIntegralResult result;
     if(data_.profile_recovery_pending){result.message="Recover the uncertain selected profile before a new edit";return result;}
     if(policy>=32 || (field!=PowerIntegralField::lower && field!=PowerIntegralField::upper) || raw>65535){result.message="Invalid policy, field or unsigned ratio";return result;}
@@ -347,7 +349,7 @@ PowerIntegralResult PowerIntegralService::apply(uint32_t policy,PowerIntegralFie
     if(!result.rollback_verified){owner.value.confirmed=false;owner.value.recovery=true;Snapshot observed;if(capture(observed))publish(observed);}
     result.message=failure+(result.rollback_verified?". Previous selected field restored and verified":". Selected-field recovery retained; no blind table restoration");
     data_.message=result.message;return result;
-}
+}());}
 PowerIntegralResult PowerIntegralService::restore_locked(uint32_t policy,PowerIntegralField field,bool previous) {
     PowerIntegralResult result;
     if(policy>=32 || (field!=PowerIntegralField::lower && field!=PowerIntegralField::upper)){result.message="Invalid policy or field";return result;}
@@ -374,14 +376,14 @@ PowerIntegralResult PowerIntegralService::restore_locked(uint32_t policy,PowerIn
     else {owner.pending=false;owner.value.requested=desired;owner.value.can_undo=false;owner.value.confirmed=true;owner.value.recovery=false;owner.value.conflict=false;}
     publish(after);result.ok=true;result.message=previous?"Previous selected-field request restored and verified":"Captured initial selected field restored and verified";data_.message=result.message;return result;
 }
-PowerIntegralResult PowerIntegralService::restore(uint32_t policy,PowerIntegralField field) {
+PowerIntegralResult PowerIntegralService::restore(uint32_t policy,PowerIntegralField field) {return report([&]()->PowerIntegralResult{
     if(profile_undo_)return {false,false,false,false,"Use grouped profile Undo / recovery first"};
     Guard guard(api_,gpu_);if(!guard.held)return {false,false,false,false,"GPU lock unavailable"};return restore_locked(policy,field,false);
-}
-PowerIntegralResult PowerIntegralService::undo(uint32_t policy,PowerIntegralField field) {
+}());}
+PowerIntegralResult PowerIntegralService::undo(uint32_t policy,PowerIntegralField field) {return report([&]()->PowerIntegralResult{
     if(profile_undo_)return {false,false,false,false,"Use grouped profile Undo / recovery first"};
     Guard guard(api_,gpu_);if(!guard.held)return {false,false,false,false,"GPU lock unavailable"};return restore_locked(policy,field,true);
-}
+}());}
 namespace {
 void require(bool condition,const char* message){if(!condition)throw std::runtime_error(message);}
 void profile_keys(const ProfileJson& object,std::initializer_list<const char*> names){require(object.is_object()&&object.size()==names.size(),"Invalid integral profile fields");for(const auto name:names)require(object.contains(name),"Missing integral profile field");}
@@ -471,8 +473,8 @@ PowerIntegralResult PowerIntegralService::restore_profile_locked(const PowerInte
     }catch(const std::exception& e){if(launched||current_receipt){if(launched)profile_undo_=receipt;data_.profile_undo_available=data_.profile_recovery_pending=true;}result.message=std::string(e.what())+(launched||current_receipt?"; grouped recovery retained":"; existing Undo preserved");}
     data_.message=result.message;return result;
 }
-PowerIntegralResult PowerIntegralService::restore(const PowerIntegralPlan& receipt){Guard guard(api_,gpu_);if(!guard.held)return {false,false,false,false,"GPU lock unavailable"};return restore_profile_locked(receipt);}
-PowerIntegralResult PowerIntegralService::undo_profile(){if(!profile_undo_)return {false,false,false,false,"No integral profile Undo"};const auto receipt=*profile_undo_;return restore(receipt);}
+PowerIntegralResult PowerIntegralService::restore(const PowerIntegralPlan& receipt){return report([&]()->PowerIntegralResult{Guard guard(api_,gpu_);if(!guard.held)return {false,false,false,false,"GPU lock unavailable"};return restore_profile_locked(receipt);}());}
+PowerIntegralResult PowerIntegralService::undo_profile(){return report([&]()->PowerIntegralResult{if(!profile_undo_)return {false,false,false,false,"No integral profile Undo"};const auto receipt=*profile_undo_;return restore(receipt);}());}
 PowerIntegralResult PowerIntegralService::recover_profile(){return undo_profile();}
 
 ProfileJson capture_power_integral_profile(const PowerIntegralData& data,const std::vector<PowerIntegralKey>& selection){

@@ -663,4 +663,17 @@ void Session::begin_shutdown() {
     impl_->signal();
 }
 bool Session::finished() const { Guard guard(impl_->lock); return impl_->done; }
+void settle_queued_notes(std::vector<QueuedNote>& notes, const SessionSnapshot& snapshot) {
+    notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const QueuedNote& note) {
+        const bool moved = snapshot.generation != note.generation;
+        if (!moved && snapshot.completed_actions <= note.completed_actions) return false;
+        if (*note.status == note.text) {
+            note.status->clear();
+            const auto entry = std::find_if(snapshot.log.begin(), snapshot.log.end(),
+                [&](const LogEntry& row) { return row.id == snapshot.last_action_log_id; });
+            if (!moved && note.show_result && entry != snapshot.log.end()) *note.status = entry->message;
+        }
+        return true;
+    }), notes.end());
+}
 }

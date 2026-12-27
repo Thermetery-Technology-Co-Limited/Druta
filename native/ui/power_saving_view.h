@@ -18,7 +18,7 @@ struct PowerSavingDraft {PowerSavingKey key;std::array<char,32> text{};bool dirt
 // is published. outcome: the service's account of this action, kept from the first
 // published revision after it was sent (a failed request that left an uncertain row).
 struct PowerSavingLastAction {enum class Kind {read,hold,release,set};PowerSavingKey key;Kind kind=Kind::read;uint32_t value=0;std::optional<bool> aggregate_before;uint64_t revision=0;
-    std::optional<Kind> prior;std::optional<std::string> outcome;};
+    std::optional<Kind> prior;std::optional<std::string> outcome;bool failed=false;};
 struct PowerSavingViewState {bool initialized=false;uint64_t generation=0;std::vector<PowerSavingDraft> drafts;std::vector<PowerSavingRequest> staged,staged_sent;std::string status;
     std::array<std::optional<uint32_t>,5> choice; // classic controller selector per family (idle threshold, adaptive)
     std::vector<PowerSavingLastAction> last;

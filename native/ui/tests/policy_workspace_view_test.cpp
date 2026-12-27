@@ -18,7 +18,8 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
  ImGui::ActivateItemByID(window->GetID("Apply reviewed maxima"));o=frame(state,a,&s,true);check(!o.apply,"busy disables apply");
  ImGui::ActivateItemByID(window->GetID("Apply reviewed maxima"));o=frame(state,a,&s,false,true,false);check(!o.apply,"locked disables apply");
  ImGui::ActivateItemByID(window->GetID("Apply reviewed maxima"));o=frame(state,a,&s);check(o.apply.has_value()&&!state.preview,"explicit apply emits immutable reviewed document once");
- ImGui::ActivateItemByID(window->GetID("Preview selected maxima"));frame(state,a,&s);s.entries[0].high=190000;frame(state,a,&s);check(!state.preview,"changed limit invalidates review");}
+ ImGui::ActivateItemByID(window->GetID("Preview selected maxima"));frame(state,a,&s);s.entries[0].high=190000;frame(state,a,&s);check(!state.preview&&!state.status.empty(),"changed limit invalidates review");
+ ImGui::ActivateItemByID(window->GetID("Preview selected maxima"));frame(state,a,&s);check(state.preview&&state.status.empty(),"a new review drops the request for one");}
  std::string unicode;for(unsigned i=0;i<80;++i)unicode+="\xf0\x9f\x94\x8c";a.set(s.target,p,unicode);o=frame(state,a,&s);
  check(state.label.size()>=321&&std::string(state.label.data())==unicode&&a.get(s.target,p)==unicode&&!o.save_annotations,"editor retains eighty four-byte Unicode characters without mutation");
  state.annotations_dirty=true;state.annotations_save_failed=true;state.generation=0;frame(state,a,&s);

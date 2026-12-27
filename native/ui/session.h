@@ -119,4 +119,12 @@ private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
 };
+// A panel's "queued" line, from the snapshot its command was submitted against. Once that
+// command has finished the line goes, or gives the command's own result when the panel has
+// no other place for it (a saved file). A text the panel has replaced since is left alone.
+struct QueuedNote {
+    std::string* status = nullptr; std::string text;
+    std::uint64_t generation = 0, completed_actions = 0; bool show_result = false;
+};
+void settle_queued_notes(std::vector<QueuedNote>& notes, const SessionSnapshot& snapshot);
 }

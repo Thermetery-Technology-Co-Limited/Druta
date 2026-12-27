@@ -10,14 +10,14 @@
 namespace druta::ui {
 PolicyWorkspaceOutput draw_policy_workspace(PolicyWorkspaceViewState& state,PolicyAnnotations& notes,const ScopedSnapshot* snapshot,uint64_t generation,bool busy,bool connected,bool unlocked){
  PolicyWorkspaceOutput out;if(state.generation!=generation){const bool open=state.open,dirty=state.annotations_dirty,failed=state.annotations_save_failed;state={};state.open=open;state.annotations_dirty=dirty;state.annotations_save_failed=failed;state.generation=generation;}
- if(!state.open)return out;ImGui::SetNextWindowSize({800,650},ImGuiCond_FirstUseEver);
+ if(!state.open)return out;first_window_size(800,650);
  if(!ImGui::Begin(tr_label("Policy workspace###druta_policy_workspace"),&state.open)){ImGui::End();return out;}
  ImGui::TextWrapped(tr("Annotations are display notes only. Maximum requests are selected current limits, not factory defaults."));
  if(state.annotations_dirty||state.annotations_save_failed)ImGui::TextWrapped(tr("Labels are visible in this session but have not been saved."));
  if(state.annotations_save_failed&&ImGui::Button(tr("Retry saving labels")))out.save_annotations=true;
  ImGui::BeginDisabled(busy||!connected);if(ImGui::Button(tr("Refresh policies")))out.refresh=true;ImGui::EndDisabled();
- if(snapshot){ImGui::SameLine();ImGui::BeginDisabled(busy||!connected);if(ImGui::Button(tr("Import Python labels...")))out.import_annotations=true;ImGui::EndDisabled();}
- if(snapshot){ImGui::SameLine();if(ImGui::Button(tr("Select all policies"))){state.selected.clear();for(const auto& row:snapshot->entries)if(row.key.kind==ScopedKey::Kind::policy)state.selected.push_back(row.key);state.preview.reset();}}
+ if(snapshot){same_line_button_if_fits(tr("Import Python labels..."));ImGui::BeginDisabled(busy||!connected);if(ImGui::Button(tr("Import Python labels...")))out.import_annotations=true;ImGui::EndDisabled();}
+ if(snapshot){same_line_button_if_fits(tr("Select all policies"));if(ImGui::Button(tr("Select all policies"))){state.selected.clear();for(const auto& row:snapshot->entries)if(row.key.kind==ScopedKey::Kind::policy)state.selected.push_back(row.key);state.preview.reset();}}
  if(snapshot){for(const auto& row:snapshot->entries)if(row.key.kind==ScopedKey::Kind::policy){
    ImGui::PushID(static_cast<int>(row.key.policy));bool selected=std::find(state.selected.begin(),state.selected.end(),row.key)!=state.selected.end();
    if(ImGui::Checkbox(tr("Include"),&selected)){if(selected)state.selected.push_back(row.key);else state.selected.erase(std::remove(state.selected.begin(),state.selected.end(),row.key),state.selected.end());state.preview.reset();}
@@ -36,7 +36,7 @@ PolicyWorkspaceOutput draw_policy_workspace(PolicyWorkspaceViewState& state,Poli
     ImGui::SetNextItemWidth(dpi_px(240));if(ImGui::InputText(tr("Display note"),state.label.data(),state.label.size()))try{notes.set_channel(*snapshot,row.key,normalize_policy_label(state.label.data()));out.save_annotations=true;}catch(const std::exception& e){state.status=e.what();}}
    ImGui::EndDisabled();
    ImGui::PopID();}
-  ImGui::BeginDisabled(busy||!connected||state.selected.empty());if(ImGui::Button(tr("Preview selected maxima")))state.preview=preview_policy_max(*snapshot,state.selected);ImGui::EndDisabled();
+  ImGui::BeginDisabled(busy||!connected||state.selected.empty());if(ImGui::Button(tr("Preview selected maxima"))){state.preview=preview_policy_max(*snapshot,state.selected);state.status.clear();}ImGui::EndDisabled();
  }
  if(state.preview){
   bool unchanged=snapshot && snapshot->target.uuid==state.preview->target.uuid && snapshot->target.slot==state.preview->target.slot;

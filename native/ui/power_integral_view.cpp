@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "power_integral_view.h"
+#include "classic_layout.h"
 #include "translations.h"
 #include "power_weights_service.h"
 #include "classic_section.h"
@@ -161,7 +162,7 @@ std::vector<PowerIntegralIntent> draw_power_integral(PowerIntegralViewState& sta
             ImGui::TextWrapped(tr("Session-only configured ratios, not measured power or current. 100%% equals raw 4096. Ratios round to an unsigned 16-bit value; upper must be positive and lower must not exceed upper. Restore uses captured initial state, not a verified factory default. Undo / Restore preserves unrelated current fields and refuses a replaced selected field. Saved settings apply only by an explicit action; nothing is reapplied on startup or driver restart."));
         }
     };
-    if(!inline_panel)ImGui::SetNextWindowSize({790,640},ImGuiCond_FirstUseEver);
+    if(!inline_panel)first_window_size(790,640);
     const bool visible=inline_panel || ImGui::Begin(tr_label("Power feedback ratios###druta_power_integral"),&state.open,ImGuiWindowFlags_NoSavedSettings);
     ImGui::PushID("power_integral_panel");
     if(visible && classic) {

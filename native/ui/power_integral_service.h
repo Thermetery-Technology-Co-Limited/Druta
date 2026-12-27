@@ -131,5 +131,6 @@ private:
     bool dispatch(const Snapshot& state,uint32_t policy,PowerIntegralField field,uint16_t raw,Snapshot& after,
         const std::function<void()>& on_launch={});
     PowerIntegralResult restore_locked(uint32_t policy,PowerIntegralField field,bool previous);
+    PowerIntegralResult report(PowerIntegralResult);
 };
 }

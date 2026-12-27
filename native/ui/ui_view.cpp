@@ -4183,8 +4183,11 @@ void draw(ViewState& state) {
             if (classic) {
                 // 1.9.1 vlim_badge with the driver message in its tooltip, then
                 // Retry (refresh_capabilities) and Copy info.
-                spacer(12);
+                const auto spaced_if_fits = [&](const char* text) {
+                    if (fits_same_line(classic_px(12) + ImGui::GetStyle().ItemSpacing.x + ImGui::CalcTextSize(text).x)) spacer(12);
+                };
                 const auto badge = rail_limit_badge(s);
+                spaced_if_fits(badge.text.c_str());
                 const ImVec4 badge_color = badge.state == RailLimitBadge::State::ready ? rgb(70, 209, 122)
                     : badge.state == RailLimitBadge::State::unavailable ? py_warn : py_dim;
                 ImGui::TextColored(badge_color, "%s", badge.text.c_str());
@@ -4193,10 +4196,10 @@ void draw(ViewState& state) {
                     ImGui::TextColored(badge.state == RailLimitBadge::State::ready ? rgb(70, 209, 122) : py_warn, "%s", badge.detail.c_str());
                     ImGui::PopTextWrapPos(); ImGui::EndTooltip();
                 }
-                ImGui::SameLine(); ImGui::BeginDisabled(s.opening || s.busy || bool(state.select_slot));
+                same_line_button_if_fits(tr("Retry")); ImGui::BeginDisabled(s.opening || s.busy || bool(state.select_slot));
                 if (ImGui::Button(tr("Retry"))) state.capability_refresh_requested = true;
                 ImGui::EndDisabled(); hint(tr("Read this adapter's capabilities again, rail limits included. Nothing is written."));
-                ImGui::SameLine();
+                same_line_button_if_fits(tr("Copy info"));
                 // 1.9.1 copy_rail_limit_diagnostics confirms the copy in the log.
                 if (ImGui::Button(tr("Copy info"))) {
                     ImGui::SetClipboardText(rail_limit_diagnostics(s).c_str());
@@ -4206,7 +4209,7 @@ void draw(ViewState& state) {
                 // 1.9.1 tear_hint_marker: the tab drag-off help sits here rather
                 // than on the tab labels, whose tooltip would fire over the page.
                 // The risk score is the banner above the row.
-                spacer(12);
+                spaced_if_fits("(?)");
                 ImGui::TextColored(py_dim, "(?)");
                 classic_tooltip(tr("Drag a Control, Advanced, Monitor or Timings tab off the selector to float that page in this window.\n"
                     "Dock back returns it. Right-click a tab for Float page."));

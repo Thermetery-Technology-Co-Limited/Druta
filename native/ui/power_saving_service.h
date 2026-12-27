@@ -33,6 +33,7 @@ struct PowerSavingData {
     std::optional<dc_target> target;
     bool undo_available=false,recovery_pending=false,owned_requests=false;
     std::string message;
+    bool failed=false; // message is the reason the last explicit request was refused or failed
 };
 struct PowerSavingRequest {
     PowerSavingKey key;uint32_t value=0; // Boolean: 1 hold-disable, 0 release; adaptive: 1 Allow, 0 Disable; idle: integer us.

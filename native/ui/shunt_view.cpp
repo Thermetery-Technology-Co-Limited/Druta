@@ -106,7 +106,7 @@ void draw_shunt_window(ShuntViewState& state) {
     const auto* viewport = ImGui::GetMainViewport();
     const ImVec2 maximum{std::max(1.0f, viewport->WorkSize.x - 32), std::max(1.0f, viewport->WorkSize.y - 32)};
     ImGui::SetNextWindowSizeConstraints({std::min(480.0f, maximum.x), std::min(300.0f, maximum.y)}, maximum);
-    ImGui::SetNextWindowSize({std::min(820.0f, maximum.x), std::min(700.0f, maximum.y)}, ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize({std::min(dpi_px(820), maximum.x), std::min(dpi_px(700), maximum.y)}, ImGuiCond_FirstUseEver);
     ImGui::SetNextWindowPos({viewport->WorkPos.x + viewport->WorkSize.x * 0.5f,
         viewport->WorkPos.y + viewport->WorkSize.y * 0.5f}, ImGuiCond_FirstUseEver, {0.5f, 0.5f});
     if (!ImGui::Begin(tr("Shunt mod"), &state.open, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse)) { ImGui::End(); return; }
@@ -145,8 +145,8 @@ void draw_shunt_window(ShuntViewState& state) {
     }
     if (remove < state.config.rails.size()) remove_shunt_rail(state, remove);
     if (ImGui::Button(tr("Add 8-pin"))) add_shunt_rail(state, "pin8");
-    ImGui::SameLine(); if (ImGui::Button(tr("Add 6-pin"))) add_shunt_rail(state, "pin6");
-    ImGui::SameLine(); if (ImGui::Button(tr("Add PCIe slot"))) add_shunt_rail(state, "slot");
+    same_line_button_if_fits(tr("Add 6-pin")); if (ImGui::Button(tr("Add 6-pin"))) add_shunt_rail(state, "pin6");
+    same_line_button_if_fits(tr("Add PCIe slot")); if (ImGui::Button(tr("Add PCIe slot"))) add_shunt_rail(state, "slot");
     if (ImGui::Button(tr("Reset no mod (keep layout and originals)"))) reset_shunt_no_mod(state);
     ImGui::TextUnformatted(correction_label(state.correction));
     if (state.correction.valid && state.correction.active) ImGui::Text(tr("Board total x%.4g"), state.correction.factor);
@@ -161,7 +161,7 @@ void draw_shunt_window(ShuntViewState& state) {
         ImGui::PushID(static_cast<int>(i));
         ImGui::SetNextItemWidth(dpi_px(150));
         ImGui::InputDouble(i == 0 ? tr("Base shunt mOhm") : tr("Stacked resistor mOhm"), &state.parallel_resistors[i], 0, 0, "%.4g");
-        if (i >= 2) { ImGui::SameLine(); if (ImGui::SmallButton(tr("Remove resistor"))) remove_resistor = i; }
+        if (i >= 2) { same_line_button_if_fits(tr("Remove resistor")); if (ImGui::SmallButton(tr("Remove resistor"))) remove_resistor = i; }
         ImGui::PopID();
     }
     if (remove_resistor < state.parallel_resistors.size())

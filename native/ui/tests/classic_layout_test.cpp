@@ -143,7 +143,7 @@ void gate_row(float dpi) {
     s->data.xoc_known = s->data.rail_mode_known = true;
     ViewState state; state.preview = false; state.presentation = Presentation::classic; state.live = s; state.controls_unlocked = true;
     state.app_actions.administrator = true;
-    for (int n = 0; n < 3; ++n) frame(state, 1900, dpi);
+    for (int n = 0; n < 3; ++n) frame(state, 1900 * dpi, dpi);
     auto* root = ImGui::FindWindowByName("Druta workspace");
     ImGuiTabBar* tabs = nullptr;
     auto& bars = ImGui::GetCurrentContext()->TabBars;
@@ -157,7 +157,7 @@ void gate_row(float dpi) {
     // 720 px, pushing the row and tabs down by its wrapped height. XOC alone
     // gives 1.9.1's AMBER and XOC sentences, several lines at that width.
     s->data.xoc_enabled = true;
-    for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
+    for (int n = 0; n < 2; ++n) frame(state, 1900 * dpi, dpi);
     {
         const char* banner = "YELLOW (risk 1) - A software envelope has been removed. Requests still go through the driver, so the GPU's own "
             "reliability ceiling is still underneath you.  XOC: expanded voltage and clock ranges; current limits use the API ceilings. "
@@ -171,21 +171,24 @@ void gate_row(float dpi) {
         if (tabs) check(std::abs(tabs->BarRect.Min.y - (tabs_y + line)) <= 1.6f, "a risk banner wrapped at 720 px sits above the profile and gate rows");
     }
     s->data.xoc_enabled = false;
-    for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
+    for (int n = 0; n < 2; ++n) frame(state, 1900 * dpi, dpi);
     if (tabs) check(std::abs(tabs->BarRect.Min.y - tabs_y) <= 1.6f, "the banner goes with the score");
     // Both locked sessions show the read-only line below the controls.
     state.controls_unlocked = false;
-    for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
+    for (int n = 0; n < 2; ++n) frame(state, 1900 * dpi, dpi);
     const float locked_tabs_y = tabs_y + (16 + 4) * dpi;
     if (tabs) check(std::abs(tabs->BarRect.Min.y - locked_tabs_y) <= 1.6f,
         "the read-only line sits between the controls and the tabs");
     // At this width the elevation notice takes one text line and a restart
     // button, each followed by the normal item spacing.
     state.app_actions.administrator = false;
-    for (int n = 0; n < 2; ++n) frame(state, 1900, dpi);
+    for (int n = 0; n < 2; ++n) frame(state, 1900 * dpi, dpi);
     const float notice_height = (16 + 4 + 22 + 4) * dpi;
     if (tabs) check(std::abs(tabs->BarRect.Min.y - (locked_tabs_y + notice_height)) <= 1.6f,
         "the elevation notice and restart button shift the Classic rows down");
+    // A maximised 1920 px window at 150%: the gate row wraps rather than run past the edge.
+    for (int n = 0; n < 2; ++n) frame(state, 1904, dpi);
+    check(root && root->ContentSize.x <= 1904, "the gate row stays inside a 1920 px screen");
     auto badge = rail_limit_badge(*s);
     check(badge.state == RailLimitBadge::State::ready && badge.text == "Rail limits: ready"
         && badge.detail == "Writer layout recognized for MSVDD. Apply checks the request readback. NVVDD unavailable.",

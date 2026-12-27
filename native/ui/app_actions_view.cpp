@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "app_actions.h"
+#include "classic_layout.h"
 #include "app_version.h"
 #include "profile_startup.h"
 #include "ui_view.h"
@@ -840,7 +841,7 @@ void draw_app_actions_windows(ViewState& state) {
     auto& a=state.app_actions;
     draw_raised_limits_dialog(state);
     if(a.report_open) {
-        ImGui::SetNextWindowSize({780,560},ImGuiCond_FirstUseEver);
+        first_window_size(780,560);
         if(ImGui::Begin(tr_label("Selected-device report###druta_device_report"),&a.report_open,ImGuiWindowFlags_NoSavedSettings)) {
             if(!a.report)capture_report(state);
             if(a.report) {
@@ -860,7 +861,7 @@ void draw_app_actions_windows(ViewState& state) {
         }ImGui::End();
     }
     if(a.shortcuts_open) {
-        ImGui::SetNextWindowSize({700,400},ImGuiCond_FirstUseEver);
+        first_window_size(700,400);
         if(ImGui::Begin(tr_label("Keyboard shortcuts###druta_shortcuts"),&a.shortcuts_open,ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::TextWrapped(tr("Classic edits the retained curve selection across this window, including other pages and a collapsed editor. Focused edits only inside its focused curve editor. Text entry and active widgets retain their own keys."));
             const double bin=state.live?state.live->data.curve_step_khz/1000.0:0;
@@ -875,7 +876,7 @@ void draw_app_actions_windows(ViewState& state) {
         }ImGui::End();
     }
     if(a.licences_open) {
-        ImGui::SetNextWindowSize({850,610},ImGuiCond_FirstUseEver);
+        first_window_size(850,610);
         if(ImGui::Begin(tr_label("Licences and bundled sources###druta_licences"),&a.licences_open,ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::TextWrapped(tr("These texts are read from the files bundled beside this executable. Missing sources are reported explicitly."));
             if(ImGui::BeginTabBar("bundled-notices")) {
@@ -890,7 +891,7 @@ void draw_app_actions_windows(ViewState& state) {
         }ImGui::End();
     }
     if(a.about_open) {
-        ImGui::SetNextWindowSize({650,360},ImGuiCond_FirstUseEver);
+        first_window_size(650,360);
         if(ImGui::Begin(tr_label("About Druta###druta_about"),&a.about_open,ImGuiWindowFlags_NoSavedSettings)) {
             ImGui::Text("Thermetery Druta " DRUTA_APP_VERSION "%s", tr(" — native frontend"));
             ImGui::TextUnformatted("Copyright (C) 2026 Thermetery Technology Co Limited");
@@ -904,7 +905,7 @@ void draw_app_actions_windows(ViewState& state) {
         }ImGui::End();
     }
     if(!a.status.empty() && !a.report_open) {
-        bool open=true;ImGui::SetNextWindowSize({620,140},ImGuiCond_FirstUseEver);
+        bool open=true;first_window_size(620,140);
         if(ImGui::Begin(tr_label("Druta action result###druta_app_action_result"),&open,ImGuiWindowFlags_NoSavedSettings))
             ImGui::TextWrapped("%s",a.status.c_str());
         ImGui::End();if(!open)a.status.clear();

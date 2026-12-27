@@ -55,6 +55,15 @@ void run() {
     check(v.minimum_mhz==450 && v.maximum_mhz==1800 && !v.dirty,"adapter generation/identity change clears old target's numeric drafts");
     check(press(v,d,c,"Read clock capabilities").size()==1,"read-only capability retry is explicit and independent of staged requests");
 }
+// At 150% the window first opens at a size that shows its controls whole.
+void scaled_window() {
+    ImGui::GetStyle().FontScaleDpi=1.5f;ImGui::GetIO().DisplaySize={1920,1080};
+    FrequencyLockViewState v;v.open=true;FrequencyLockViewContext c;c.generation=8;FrequencyLockData d;d.minimum_mhz=300;d.maximum_mhz=1500;
+    for(int n=0;n<3;++n){ImGui::NewFrame();draw_frequency_lock(v,d,c);ImGui::Render();}
+    const auto* window=ImGui::FindWindowByName("Clock requests###druta_frequency_lock");
+    check(window&&window->SizeFull.x==1110&&window->SizeFull.y==840&&window->ContentSize.x<=window->WorkRect.GetWidth()+1,"a scaled window opens large enough for its controls");
+    ImGui::GetStyle().FontScaleDpi=1;
+}
 // Released 1.9.1 Clocks menu: the Lock max tooltip's V/F clock formula on the
 // adapter's own grid, never a fixed 15 MHz, and the note under the lock.
 void menu_text() {
@@ -75,4 +84,5 @@ void menu_text() {
 }
 int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr;io.DeltaTime=1.0f/60;
     unsigned char* pixels;int width,height;io.Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);run();menu_text();ImGui::DestroyContext();
+    ImGui::CreateContext();ImGui::GetIO().IniFilename=nullptr;ImGui::GetIO().DeltaTime=1.0f/60;ImGui::GetIO().Fonts->GetTexDataAsRGBA32(&pixels,&width,&height);scaled_window();ImGui::DestroyContext();
     std::printf("Frequency lock view: %d failures\n",failures);return failures?1:0;}

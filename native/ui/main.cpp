@@ -365,6 +365,10 @@ struct App {
             command.annotation_snapshot=std::make_shared<const druta::ui::PolicyAnnotations>(view.policy_annotations);
         return session&&session->submit(std::move(command),generation);
     }
+    std::vector<druta::ui::QueuedNote> queued_notes;
+    void queue_note(std::string& status,const char* text,const druta::ui::SessionSnapshot& before,bool show_result) {
+        status=text;queued_notes.push_back({&status,status,before.generation,before.completed_actions,show_result});
+    }
     void consume_annotation_completions() {
         using namespace druta::ui;
         if(!session)return;const auto current=session->snapshot();
@@ -555,7 +559,7 @@ struct App {
                 command.profile_path=path;
             }
             if(!submit_command(command,before->generation))throw std::runtime_error("Session is busy or changed; retry the voltage operation");
-            status=save?"Capturing selected requests; save result appears in the operation log.":"Operation queued; see the operation log.";
+            queue_note(status,save?"Capturing selected requests; save result appears in the operation log.":"Operation queued; see the operation log.",*before,save);
         }catch(const std::exception& e){status=e.what();}
     }
     void saving_profile_or_command(druta::ui::Command command,bool power,bool save,bool load){
@@ -578,7 +582,7 @@ struct App {
                 }command.profile_path=path;
             }
             if(!submit_command(command,before->generation))throw std::runtime_error("Session busy or changed; retry the operation");
-            status="Operation queued; see operation log.";
+            queue_note(status,"Operation queued; see operation log.",*before,save);
         }catch(const std::exception& e){status=e.what();}
     }
     bool selected_profile_path(bool save,uint64_t generation,std::wstring& result){
@@ -599,7 +603,7 @@ struct App {
             const bool save=intent.operation==VoltagePolicyIntent::Operation::save_profile;std::wstring path;
             if(!selected_profile_path(save,before->generation,path))continue;
             if(save){Command c;c.operation=Command::Operation::voltage_policy_save;c.profile_path=path;c.voltage_policy=std::make_shared<const VoltagePolicyRequest>(intent.request);
-                if(!submit_command(c,before->generation))throw std::runtime_error("Session changed or busy");status="Capturing selected requests; see operation log.";
+                if(!submit_command(c,before->generation))throw std::runtime_error("Session changed or busy");queue_note(status,"Capturing selected requests; see operation log.",*before,true);
             }else{const auto document=read_card_profile(path, *session);const auto current=session->snapshot();
                 if(current->generation!=before->generation||!current->data.voltage_policies)throw std::runtime_error("Session changed or policy readings unavailable");
                 stage_voltage_policy_document(view.voltage_policy_view,document,*current->data.voltage_policies);
@@ -621,7 +625,7 @@ struct App {
             case PowerIntegralAction::recover_profile:c.operation=Command::Operation::power_integral_recover_profile;break;
             default:throw std::runtime_error("Unknown feedback profile action");
             }
-            if(!submit_command(c,before->generation))throw std::runtime_error("Session changed or busy");status="Operation queued; see operation log.";
+            if(!submit_command(c,before->generation))throw std::runtime_error("Session changed or busy");queue_note(status,"Operation queued; see operation log.",*before,c.operation==Command::Operation::power_integral_save);
         }catch(const std::exception& e){status=e.what();}}
     }
     void consume_saving_controls(){
@@ -2633,6 +2637,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (app.quit) break;
         if (app.session) {
             app.view.live = app.session->snapshot();
+            if (app.view.live) druta::ui::settle_queued_notes(app.queued_notes, *app.view.live);
             if (app.view.live && app.view.live->data.connected &&
                 app.view.live->data.identity.slot[0]) {
                 const auto& id = app.view.live->data.identity;

@@ -132,7 +132,7 @@ std::vector<FrequencyLockIntent> draw_frequency_lock(FrequencyLockViewState& sta
     std::vector<FrequencyLockIntent> out;
     sync_frequency_lock(state,data,context);
     if(!state.open)return out;
-    ImGui::SetNextWindowSize({740,560},ImGuiCond_FirstUseEver);
+    first_window_size(740,560);
     if(ImGui::Begin(tr_label("Clock requests###druta_frequency_lock"),&state.open,ImGuiWindowFlags_NoSavedSettings)) {
         ImGui::Text(tr("Selected GPU: %s | %s"),context.slot.c_str(),context.uuid.empty()?tr("UUID unavailable"):context.uuid.c_str());
         ImGui::TextWrapped(tr("Session-only. Acquiring a lock first releases this app's other owned clock controls."));
@@ -152,14 +152,14 @@ std::vector<FrequencyLockIntent> draw_frequency_lock(FrequencyLockViewState& sta
         ImGui::BeginDisabled(context.busy);
         ImGui::SetNextItemWidth(dpi_px(140));
         if(ImGui::InputScalar(tr_label("Minimum MHz"),ImGuiDataType_S64,&state.minimum_mhz))state.dirty=state.initialized=true;
-        ImGui::SameLine();ImGui::SetNextItemWidth(dpi_px(140));
+        same_line_input_if_fits(dpi_px(140),tr_label("Maximum MHz"));ImGui::SetNextItemWidth(dpi_px(140));
         if(ImGui::InputScalar(tr_label("Maximum MHz"),ImGuiDataType_S64,&state.maximum_mhz))state.dirty=state.initialized=true;
         ImGui::EndDisabled();
         const bool range=range_ok(state,data);
         const bool capable=lock_capable(data,context);
         ImGui::BeginDisabled(!capable || !range);
         if(ImGui::Button(tr_label("Apply frequency range"))){out.push_back({FrequencyLockAction::apply,state.minimum_mhz,state.maximum_mhz});state.dirty=false;}
-        ImGui::EndDisabled();ImGui::SameLine();
+        ImGui::EndDisabled();same_line_button_if_fits(tr_label("Lock maximum reported clock"));
         ImGui::BeginDisabled(!capable || !data.maximum_mhz);
         if(ImGui::Button(tr_label("Lock maximum reported clock"))){out.push_back({FrequencyLockAction::lock_max});state.dirty=false;}
         ImGui::EndDisabled();

@@ -47,6 +47,8 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
  auto document=capture_voltage_policy_profile(data,6);document["values"]=0;CHECK(stage_voltage_policy_document(state,document,data)&&state.staged&&state.staged->selection==6&&state.staged->expected==6);CHECK(frame(state,&data,false,false,"Apply staged policy profile").intents.empty());out=frame(state,&data,true,false,"Apply staged policy profile");CHECK(out.intents.size()==1&&out.intents[0].operation==VoltagePolicyIntent::Operation::apply&&out.intents[0].request.selection==6&&out.intents[0].request.values==0&&out.intents[0].request.expected==6);
  data.rows[1].current=false;sync_voltage_policy_view(state,&data,1);CHECK(state.staged->expected==6);auto bad=document;bad["values"]=9;CHECK(!stage_voltage_policy_document(state,bad,data)&&state.staged->expected==6&&!state.status.empty());
  data.rows[0].writable=false;CHECK(stage_voltage_policy_document(state,document,data));out=frame(state,&data,true,false,"Apply staged policy profile");CHECK(out.intents.size()==1&&out.intents[0].request.selection==6); // admission Off does not block VF flags
+ {auto landed=data;landed.rows[1].current=landed.rows[2].current=false;auto applied=state;CHECK(applied.staged_sent&&!applied.status.empty());
+  sync_voltage_policy_view(applied,&landed,1);CHECK(!applied.staged&&applied.status.empty());} // a landed profile is no longer announced as staged
  sync_voltage_policy_view(state,&data,2);CHECK(!state.staged&&state.status.empty()&&!state.included[1]);
  {// Classic's two released 1.9.1 subsections: each draws and saves only its own flags.
   VoltagePolicyViewState part;std::string text;for(auto& r:data.rows)r.writable=true;

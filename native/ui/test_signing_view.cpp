@@ -1,13 +1,14 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "test_signing_view.h"
+#include "classic_layout.h"
 #include "translations.h"
 #include <imgui.h>
 namespace druta::ui {
 namespace {
 std::string recipe(bool enable){std::string out;for(const auto& command:test_signing_recipe(enable)){if(!out.empty())out+='\n';for(wchar_t c:command.executable)out+=static_cast<char>(c);for(const auto& arg:command.arguments){out+=' ';for(wchar_t c:arg)out+=static_cast<char>(c);}}return out;}
 }
-std::vector<TestSigningViewIntent> draw_test_signing(TestSigningViewState& state){std::vector<TestSigningViewIntent> intents;if(!state.open){state.was_open=false;return intents;}if(!state.was_open){state.was_open=true;intents.push_back(TestSigningViewIntent::refresh);}ImGui::SetNextWindowSize(ImVec2(760,630),ImGuiCond_FirstUseEver);if(ImGui::Begin(tr_label("Test signing setup###druta_test_signing"),&state.open)){
+std::vector<TestSigningViewIntent> draw_test_signing(TestSigningViewState& state){std::vector<TestSigningViewIntent> intents;if(!state.open){state.was_open=false;return intents;}if(!state.was_open){state.was_open=true;intents.push_back(TestSigningViewIntent::refresh);}first_window_size(760,630);if(ImGui::Begin(tr_label("Test signing setup###druta_test_signing"),&state.open)){
  ImGui::TextWrapped(tr("nvtune's driver is test-signed. Test signing changes a machine-wide kernel security boundary and takes effect after a reboot. Review your security requirements before continuing."));
  ImGui::TextWrapped(tr("Secure Boot must be off for the released recipe. If BitLocker protects a volume, suspend protection and keep the recovery key available before changing boot configuration."));
  ImGui::Separator();if(!state.status)ImGui::TextDisabled(tr("Status not yet available."));else{const auto& s=*state.status;ImGui::Text(tr("Secure Boot: %s"),s.secure_boot?(*s.secure_boot?tr("ON"):tr("OFF")):tr("unknown"));ImGui::Text(tr("Administrator: %s"),s.administrator?(*s.administrator?tr("yes"):tr("no")):tr("unknown"));if(!s.bitlocker_protected)ImGui::TextWrapped(tr("BitLocker: unknown; check protection before changing boot configuration."));else if(s.bitlocker_protected->empty())ImGui::Text(tr("BitLocker: no protected volumes reported"));else ImGui::TextWrapped(tr("BitLocker protected: %s"),s.bitlocker_protected->c_str());}

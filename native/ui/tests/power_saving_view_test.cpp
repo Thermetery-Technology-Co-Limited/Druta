@@ -217,6 +217,13 @@ int main(){ImGui::CreateContext();auto& io=ImGui::GetIO();io.IniFilename=nullptr
             // GR ELPG suggests Release only while this view's Release is enabled for the row.
             CHECK(failing(PowerSavingFamily::gr_elpg,"Graphics (GR) ELPG",Kind::release,true)=="Engine-level power gating (ELPG) release failed: Bounded read exhausted. Use Release or refresh status.");
             CHECK(failing(PowerSavingFamily::gr_elpg,"Graphics (GR) ELPG",Kind::hold)=="Engine-level power gating (ELPG) hold failed: Bounded read exhausted. Refresh status.");
+            {   // A refusal before the write leaves the row readable; the line gives its reason, not success.
+                PowerSavingViewState refused;PowerSavingData now=data;now.rows.clear();PowerSavingRow a;a.key={PowerSavingFamily::adaptive,0};a.label="Adaptive power: NVDEC";a.binding="b";
+                a.availability=A::available;a.supported=a.writable=true;a.aggregate_enabled=true;now.rows={a};now.revision=5;const auto settle=[&]{ImGui::NewFrame();ImGui::Begin("Power-saving refusal");draw_power_saving_controls(refused,&now,2,false,true,true,PowerSavingFamily::adaptive);ImGui::End();ImGui::Render();};settle();
+                refused.last={{a.key,Kind::set,0,true,5,{},{}}};now.revision=6;now.message="History capture refused: disk full";now.failed=true;settle();
+                CHECK(power_saving_status(refused,&now,&a,a.key.family)=="Adaptive power request failed: History capture refused: disk full. Refresh status before requesting a change.");
+                refused.last={{a.key,Kind::set,0,true,6,{},{}}};now.revision=7;now.message="Request acknowledged";now.failed=false;settle();
+                CHECK(power_saving_status(refused,&now,&a,a.key.family).rfind("Request accepted;",0)==0);}
             // An unsupported idle or adaptive layout is a returned status, not a failure; without an operation of
             // this view's own (Undo, Recover, Restore initial), a failure shows its reason alone.
             PowerSavingRow r;r.key={PowerSavingFamily::adaptive,0};r.availability=A::unsupported;r.message="Native idle/adaptive dispatch layout unavailable";

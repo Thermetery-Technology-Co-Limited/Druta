@@ -88,6 +88,14 @@ class Client final : public IBackend {
     dc_gpu_identity opened_{};
     LiveData last_{};
     struct HistoryFailure : std::runtime_error {using std::runtime_error::runtime_error;};
+    // The driver never reports an earlier adaptive power request, so before this session's
+    // first one there is nothing a snapshot could hold. That must not stop the write.
+    struct NoEarlierRequest : std::runtime_error {using std::runtime_error::runtime_error;};
+    static ProfileJson earlier_power_saving(const PowerSavingData& data,const std::vector<PowerSavingKey>& keys){
+        for(const auto& row:data.rows)if(row.key.family==PowerSavingFamily::adaptive&&row.availability==VoltagePolicyAvailability::available&&!row.stale&&(row.uncertain||!row.value)&&std::find(keys.begin(),keys.end(),row.key)!=keys.end())
+            throw NoEarlierRequest("the driver does not report an earlier adaptive power request");
+        return capture_power_saving_profile(data,keys);
+    }
     struct HistoryGroup {std::string action;std::function<ProfileJson()> capture;bool required=true,attempted=false;};
     std::shared_ptr<HistoryGroup> history_group_;
     unsigned history_depth_=0;bool history_suppressed_=false,history_attempted_=false,history_timing_pinned_=false;Command::Operation history_operation_=Command::Operation::apply;std::string history_warning_,history_backup_notice_,timing_backup_token_,timing_backup_path_;std::shared_ptr<const PolicyAnnotations> history_annotations_;
@@ -102,6 +110,7 @@ class Client final : public IBackend {
         if(!history_group_){if(history_attempted_)return;history_attempted_=true;}
         if(history_group_){if(history_group_->attempted)return;history_group_->attempted=true;selected_action=history_group_->action;selected_capture=history_group_->capture;required=history_group_->required;}
         try{const auto document=selected_capture();const bool incomplete=document.contains("incomplete")&&!document["incomplete"].empty();if(required&&incomplete)throw std::runtime_error("Selected reverse capture is incomplete");api_.history->save(selected_action,document);if(incomplete)history_warning_="Disk Undo snapshot is incomplete; this write is unprotected for the missing fields";}
+        catch(const NoEarlierRequest& e){history_warning_=std::string("No disk Undo snapshot: ")+e.what();}
         catch(const std::exception& e){if(required)throw HistoryFailure(std::string("Could not save disk Undo; nothing written: ")+e.what());history_warning_=std::string("Could not save complete disk Undo; write continuing unprotected: ")+e.what();}
     }
     struct TimingHistoryScope {Client& client;bool prior;explicit TimingHistoryScope(Client& c):client(c),prior(c.history_timing_pinned_){c.history_timing_pinned_=true;}~TimingHistoryScope(){client.history_timing_pinned_=prior;}};
@@ -133,7 +142,7 @@ class Client final : public IBackend {
     ProfileJson history_voltage_tables(const std::vector<VoltageTableKey>& keys){const auto& current=voltage_tables_->read();std::vector<VoltageTableKey> requests,offsets;for(auto key:keys)(key.family==VoltageTableFamily::offsets?offsets:requests).push_back(key);std::vector<ProfileComponent> documents;if(!requests.empty())documents.push_back({"Voltage requests",capture_voltage_tables_profile(current,requests)});if(!offsets.empty())documents.push_back({"Installed offsets",capture_voltage_offsets_profile(current,offsets)});if(documents.empty())throw std::runtime_error("Choose voltage fields for disk Undo");return documents.size()==1?documents.front().document:compose_profiles(documents);}
     ActionResult power_saving_action(const Command& cmd) {
         ActionResult out;if(!power_saving_){out.message="Power saving controls unavailable";return out;}
-        HistoryCallbackScope history{[this]{power_saving_->set_history_callback({});}};power_saving_->set_history_callback([this,&cmd]{before_history("power-saving",[this,&cmd]{std::vector<PowerSavingKey> keys;if(cmd.power_saving_requests)for(const auto& r:*cmd.power_saving_requests)keys.push_back(r.key);else if(cmd.power_saving_selection)keys=*cmd.power_saving_selection;return capture_power_saving_profile(power_saving_->read(),keys);},!(cmd.saving_lifecycle_release&&cmd.operation==Command::Operation::power_saving_apply&&cmd.power_saving_requests&&cmd.power_saving_requests->size()==1&&cmd.power_saving_requests->front().value==0&&(cmd.power_saving_requests->front().key.family==PowerSavingFamily::gr_elpg||cmd.power_saving_requests->front().key.family==PowerSavingFamily::individual||cmd.power_saving_requests->front().key.family==PowerSavingFamily::difr)));});
+        HistoryCallbackScope history{[this]{power_saving_->set_history_callback({});}};power_saving_->set_history_callback([this,&cmd]{before_history("power-saving",[this,&cmd]{std::vector<PowerSavingKey> keys;if(cmd.power_saving_requests)for(const auto& r:*cmd.power_saving_requests)keys.push_back(r.key);else if(cmd.power_saving_selection)keys=*cmd.power_saving_selection;return earlier_power_saving(power_saving_->read(),keys);},!(cmd.saving_lifecycle_release&&cmd.operation==Command::Operation::power_saving_apply&&cmd.power_saving_requests&&cmd.power_saving_requests->size()==1&&cmd.power_saving_requests->front().value==0&&(cmd.power_saving_requests->front().key.family==PowerSavingFamily::gr_elpg||cmd.power_saving_requests->front().key.family==PowerSavingFamily::individual||cmd.power_saving_requests->front().key.family==PowerSavingFamily::difr)));});
         try {
             if(cmd.operation==Command::Operation::power_saving_read){
                 const auto& data=power_saving_->read(cmd.saving_families);out.message=data.message;

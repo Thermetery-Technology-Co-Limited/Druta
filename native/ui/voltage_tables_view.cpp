@@ -317,7 +317,7 @@ std::vector<VoltageTablesIntent> draw_voltage_tables_controls(VoltageTablesViewS
     if(data){ImGui::SameLine();ImGui::TextDisabled(tr("Admission: %s | inventory: %s"),data->gate_enabled?(*data->gate_enabled?tr("On"):tr("Off")):tr("unreadable"),data->requests_complete?tr("complete"):tr("partial / unreadable"));}
     if(data&&ImGui::BeginTable("voltage-request-fields",5,ImGuiTableFlags_SizingStretchProp|ImGuiTableFlags_BordersInnerH)){
         ImGui::TableSetupColumn(tr("Field"),ImGuiTableColumnFlags_WidthStretch,1.3f);ImGui::TableSetupColumn(tr("Readback (mV)"),ImGuiTableColumnFlags_WidthStretch,1.0f);
-        ImGui::TableSetupColumn(tr("Stage (mV)"),ImGuiTableColumnFlags_WidthStretch,1.0f);ImGui::TableSetupColumn(tr("Action"),ImGuiTableColumnFlags_WidthStretch,1.5f);ImGui::TableSetupColumn(tr("Profile"),ImGuiTableColumnFlags_WidthFixed,65);ImGui::TableHeadersRow();
+        ImGui::TableSetupColumn(tr("Stage (mV)"),ImGuiTableColumnFlags_WidthStretch,1.0f);ImGui::TableSetupColumn(tr("Action"),ImGuiTableColumnFlags_WidthStretch,1.5f);ImGui::TableSetupColumn(tr("Profile"),ImGuiTableColumnFlags_WidthFixed,std::max(ImGui::CalcTextSize(tr("Profile")).x,ImGui::GetFrameHeight()+ImGui::GetStyle().ItemInnerSpacing.x+ImGui::CalcTextSize(tr_label("Include"),nullptr,true).x));ImGui::TableHeadersRow();
         for(const auto& row:data->rows){if(row.key.family!=VoltageTableFamily::requests)continue;
             auto draft=std::find_if(state.drafts.begin(),state.drafts.end(),[&](const auto& d){return d.key==row.key;});if(draft==state.drafts.end())continue;
             ImGui::PushID(static_cast<int>(row.key.rail));ImGui::PushID(static_cast<int>(row.key.field));ImGui::TableNextRow();ImGui::TableSetColumnIndex(0);ImGui::TextWrapped("%s",row.label.c_str());
