@@ -45,7 +45,7 @@ knows no layout that driver accepts; the interface may still exist.
 | --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
 | **Clocks and V/F** | | | | | | | | | | | |
 | Core and memory offsets | W | W | W | W | R | W | W | W¹⁸ | W¹⁷ | W | W |
-| Per-domain clocks (XBAR, SYS, VIDEO, LTC, extra MEM) | R | N | R | W¹ | | W | | W | W¹⁷ | W | W |
+| Per-domain clocks (XBAR, SYS, VIDEO, HOST, extra MEM) | R | N | R | W¹ | | W | | W | W¹⁷ | W | W |
 | V/F curve edit, point lock and hold | N | N | N | W | R | W | R | W¹⁸ | W¹⁷ | W | W |
 | NVML frequency lock | N | N | N | N | | W | | W¹⁸ | R¹⁷ | W | W |
 | Legacy P0 hold and max fan | W | W | W | | | | | | | | |

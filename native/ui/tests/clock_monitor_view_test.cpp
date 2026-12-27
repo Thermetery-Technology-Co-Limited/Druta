@@ -44,11 +44,11 @@ static void classic_lines(){
     ClockReading missing;CHECK(classic_clock_line(&missing,false,false).line=="measured: --");
     // Domain cells: index, '?' name and grade colour, MHz delta, 2-digit flags, decimal srcid.
     dc_clock_domain_row row{};row.domain=5;row.scale=1;row.flags=1;row.srcid=32;
-    std::snprintf(row.name,sizeof(row.name),"%s","LTC");std::snprintf(row.grade,sizeof(row.grade),"%s","likely");
+    std::snprintf(row.name,sizeof(row.name),"%s","HOST");std::snprintf(row.grade,sizeof(row.grade),"%s","likely");
     std::snprintf(row.kind,sizeof(row.kind),"%s","freq");
     row.has_prog_mhz=row.has_meas_mhz=row.has_delta_mhz=1;row.prog_mhz=1350;row.meas_mhz=1350;row.delta_mhz=0;
     auto c=classic_domain_cells(normalize_clock_domain(row,15));
-    CHECK(c.index==" 5" && c.name=="LTC?" && c.grade_tone=="warn" && c.a=="1350.0 MHz" && c.delta=="+0.0 MHz");
+    CHECK(c.index==" 5" && c.name=="HOST?" && c.grade_tone=="warn" && c.a=="1350.0 MHz" && c.delta=="+0.0 MHz");
     CHECK(c.flags=="0x01" && c.srcid=="32");
     std::snprintf(row.grade,sizeof(row.grade),"%s","unnamed");row.name[0]=0;row.flags=0x1234;row.domain=22;
     c=classic_domain_cells(normalize_clock_domain(row,15));

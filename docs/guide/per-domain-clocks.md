@@ -1,8 +1,8 @@
 # Per-domain clocks
 
 Besides core and memory, a GPU has clocks for the crossbar (XBAR), system (SYS),
-video and L2 cache (LTC). Druta offers two ways to change them. Which one you see
-depends on the card.
+video and the host interface (HOST), which takes in the work the CPU sends. Druta offers
+two ways to change them. Which one you see depends on the card.
 
 | Method | Cards | Restart | Lasts |
 | --- | --- | --- | --- |

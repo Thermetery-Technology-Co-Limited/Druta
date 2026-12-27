@@ -734,7 +734,7 @@ void classic_clock_domain_labels_and_order() {
         {{AdvancedKind::nvvdd, 0}, "NVVDD offset", control(0, "mV"), "n0"},
         {{AdvancedKind::clock_domain, 5}, "Video", control(0, "MHz"), "c5"},
         {{AdvancedKind::clock_domain, 7}, "domain 7", control(0, "MHz"), "c7"},
-        {{AdvancedKind::clock_domain, 9}, "LTC", control(0, "MHz"), "c9"},
+        {{AdvancedKind::clock_domain, 9}, "HOST", control(0, "MHz"), "c9"},
     };
     std::vector<uint32_t> order;
     for (const auto* c : classic_clock_domain_order(s.data)) order.push_back(c->id.domain);

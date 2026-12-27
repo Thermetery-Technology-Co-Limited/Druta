@@ -33,11 +33,16 @@ constexpr unsigned kRetryCount = 2;
 // Control index -> name. Each row was established by writing +45 MHz to the
 // control with the clock pinned and recording which private domain moved.
 const std::map<std::uint32_t, std::string> kClkDomNames = {{0, "GPC"}, {1, "XBAR"}, {2, "MEM"},
-                                                           {3, "SYS"}, {5, "VIDEO"}, {9, "LTC"}};
+                                                           {3, "SYS"}, {5, "VIDEO"}, {9, "HOST"}};
+// NVIDIA's nvgpu source for TU104 lists the ten BIOS clock domains in this order (vbiosclktbl1xhalentry_gv in
+// common/pmu/clk/clk_domain.c): GPC, XBAR, MCLK, SYS, HUB, NVD, PWR, DISP, PCIEGEN, HOST. The indices measured here
+// agree. HUB is fixed there, and on one TITAN RTX its request moved nothing, so the row needs the P0 check first.
+const std::map<std::uint32_t, std::string> kTuringControls = {{0, "GPC"}, {1, "XBAR"}, {2, "MEM"}, {3, "SYS"},
+                                                              {4, "HUB"}, {5, "VIDEO"}, {9, "HOST"}};
 const std::map<std::uint32_t, std::string> kAmpereControls = {{1, "Crossbar"}, {2, "Memory"}, {3, "SYS"},
-                                                              {5, "Video"}, {9, "LTC"}};
+                                                              {5, "Video"}, {9, "HOST?"}};
 const std::map<std::uint32_t, std::string> kAdaControls = {{1, "Crossbar"}, {2, "Memory"}, {3, "SYS"},
-                                                           {5, "Video"}, {9, "LTC?"}};
+                                                           {5, "Video"}, {9, "HOST?"}};
 const std::map<std::uint32_t, std::string> kBlackwellControls = {{1, "XBAR"}, {2, "MEM"}, {3, "SYSCLK"}, {4, "VIDEO"}};
 // Logical-to-wire signs for the Blackwell controls (the UI sign is the wire sign).
 const std::map<std::uint32_t, std::int32_t> kBlackwellPolarity = {{1, 1}, {3, 1}, {4, 1}};
@@ -297,7 +302,8 @@ const ClkDomLayout* ClkDom::layout() {
 }
 
 const std::map<std::uint32_t, std::string>& ClkDom::understood(std::optional<std::uint32_t> architecture) {
-    // Control indices whose frequency field has a measured effect.
+    // Named control indices. A row without a measured effect stays locked until its check at P0.
+    if (architecture && *architecture == kArchTuring) return kTuringControls;
     if (architecture && *architecture == kArchAmpere) return kAmpereControls;
     if (architecture && *architecture == kArchAda) return kAdaControls;
     if (architecture && *architecture == kArchBlackwell) return kBlackwellControls;
@@ -328,7 +334,8 @@ std::string ClkDom::control_label(std::int64_t control) {
     auto arch = telemetry_.arch();
     const std::map<std::uint32_t, std::string>* table = &kClkDomNames;
     const char* fallback = "domain ";
-    if (arch && *arch == kArchAmpere) table = &kAmpereControls;
+    if (arch && *arch == kArchTuring) table = &kTuringControls;
+    else if (arch && *arch == kArchAmpere) table = &kAmpereControls;
     else if (arch && *arch == kArchAda) table = &kAdaControls;
     else if (arch && *arch == kArchBlackwell) { table = &kBlackwellControls; fallback = "control "; }
     if (control >= 0 && control <= 0xFFFFFFFF) {
@@ -627,6 +634,8 @@ RailOffsetCapability ClkDom::rail_offset_capability(std::int64_t rail, std::opti
     std::vector<std::uint32_t> ui = controls_for_ui();
     std::set<std::uint32_t> understood_set(ui.begin(), ui.end());
     understood_set.insert(0);
+    // HUB is named only for its frequency row; no rail request was ever tried there.
+    if (telemetry_.arch() == kArchTuring) understood_set.erase(4);
     std::vector<std::uint32_t> candidates;
     if (domain) {
         candidates.push_back(static_cast<std::uint32_t>(*domain));

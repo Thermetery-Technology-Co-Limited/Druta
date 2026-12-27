@@ -143,7 +143,17 @@ with the clock pinned:
 | 4 | no effect | | no effect | VIDEO |
 | 5 | VIDEO | VIDEO | VIDEO | |
 | 6, 7, 8 | no effect | | no effect | |
-| 9 | LTC, coarser step | LTC | LTC | |
+| 9 | HOST, coarser step | HOST | HOST | |
+
+Control 9 used to be called LTC here. NVIDIA's open
+[nvgpu driver](https://github.com/OE4T/linux-nvgpu) names it: its TU104 clock table
+(`vbiosclktbl1xhalentry_gv` in `common/pmu/clk/clk_domain.c`) lists GPC, XBAR, MCLK, SYS,
+HUB, NVD, PWR, DISP, PCIEGEN and HOST as 0 to 9, which agrees with every control measured
+above. That driver has no separate L2 cache clock. Its API domain bits put HUB at 3 and
+HOST at 5, the private domains shown as HUBCLK and HOSTCLK.
+
+Control 4 (HUB) runs at a fixed frequency in that table. Druta shows it on Turing, but
+the row stays locked until the check at P0 sees a clock follow it.
 
 On the RTX 4080 SUPER only the programmed clocks showed the change. On the RTX 3070 Ti
 control 1 moved private domains 1, 2, 5 and 21 together. This is
@@ -177,7 +187,7 @@ The clock table names the split: `clocks_hal` is 2 on GP102 and 3 on TU102. In
 NVIDIA's published interface the operation that applies a client's delta to a domain
 (`NV_PMU_RPC_ID_CLK_CLK_DOMAIN_35_PROG_CLIENT_FREQ_DELTA_ADJ`) exists only for clock
 version 3.5. The block's type field reads `3X_FIXED` 2, `3X_MASTER` 4 and `3X_SLAVE`
-5 on GP102. TU102 has frequency loops for GPC0 to 5, XBAR, SYS, VIDEO and LTC; GP102
+5 on GP102. TU102 has frequency loops for GPC0 to 5, XBAR, SYS, VIDEO and HOST; GP102
 only for GPC0 to 5, SYS and XBAR, so controls 5 and 9 are refused there.
 
 ## Firmware clock tables

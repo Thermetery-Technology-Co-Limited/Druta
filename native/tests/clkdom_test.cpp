@@ -119,7 +119,7 @@ TEST(clkdom_discovery_asks_one_control_at_a_time_and_only_once) {
     CHECK(found.found && found.kind.empty());
     CHECK_EQ(std::string(found.value.name), "turing");
     CHECK_EQ(bench.card.calls.back().values[0], 2);  // validated on the lowest accepted control
-    CHECK((ui_controls(gpu) == List{1, 3, 5, 9}));   // 4 answers, but its meaning is not known
+    CHECK((ui_controls(gpu) == List{1, 3, 4, 5, 9}));
     const std::size_t calls = bench.card.calls.size();
     CHECK(domains(gpu).size() == 5 && layout(gpu).found);
     CHECK_EQ(bench.card.calls.size(), calls);
@@ -138,7 +138,7 @@ TEST(clkdom_layout_follows_the_architecture) {
         u32 freq;
         List controls;
     } rows[] = {
-        {4, "turing", 0x10C, {0, 1, 2, 3, 5, 9}}, {6, "turing", 0x10C, {0, 1, 2, 3, 5, 9}},
+        {4, "turing", 0x10C, {0, 1, 2, 3, 5, 9}}, {6, "turing", 0x10C, {0, 1, 2, 3, 4, 5, 9}},
         {7, "turing", 0x10C, {1, 2, 3, 5, 9}},    {8, "turing", 0x10C, {1, 2, 3, 5, 9}},
         {10, "blackwell", 0x114, {1, 2, 3, 4}},
     };
@@ -198,8 +198,8 @@ TEST(clkdom_labels_name_only_what_was_measured) {
         u32 architecture, control;
         const char* label;
     } rows[] = {
-        {6, 1, "XBAR"}, {6, 9, "LTC"}, {6, 4, "domain 4"}, {7, 1, "Crossbar"}, {7, 0, "domain 0"},
-        {8, 9, "LTC?"}, {10, 3, "SYSCLK"}, {10, 4, "VIDEO"}, {10, 0, "control 0"},
+        {6, 1, "XBAR"}, {6, 9, "HOST"}, {6, 4, "HUB"}, {6, 6, "domain 6"}, {4, 4, "domain 4"}, {7, 1, "Crossbar"}, {7, 0, "domain 0"},
+        {7, 9, "HOST?"}, {8, 9, "HOST?"}, {10, 3, "SYSCLK"}, {10, 4, "VIDEO"}, {10, 0, "control 0"},
     };
     for (const auto& row : rows) {
         Bench bench(row.architecture);
@@ -369,15 +369,15 @@ TEST(clkdom_rail_capability_stays_with_the_named_control) {
     const auto chosen = capability(1, 5);
     CHECK(chosen.available && chosen.domain == 5 && chosen.value_mv == 20 && chosen.experimental);
     CHECK(capability(0, {}).domain == 0);
-    const auto unknown = capability(1, 4);  // answers, but is not an understood control
-    CHECK(!unknown.available);
+    for (const std::int64_t frequency_only : {4, 6}) CHECK(!capability(1, frequency_only).available);  // HUB, unknown
+    const auto unknown = capability(1, 4);
     CHECK_EQ(std::string(unknown.reason), "no understood rail-offset control record answered");
     CHECK_EQ(std::string(capability(2, {}).reason), "unknown rail offset index");
 }
 
 TEST(clkdom_failed_discovery_is_retried_a_bounded_number_of_times) {
     Bench bench;
-    bench.control.accepted = 0b101;  // XBAR, SYS, VIDEO and LTC do not answer yet
+    bench.control.accepted = 0b101;  // XBAR, SYS, HUB, VIDEO and HOST do not answer yet
     dc_gpu* gpu = bench.card.open();
     CHECK((ui_controls(gpu) == List{0, 2}));
     bench.card.calls.clear();
@@ -387,13 +387,13 @@ TEST(clkdom_failed_discovery_is_retried_a_bounded_number_of_times) {
     bench.card.now += 0.1;
     CHECK(!retry(gpu));
     CHECK(bench.card.calls ==
-          (std::vector<Call>{{"ClkDomCtlGet", {2}}, {"ClkDomCtlGet", {8}}, {"ClkDomCtlGet", {32}}, {"ClkDomCtlGet", {512}}}));
+          (std::vector<Call>{{"ClkDomCtlGet", {2}}, {"ClkDomCtlGet", {8}}, {"ClkDomCtlGet", {16}}, {"ClkDomCtlGet", {32}}, {"ClkDomCtlGet", {512}}}));
     bench.control.accepted = 0x3FF;
     bench.card.now += 2.9;
     CHECK(!retry(gpu));
     bench.card.now += 0.1;
     CHECK(retry(gpu));
-    CHECK((ui_controls(gpu) == List{0, 1, 2, 3, 5, 9}));
+    CHECK((ui_controls(gpu) == List{0, 1, 2, 3, 4, 5, 9}));
 }
 
 TEST(clkdom_retry_budget_ends_and_refresh_restores_it) {

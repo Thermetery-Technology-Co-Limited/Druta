@@ -29,7 +29,10 @@ struct DomainId {
 constexpr DomainId kPrivDomainId[] = {
     {0, "GPC", kGradeConfirmed, kKindFreq},      {1, "XBAR", kGradeConfirmed, kKindFreq},
     {2, "SYSCLK", kGradeLikely, kKindFreq},      {4, "MEM", kGradeConfirmed, kKindFreq},
-    {5, "LTCCLK", kGradeLikely, kKindFreq},      {21, "VIDEO", kGradeConfirmed, kKindFreq},
+    // The low numbers equal NVIDIA's API clock-domain bits (nvgpu CTRL_CLK_DOMAIN_*): HUBCLK is bit 3, HOSTCLK bit 5.
+    // Control 9, HOST in the TU104 clock table, moves domain 5.
+    {3, "HUBCLK", kGradeLikely, kKindFreq},      {5, "HOSTCLK", kGradeConfirmed, kKindFreq},
+    {21, "VIDEO", kGradeConfirmed, kKindFreq},
     {31, "PCIe link gen", kGradeLikely, kKindPcieGen},
 };
 
@@ -59,7 +62,7 @@ struct GradedName {  // the (name, grade) tables
 // GP102: behaviour measured, words by analogy with TU102, so both hedged; the row reads scale 2.
 constexpr GradedName kPascalNames[] = {{16, "XBAR2CLK", kGradeLikely}, {17, "SYS2CLK", kGradeLikely}};
 
-// RTX 5080 / 580.97: its own table, so TU102's LTCCLK is never put on Blackwell's empty domain 5.
+// RTX 5080 / 580.97: its own table, so TU102's HOSTCLK is never put on Blackwell's empty domain 5.
 constexpr GradedName kBlackwellNames[] = {
     {0, "GPC", kGradeConfirmed}, {4, "MEM", kGradeConfirmed},  {1, "XBAR", kGradeConfirmed},
     {2, "SYSCLK", kGradeLikely}, {21, "VIDEO", kGradeConfirmed}, {31, "PCIe link gen", kGradeLikely},
@@ -68,13 +71,13 @@ constexpr GradedName kBlackwellNames[] = {
 // RTX 3070 Ti beside GPU-Z 2.71.
 constexpr GradedName kAmpereNames[] = {
     {1, "Crossbar", kGradeConfirmed}, {2, "SYS", kGradeConfirmed},
-    {5, "LTC", kGradeLikely},         {21, "Video", kGradeConfirmed},
+    {5, "HOST", kGradeLikely},        {21, "Video", kGradeConfirmed},
 };
 
 // RTX 4080 SUPER beside GPU-Z 2.71; corroborates names, not the physical-counter indices.
 constexpr GradedName kAdaNames[] = {
     {1, "Crossbar", kGradeConfirmed}, {2, "SYS", kGradeConfirmed},
-    {5, "LTC", kGradeLikely},         {21, "Video", kGradeConfirmed},
+    {5, "HOST", kGradeLikely},        {21, "Video", kGradeConfirmed},
 };
 
 template <typename Entry, std::size_t N>
