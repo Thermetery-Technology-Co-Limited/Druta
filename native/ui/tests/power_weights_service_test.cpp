@@ -187,6 +187,7 @@ void firmware_feedback_checks(){
                "Reject loosening beyond loaded interval or selecting a nonboard policy");
  }
 }
+std::optional<PowerWeightReceipt> board_ceiling_receipt;  // for the tests that include this file
 void board_ceiling_draft_checks() {
  for(const bool gp102:{true,false}) {
   WeightFake fake;
@@ -275,6 +276,7 @@ void board_ceiling_draft_checks() {
   weight_check(result.ok&&result.state&&service.state().preview&&result.expected_image_sha256==reviewed_digest&&
                service.prepare_activation().ok&&journal&&journal->board_ceiling,
                "Exact singleton maximum plan survives durable receipt encoding");
+  board_ceiling_receipt=journal;
   auto damaged=*journal;
   damaged.board_ceiling->channel++;
   bool rejected=false;

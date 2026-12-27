@@ -122,6 +122,13 @@ TEST(writer_editor_refuses_an_override_saved_at_another_slot) {
     machine.capture.windows->slot = machine.capture.identity.slot = "0000:02:00.0";
     std::snprintf(machine.capture.adapter.slot, sizeof(machine.capture.adapter.slot), "0000:02:00.0");
     std::snprintf(machine.capture.target.slot, sizeof(machine.capture.target.slot), "0000:02:00.0");
+    // Under another driver key it could not be removed any more, and its records are not in this one.
+    machine.capture.windows->driver_key = machine.target.driver_key;
+    machine.capture.windows->driver_key.back() = '7';
+    const auto left = machine.add_receipt();
+    CHECK_EQ(machine.next_edit(), "accepted");
+    machine.clear(left);
+    machine.capture.windows->driver_key = machine.target.driver_key;
     machine.add_receipt();
     CHECK(contains(machine.next_edit(), kWeights));
 }

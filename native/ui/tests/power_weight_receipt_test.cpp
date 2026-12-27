@@ -384,5 +384,19 @@ void moved_slot_tests() {
  auto removed=*found;removed.phase="removed";
  save_weight_receipt(dir.path,removed);
  receipt_check(clear_active_weight_receipt(dir.path,removed)&&active_weight_receipts(dir.path).empty(),"It can be removed there");
+
+ // The board power maximum also carries the slot in its evidence; the Maxwell table has none.
+ board_ceiling_draft_checks();
+ receipt_check(board_ceiling_receipt&&board_ceiling_receipt->board_ceiling,"A board power receipt is available");
+ for(auto power:{*board_ceiling_receipt,make_maxwell_power_receipt(test::maxwell_power_receipt_capture(),{5,330000,350000})}) {
+  Temp store;
+  power.phase="active";
+  create_weight_receipt(store.path,power);
+  auto place=power.windows;place.slot=now.slot;
+  const auto taken=move_weight_receipt(store.path,place,power.uuid);
+  receipt_check(taken&&discover_weight_receipt(store.path,now.slot,power.uuid)->id==taken->id&&
+                derive_weight_receipt(*taken).maxwell_plan.expected_image==derive_weight_receipt(power).maxwell_plan.expected_image,
+                "A power maximum follows the card");
+ }
 }
 int main(){moved_slot_tests();registry_override_tests();original_range_receipt_tests();receipt_tests();clock_revision_receipt_tests();maxwell_power_receipt_tests();std::printf("Power weight receipt: %u checks\n",receipt_checks);return 0;}

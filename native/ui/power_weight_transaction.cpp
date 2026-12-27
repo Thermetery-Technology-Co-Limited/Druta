@@ -307,8 +307,10 @@ bool power_weight_original_image(const PowerWeightReceipt& receipt,const PowerWe
 }
 bool power_weight_abandoned(const PowerWeightReceipt& receipt,const PowerWeightCapture& c) {
  try {
-  // The instance also changes when the card moves to another board or slot at the same bus number.
-  if(!c.windows||c.windows->slot!=receipt.windows.slot||c.windows->driver_key.empty()||c.windows->driver_key==receipt.windows.driver_key||
+  // The instance also changes when the card moves to another board or slot at the same bus number; after a clean
+  // installation it can then get the same key number again.
+  if(!c.windows||c.windows->slot!=receipt.windows.slot||c.windows->driver_key.empty()||
+     (c.windows->driver_key==receipt.windows.driver_key&&c.windows->instance_id==receipt.windows.instance_id)||
      c.registry_availability!=VoltagePolicyAvailability::available||!c.registry)return false;
   const auto written=names(derive_weight_receipt(receipt).after),current=names(*c.registry);
   return std::none_of(receipt.issued_names.begin(),receipt.issued_names.end(),[&](const auto& name){

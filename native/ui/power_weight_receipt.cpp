@@ -767,6 +767,7 @@ std::optional<PowerWeightReceipt> move_weight_receipt(const std::wstring& dir,co
  require(found.size()==1,"Several saved overrides describe this GPU at other PCI slots");
  auto moved=found.front();
  moved.id=new_id();moved.identity.slot=moved.windows.slot=now.slot;
+ if(moved.board_ceiling)moved.board_ceiling->slot=now.slot;
  const auto bytes=encode_weight_receipt(moved);
  const auto root=directory(dir,false);
  StoreLock lock(root);

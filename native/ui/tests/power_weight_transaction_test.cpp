@@ -387,17 +387,21 @@ void single_writer_checks(){
  }
  {
   // The card moved to another board where it has the same bus number: a new device to Windows, without the records.
+  // A clean installation can give it the same key number.
+  for(const bool same_key:{false,true}) {
   TransactionFake f;auto api=f.api();
   const auto before=*f.weights.current.registry;
   PowerWeightTransaction txn(api,nullptr,f.weights.current.adapter);
   const auto applied=txn.run(PowerWeightOperation::apply,f.receipt());
   f.weights.current.windows->instance_id+="9";
-  f.weights.current.windows->driver_key.back()='9';
+  if(!same_key)f.weights.current.windows->driver_key.back()='9';
+  weight_check(!txn.run(PowerWeightOperation::remove,*applied.receipt).ok && f.active,"Records under the new device keep it open");
   f.weights.current.registry=before;
   const auto writes=f.writes,restarts=f.restarts;
   const auto removed=txn.run(PowerWeightOperation::remove,*applied.receipt);
   weight_check(removed.ok && removed.no_change && !f.active && f.writes==writes && f.restarts==restarts,
                "An override that stayed behind with the old board can be closed");
+  }
  }
  {
   // The same for a feedback default, whose undo is otherwise held to the exact registry from before.

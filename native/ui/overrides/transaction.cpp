@@ -332,7 +332,10 @@ std::filesystem::path active_path(Host& host, const Target& target) {
 std::string other_override(Host& host, const Target& target) {
     const auto store = host.directory().parent_path() / "power-weights";
     for (const PowerWeightReceipt& one : active_weight_receipts(store.wstring(), {}))
-        if (one.phase != "removed" && fold(one.windows.instance_id) == fold(target.instance_id))
+        // At another slot only what discover_weight_receipt takes over counts: anything else could not be removed.
+        if (one.phase != "removed" && fold(one.windows.instance_id) == fold(target.instance_id) &&
+            (one.windows.slot == target.slot ||
+             (!one.is_pascal_clocks() && fold(one.windows.driver_key) == fold(target.driver_key))))
             return weight_override_name(one);
     return "";
 }
