@@ -34,7 +34,7 @@ std::string format_0f(double value) {  // Python f"{value:.0f}"
     return text;
 }
 
-std::string format_4g(double value) {  // Python f"{value:.4g}" (see native/README.md on :g)
+std::string format_4g(double value) {  // Python f"{value:.4g}"
     char text[64];
     std::snprintf(text, sizeof text, "%.4g", value);
     return text;

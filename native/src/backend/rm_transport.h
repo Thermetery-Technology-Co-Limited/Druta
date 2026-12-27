@@ -5,7 +5,7 @@
 // Layer 2 of the RM escape transport: the per-GPU transport cache and its
 // validation. Port of nvbackend.GPU._rm_power_transport,
 // _current_limit_transport_layouts and the cached attributes they keep
-// (DESIGN-TRANSPORT.md 2.6, 3.5).
+// (docs/reference/technical.md, "RM escape transport").
 //
 // The cache is validated when used, never when set: fixtures assign a
 // transport directly and the next use decides whether it is one. A missing

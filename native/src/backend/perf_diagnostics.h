@@ -6,7 +6,7 @@
 // pure group layouts, the A612-only transport check and the read-only GET; P2 the group decoder and the
 // bounded read loop. One sticky reader per handle, with its own target binding as the Python reader.
 //
-// Contracts are traced in experiments/registry-overrides/driver-controls. The architecture gate is
+// Contracts are traced in experiments/registry-overrides/driver-controls at e0531d7. The architecture gate is
 // probe_architecture (target.h, Python's PROBE_ARCHITECTURES); packet acceptance, the exact echo of
 // the request geometry and RM's status remain independent results for each group on the current
 // adapter. No board, VBIOS or driver identity is consulted.

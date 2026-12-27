@@ -12,7 +12,7 @@ const std::array<Layout, 3>& known_layouts() {
         {1104, 1036, 0x2080B213, 0x2080F214, 18, 19, 20, 8, 5, 7},
         // Driver 566.36 constructs seven-dword records in nvapi64.dll at RVAs
         // 0x22DFC6..0x22E029; its type converter maps control type 0 to wire
-        // type 2. See experiments/566-schema-static/README.md.
+        // type 2. See experiments/566-schema-static/README.md at e0531d7.
         {976, 908, 0x2080B213, 0x2080F214, 18, 19, 20, 7, 2, std::nullopt},
         {716, 648, 0x20803213, 0x20803214, 17, 18, 19, 5, 1, std::nullopt},
     }};

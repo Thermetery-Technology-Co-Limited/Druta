@@ -53,8 +53,7 @@ DC_API dc_status DC_CALL dc_legacy_p0_owned(dc_gpu* gpu, int32_t* out);
  * and the entry gives its level back across the waits, so a concurrent telemetry read is not
  * blocked for the up to two seconds the verification takes. A caller that holds a level of its own
  * (dc_gpu_lock) keeps the mutex across the waits too: that is allowed, and it is what Python does
- * (nvbackend's hold_legacy_p0 holds GPU._lock for the whole call; the difference is recorded in
- * native/README.md). */
+ * (nvbackend's hold_legacy_p0 holds GPU._lock for the whole call). */
 DC_API dc_status DC_CALL dc_legacy_p0_hold(dc_gpu* gpu, dc_outcome* out);
 
 /* release_legacy_p0: ForcePstate(16, 2) when owned; ownership is cleared only on status 0. Takes the

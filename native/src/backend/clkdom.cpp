@@ -64,13 +64,13 @@ std::optional<HistoricalOffset> historical_offset(std::uint32_t arch, std::uint3
     // These observations all used the extended +0x10C layout. Pairing and
     // naming tables also contain programmed-only observations. Add a shortcut
     // only with an observed mode, counter topology and reversible clock effect.
-    // TU102: TECHNICALDOCUMENTATION.md (per-domain clocks), original
+    // TU102: docs/reference/technical.md (per-domain control block), original
     // CLKDOM_PAIR_TURING and source topology in nvbackend.py.
     if (arch == kArchTuring && mode == 9) {
         const auto pair = kPairTuring.find(control);
         if (pair != kPairTuring.end()) return HistoricalOffset{1u << pair->second, 0, false};
     }
-    // experiments/p0-clock-offset-effects-56094-20261125.json, including
+    // experiments/p0-clock-offset-effects-56094-20261125.json at e0531d7, including
     // both restored XBAR trials. The original table gives the primary group.
     if (arch == kArchAmpere && mode == 10) {
         const auto pair = kPairAmpere.find(control);
@@ -89,7 +89,7 @@ std::optional<HistoricalOffset> historical_offset(std::uint32_t arch, std::uint3
 const char* rail_name(std::int64_t rail) { return rail == 0 ? "core rail (NVVDD)" : "MSVDD"; }
 
 // Python's :g, :+g, :+.0f and :+.2f (the C runtime's rounding of a half is
-// an unverified Windows parity edge; see the README).
+// an unverified Windows parity edge).
 std::string g_format(double value) { char t[64]; std::snprintf(t, sizeof t, "%g", value); return t; }
 std::string plus_g(double value) { char t[64]; std::snprintf(t, sizeof t, "%+g", value); return t; }
 std::string plus_0f(double value) { char t[64]; std::snprintf(t, sizeof t, "%+.0f", value); return t; }

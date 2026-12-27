@@ -5,7 +5,7 @@
 // Layer 1 of the RM escape transport: the process-wide D3DKMTEscape hook and
 // the two captures that borrow a getter's live escape header. Port of
 // nvbackend.GPU._capture_current_limit_transport and
-// _capture_legacy_clk_transport (DESIGN-TRANSPORT.md 2.3, 2.4, 3.4).
+// _capture_legacy_clk_transport (docs/reference/technical.md, "Capture").
 //
 // The hook rewrites the first bytes of gdi32's D3DKMTEscape with a jump to
 // hook_entry for the duration of ONE getter call, under a process-wide mutex.
@@ -138,7 +138,7 @@ Mutex& rail_hook_mutex();
 // The thunk body: what the patched D3DKMTEscape jumps to. Public for the test seam.
 long DRUTA_STDCALL hook_entry(void* escape);
 
-// Test seams (DESIGN-TRANSPORT.md 3.7).
+// Test seams.
 struct HookState {
     bool installed = false;  // a capture is between install and uninstall
     bool patched = false;    // the thunk is currently written

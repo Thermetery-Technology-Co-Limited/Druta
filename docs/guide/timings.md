@@ -1,162 +1,110 @@
-# Timings
+# Memory timings
 
-> **TIMING WRITING IS A PASCAL ONLY FEATURE.** Ceteris paribus, writings on GP102 applied, and can be verified by re-reading.
-> On TU102, 25 of 25 non-structural fields
-> were dropped, and a kernel ioctl doing `WRITE_REGISTER_ULONG` then
-> `READ_REGISTER_ULONG` as adjacent instructions returned the old value 300/300. This means that Turing rejects writing to the memoery timing at a very low level (ring -1) with no a software revert.
+Druta has two independent ways to change memory timings:
 
-Decodes and edits the framebuffer-partition memory timing registers through
-`nvtune`.
+| | nvtune | Pascal BIOS memory timing |
+| --- | --- | --- |
+| Reads | Every chip nvtune knows | Pascal |
+| Writes | Live, Pascal | Pascal, through a GPU restart |
+| Needs | nvtune, its kernel driver and Windows test signing | Administrator rights only |
 
+Turing hardware rejects timing writes. On a TITAN RTX none of 25 tested fields
+changed, even with adjacent register writes and reads from a kernel driver.
 
+## nvtune
 
-## Locating nvtune
+[nvtune](https://github.com/sebastianmarrufo/nvtune) is a separate free program
+by Sebastian Marrufo. Druta neither contains nor downloads it. Without it the
+rest of Druta works normally.
 
-nvtune is a separate program by the wonderful Sebastian Marrufo — a C++17 CLI plus a
-kernel-mode driver — and it is free software:
+Its kernel driver is signed with a test certificate, so Windows loads it only if
 
-**<https://github.com/sebastianmarrufo/nvtune>** — GPL-3.0-or-later.
+1. Secure Boot is off,
+2. Core Isolation > Memory Integrity (HVCI) is off,
+3. test signing is on and Windows was restarted,
+4. nvtune's certificate is in the machine's *Trusted Root* and *Trusted
+   Publishers* stores.
 
-> `nvtune` is necessary for the timing tab to work. **Druta does not ship nvtune:** Druta is more beginner friendly and ships no ring-0 drivers, but nvtune ships one, and you must enable test signing for your system for `nvtune`'s driver to be supported. 
+From then on the computer accepts everything signed with that certificate. Think
+twice before you do this on a computer with personal data.
 
-### Requirements for Pascal Timing Tuning:
+**Device > Enable test signing...** (Focused: **Test-signing setup...**) shows the
+state of each requirement and the exact commands, and can run them as
+administrator. It warns when BitLocker is on, because changing the boot
+configuration can make Windows ask for the recovery key.
 
-`nvtunedrv.sys` is **signed with a self-signed test certificate**
-(`CN=nvtune test signing`, issuer identical to subject) — not a WHQL or
-attestation signature. It will not load on a stock Windows machine. Making it
-load requires, per nvtune's own `install-on-target.ps1`:
+### Finding nvtune
 
-1. **Secure Boot off** — in firmware; test signing cannot be enabled while it
-   is on.
-2. **Core Isolation → Memory Integrity (HVCI) off** — Windows Security.
-3. **`bcdedit /set testsigning on`**, then reboot. You get a "Test Mode"
-   desktop watermark and the machine stops enforcing normal driver signing.
-4. **Its certificate imported into `LocalMachine\Root` *and*
-   `LocalMachine\TrustedPublisher`.**
+Druta looks for `nvtune.exe` in this order:
 
-Putting a third-party self-signed certificate in your Trusted Root store means that certificate can sign anything
-your machine will subsequently trust, and that is not just this driver.
+1. the environment variable `DRUTA_NVTUNE` (or `TITANTUNE_NVTUNE`); if it is set,
+   nothing else is tried,
+2. the file chosen with **Device > Locate nvtune...**,
+3. the folder of `druta-ui.exe`,
+4. a folder `nvtune` under `%LOCALAPPDATA%`, both Program Files folders, Desktop,
+   Downloads and your home folder,
+5. `PATH`.
 
-This is your call to make. If you are chasing a world record, you should be on a burner SSD with no sensitive data, and that carries very different consequences than running this on your daily rig with personal data. The rest of Druta works without needing to lax these requirements. 
+**Forget nvtune location** clears the second entry. The service `nvtunedrv` must
+be running: `sc start nvtunedrv` as administrator. The Timings page says which
+part is missing.
 
-If nvtune is not found, the tab offers an **Enable test signing…** button
-rather than a wall of text. Upon clicking into the button, it shows the exact commands for you to copy and paste into CMD and offers a red button that runs them automatically.
-That button cannot be clicked unless you run Druta with admin and secure boot disabled (please note that this can be dangerous). BitLocker is reported if it is on, because a boot-config change can force a recovery-key prompt at next boot. The outcome will be echoced.  On failure it shows which command failed and the error message, and offers no reboot. On success it offers `Reboot now` (because nothing is affected until then), which schedules the restart ten seconds out.
+### Reading
 
-Once nvtune loads, the button **is demoted to `Device → Enable test signing…`**.
+Timings belong to a memory clock. At idle they are much smaller and useless for
+tuning, so read them at P0:
 
-nvtune is located, in this order:
+- **Read memory timings (will hold P0)** takes a V/F hold, waits for the full
+  memory clock, reads and keeps the hold. If no hold is possible it runs a small
+  CUDA copy load and reads while it runs.
+- **Re-read timings** reads again at the present state, for a check after a write.
+- **Auto-capture at P0** reads once whenever the card reaches a stable P0 by
+  itself, at most every 30 seconds. It never starts a load or a hold.
 
-1. **`DRUTA_NVTUNE`**, and it is **exclusive** — a bad override fails rather
-   than quietly running some other copy. Every register offset this tab decodes
-   comes out of the binary that actually runs, so "some other copy" is a wrong
-   answer, not an inconvenience. The pre-rename `TITANTUNE_NVTUNE` is still
-   honoured.
-2. Whatever was registered through **Device → Locate nvtune…**, remembered in
-   `%LOCALAPPDATA%\Thermetery\Druta\nvtune.json`. A registration made before the
-   rename is carried across once from `%LOCALAPPDATA%\TitanTune\nvtune.json`
-   (copied, not moved, so a downgrade still works). Registration verifies the
-   file exists before recording it.
-3. Derived locations — beside Druta first, then `nvtune\` under `%LOCALAPPDATA%`,
-   both Program Files roots, and the current user's Desktop, Downloads and home.
-4. `PATH`, last, being the least predictable.
+Nanoseconds are shown only when the memory type and its clock divisor are known.
 
-Its driver service must be running: `sc start nvtunedrv`, elevated. With either
-half missing the tab says **which**, lists every path tried, and stays read-only.
+### Writing
 
-## Lock P0
+1. Tick **Unlock controls** and read the timings at P0.
+2. Type new values. A changed value is red. Structural fields and fields whose
+   register is only guessed by nvtune cannot be edited.
+3. Preview. Druta shows what would change without writing.
+4. Press **Apply to memory controller**. Druta checks the memory clock again
+   first; a reading taken earlier does not permit a write at idle.
 
-Timings change with VRAM clocks. On Titan RTX for example:
+Every field is reported as **landed**, **dropped** (the hardware ignored it),
+**refused** (nvtune declined) or **failed**.
 
-```
-NVML  405 (true  101 MHz)   RC=6   RFC=13   RAS=4   RP=2   CL=9   RD_RCD=2
-NVML  810 (true  203 MHz)   RC=11  RFC=25   RAS=7   RP=4   CL=9   RD_RCD=4
-NVML 7428 (true 1857 MHz)   RC=78  RFC=210  RAS=52  RP=26  CL=24  RD_RCD=26
-```
+**Undo timing write** puts back the values from before the last write. **Restore
+captured initial** returns to the first reading of this session. A copy of each
+card's first registers is kept under `timing-backups` in the profile library.
+A lower memory state or a driver restart also drops written timings.
 
-At P0 those convert to RC 42.0 ns, RAS 28.0, RP 14.0, CL 12.9 — real GDDR6
-numbers. The rest, at lower frequencies, is useless for our endeavor. 
+If nvtune does not know the chip, Druta shows raw registers only.
 
-Since reading timings at P16 is not useful, and since dropping back to the lower P states resets the timings, reading the timings locks P0 with Druta, which ships two buttons:
+### Timing profiles
 
-**`Read memory timings (will hold P0)`** — blue. It's the button you should use most of the times. It takes
-the **V/F point lock, which is the same function as Ctrl+H,** on the highest point at or below the cap, waits for the
-memory clock to arrive in the top band, captures, and **leaves the hold on**. No read happens until the memory clock is up.
+**Save timing profile...** stores the decoded fields together with your staged
+edits. **Load timing profile...** accepts Druta profiles and nvtune's `fields`
+files. It only stages values; preview and apply them as usual. A raw `nvtune save
+-o` backup is for nvtune's own restore and is refused.
 
-The CUDA memcpy load is the fallback when the hold cannot be taken, such as in case there is no readable V/F curve. It captures *while the load runs* at P2. If the card is *already* at P0 the load is skipped entirely: opening a CUDA context on a P0 card pulls it
-**down** to P2. This works because timings are selected per clock band, not per p-state. On Titan Xp, P2 (mem 5508) and P0 (mem 5702) are bit-identical across all 49 registers.
+## Pascal BIOS memory timing
 
-**`Re-read timings`** — a sanity check after you applied the settings, not a way to get a reading. Might be deprecated soon. 
+This editor changes the timing row in the running firmware image through
+temporary driver records. It needs neither nvtune nor test signing, and it does
+not write the BIOS chip.
 
-If a timing write leaves the driver misbehaving, see
-[restarting the GPU device](getting-started.md#restarting-the-gpu-device).
+1. Bring the card to P0 with a steady memory clock, for example with Ctrl+H.
+2. **Timings > BIOS memory timing > Read P0 BIOS timings**. Druta lists 22 fields
+   and offers those whose value in the memory controller agrees with the
+   firmware. tCL is read-only.
+3. Enter values and press **Review BIOS timing changes**.
+4. **Apply timings and refresh selected GPU** restarts the GPU once and checks
+   the controller.
 
-## Timing profiles
+If the card idles afterwards, bring it back to P0 and press **Verify P0 timing
+override**. **Restore original firmware settings and refresh GPU** undoes it.
 
-Druta 1.6.0 adds **Save timing profile...** and **Load timing profile...** on the
-Timings tab. Save combines the decoded broadcast capture with red, staged
-edits. It requires a top-band capture and matching active framebuffer
-partitions, and stores timing fields only: it excludes raw registers, inferred
-fields, and structural training fields.
-
-Load accepts Druta timing profiles and nvtune-compatible `fields` files. It
-only replaces the editor's staged edits, so it sends no GPU write. Review the
-usual preview and choose **Apply to memory controller** to commit; all existing
-fresh-band and write checks remain in force. A raw `nvtune save -o` backup is a
-nvtune restore file, not an apply profile, and Druta will not broadcast it.
-Upstream nvtune `save --profile` is fixed in
-[v1.0.2-alpha](https://github.com/sebastianmarrufo/nvtune/releases/tag/v1.0.2-alpha).
-Druta does not bundle, download, or automatically update nvtune.
-
-## Writing
-
-
-- **`timings.py` — read-only by construction.** Whitelists the read-only
-  subcommands and rejects the rest.
-- **`timingwrite.py` — the only module that can.** Driven from the **Edit
-  timings** panel: an editable `new value` column. Timing values are green while it matches the
-  register, and red once it does not. Only red rows are written. a `force`
-  checkbox, `Revert edits`, and `Restore stock`.
-
-Timing writings are quaduply guarded:
-
-1. **Controls must be unlocked and the current card must be in its top memory
-   band.** Apply checks a fresh P0/P2 memory-clock reading both before preparing
-   the write and immediately before commit. The applied memory offset is removed
-   before comparing against the nominal band. Unknown readings refuse the write;
-   an earlier performance capture cannot authorize a later idle-state write.
-   The nearby GP102/TU102 P2/P0 clock pairs are supported from measured register
-   equivalence. Other chips use their highest enumerated clock; the GTX 745's
-   idle 405 MHz state does not qualify against its 900 MHz top band.
-2. **Range and structural refusals before nvtune.**
-   Druta does not allow you to write into structural fields (training and phase fragments that have no "looser" or "tigher" direction)
-   and fields in a register whose offset is only *inferred* by nvtune. The `new value` column is completely empty for these fields. 
-   The `force` checkbox defeats nvtune's *warning* refusal but does not add the buttons for these values.
-3. **A read-only preview always runs first.** Druta checks the helper's advertised
-   command convention. Builds with a native preview receive `--dry-run`, or no
-   flag when they explicitly advertise dry runs by default. Sebastian's released
-   `v1.0.0-alpha` and `v1.0.1-alpha` instead write on bare `set` and reject
-   `--commit`. For these builds Druta calculates the preview from read-only
-   `fields` and the selected card's `dump --raw`, using the reported bit ranges,
-   register addresses and complete words. No `set` command runs during preview.
-   Additional internal helper checks, including older builds' typical-range
-   warnings, may still refuse Apply. The preview identifies that limitation.
-   Apply and Restore use the detected write convention; `--force` is passed only
-   when supported. Druta still requires its force checkbox for preview warnings.
-   Unknown command conventions refuse writes, and replacing the helper during
-   preparation prevents commit. Process errors remain errors even when readback
-   matches; a partly refused batch retains actual readbacks for every field.
-4. **A per-card stock backup**, keyed by the card's **UUID**, NOT by PCI
-   slot or by model name. nvtune's own default is `<slot>.stock.json` with
-   an existence-only check, so swapping cards in one slot silently skipped the
-   backup. 
-
-Outcomes are reported as four distinct states — **landed**, **dropped** (reached
-the hardware and was rejected), **refused** (nvtune declined; BAR0 never
-touched), **failed** (including partial batches with actual readback retained).
-
-**Compatibility regression in 1.4:** its native-preview requirement excluded
-both public nvtune releases. Druta 1.2 could appear to work because its supposed
-dry run sent bare `set` (which already wrote), then ignored the failed
-`set --commit`. The compatibility fix keeps previews read-only and sends the
-actual write only from Apply.
+On a GTX 1050 Ti, 20 fields were changed and restored one by one this way; tCCDL
+and tCCDS were not offered because controller and firmware disagreed.

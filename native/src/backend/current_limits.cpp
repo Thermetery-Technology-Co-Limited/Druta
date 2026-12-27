@@ -858,7 +858,7 @@ bool CurrentLimits::refused_by_driver(const Words& set) const {
 
 std::string CurrentLimits::follow_refusal(std::uint32_t refused) {
     // A refused SET has been seen to hold the core clock down until the driver accepts a policy SET
-    // (experiments/titan-xp-refused-set-20261203). Re-send one other in-range mA policy's own
+    // (experiments/titan-xp-refused-set-20261203 at e0531d7). Re-send one other in-range mA policy's own
     // request: never the refused policy, never a mW policy (the board limit cannot be told apart
     // here). One attempt; it does not change the caller's result.
     const std::string hold = "a refused request can hold the clock down until the driver accepts one";

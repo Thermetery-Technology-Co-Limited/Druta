@@ -106,8 +106,7 @@ struct ResetHooks {
     void* inputs_context = nullptr;
     // The caller's static pl_* keys before the power reset (false: reading them raised).
     // After the reset the caller receives the keys updated by the selected request route.
-    // The back-fill runs after PowerLimit::set_default, where Python's runs before any write
-    // (DESIGN-TRANSPORT.md: reset all).
+    // The back-fill runs after PowerLimit::set_default, where Python's runs before any write.
     std::function<bool(StaticTriState&)> read_statics;
     std::function<bool(const StaticTriState& before, const StaticTriState& after)> backfill;
     // GPU._write_policy_limit for the live SET's compensation (set_power_limit_mw).

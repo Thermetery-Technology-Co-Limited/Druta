@@ -5,7 +5,7 @@
 // Layer 0 of the RM escape transport: gdi32's D3DKMT* exports as
 // capabilities, adapter identification by PCI address, and one raw escape.
 // Port of nvbackend.GPU._legacy_clk_gdi and _legacy_clk_escape
-// (DESIGN-TRANSPORT.md 2.2 and 3.3).
+// (docs/reference/technical.md, "Packet" and "Finding the adapter").
 //
 // Adapter handles are never cached: every escape enumerates again, matches
 // exactly one adapter by PCI slot (or verified linked route), and closes

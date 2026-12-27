@@ -1,116 +1,141 @@
-# Control
+# Controls
 
-The ordinary core and memory offsets work on the tested TITAN RTX and TITAN Xp
-with drivers **472.12 and 580.97**. Druta selects NVML or the validated NVAPI
-Pstates20 fallback through current capabilities, including an NVML setter that
-reports `NOT_SUPPORTED` despite being exported. The memory slider keeps the same true-MHz units: NVML's
-memory offset numbers are twice the corresponding NVAPI MHz values. For
-example, the TITAN RTX's NVAPI range of -1000..+3000 MHz corresponds to
-NVML -2000..+6000, or -250..+750 true MHz on its GDDR6 memory.
-See [driver compatibility and measurements](../reference/DRIVER-COMPATIBILITY.md).
+Classic shows these on the **Control** tab, Focused on **Daily tuning** and
+**Rails**. Each row shows the configured request, your staged value and the live
+reading. **Apply** writes one row; **Stock** or **Auto** gives it back to the
+driver.
 
-## Shunt-mod corrected power
+## Clock offsets
 
-`Device → Shunt mod…`. Simply type in the new effective resistance value to correct the power reading. Planned in the next release is a better per rail calibration.
+Core and memory offsets work on every supported generation. A core offset snaps
+down to the card's own clock step. Core offset and V/F curve share the same
+table in the driver, so applying one also changes the other; undo restores both.
 
-If you modify the rails with shunt resistors of different resistance, then the multipliers per
-rail need per-rail power, and the driver does not report it. Per-rail telemetry does exist on boards that carry an INA3221-class shunt
-monitor but is not yet implemented.
+Memory offsets are in true MHz. Tools that use NVML's numbers show twice the
+value.
+
+Further rows (XBAR, SYS, video, LTC, extra memory offset) are described in
+[Per-domain clocks](per-domain-clocks.md).
+
+## Power limit
+
+The slider covers the range the card reports. After Apply it shows the request
+the card returned, which can differ from what you asked for. The enforced limit
+reported by NVML, the native effective limit and the measured draw are separate
+readings.
+
+With **XOC** the slider goes up to 1999 W where the driver offers the live power
+interface. That is the range of the request. Firmware can still enforce less.
+See [Extended power requests](advanced.md#extended-power-requests).
+
+Know what your power supply, cables and connectors can carry before you raise
+power.
+
+### Power policies
+
+**Advanced > Power policies** lists the other limits in the driver's power table,
+each within its own range.
+
+- When you raise the board limit, the driver recalculates several of the others.
+  A policy you set by hand is pinned: Druta applies it again after its own
+  board-limit writes and marks it with `*`.
+- **Stock** hands a policy back to the driver. **Max all** raises the board limit
+  and every writable policy to its maximum.
+- **Policy workspace...** lets you name each channel after its connector.
+  Currents are then coloured by the average per 12 V wire. That is a division,
+  not a measurement of each wire.
+
+## Fan
+
+Set a duty, or press **Auto** to give the fan back to the driver. Undo restores
+the previous mode of each fan, not just its speed.
+
+## Voltage
+
+**Voltage boost** (0 to 100 %) unlocks the top of the normal voltage range.
+
+**NVVDD offset (mV)** is a request to the driver. The driver clips it at
+the active voltage limit. On a TITAN RTX at 1500 MHz with its original limits,
+requests up to +275 mV moved the core voltage one to one; +400 mV gave the same
+1093.75 mV as +325 mV.
+
+### Rail limits
+
+Tick **Rail limits** to change the limits themselves. For each rail Druta shows
+the fields the card reports:
+
+| Field | Meaning |
+| --- | --- |
+| Reliability (REL) | Upper limit; voltage boost adds to it |
+| Alternate reliability (ALT) | Second upper limit |
+| Overvoltage (OV) | Absolute upper limit |
+| VMIN | Floor |
+
+The lowest of the three upper limits applies. **Link reliability +
+alt-reliability** moves both together. Raising the limits alone may change nothing: the V/F curve must
+also ask for a point in the new range. With both, a TITAN RTX and a TITAN Xp went
+from 1093.75 to 1112.5 mV.
+
+Absolute values are estimates: the driver stores a signed difference, and Druta
+adds the value it read first. **Initial** returns to that first reading, which
+can already contain earlier tuning.
+
+If no rail is detected, press **Retry** beside the badge. **Copy info** collects
+the details for a bug report. Some cards report only NVVDD.
+
+MSVDD requests need **XOC**.
+
+## Voltage-limit headroom
+
+A V/F point held right at the voltage limit runs slower than the clock it shows.
+A TITAN RTX lost 15 to 28 MHz, an RTX 3070 Ti one 15 MHz step. A margin of 25 mV
+removed the loss on both.
+
+While Druta holds a point, it therefore raises the upper limits to the held
+voltage plus 25 mV and puts them back when the hold ends. **Clocks > Keep
+headroom above a held point (strongly recommended)** switches this off; the
+margin can be 6.25 to 100 mV.
+
+- The held point stays the same, but the rail can run up to the margin higher.
+- Without XOC a point up to 1200 mV can be held, with XOC up to 1500 mV. The
+  margin comes on top of that.
+- If the measured rail is above the raised limit, or another program replaces the
+  lock, the raise is removed.
+- If Druta ends while a raise is active, the next start tells you and offers to
+  restart the GPU. **Clocks > Restore raised limits now** puts them back by hand.
+- Headroom does not need the **Rail limits** box. A held point must already be
+  within the present limit.
 
 ## Max it
 
-Had enough with boring sliders to the maximum? Click "max it". It does the V/F deflatten, maxes out the voltage boost, power limit, fan, and holds at 1093mv all in one click. You click it once, and the rest is the actual part of overclocking: changing the frequency. To do it as safely as possible, it does the following in order:
+One button for the usual overclocking preparation. It sets, in this order:
 
-100% fan > maximized power limit > maximized voltage boost > VF deflatten > hold the maximum voltage point. 
-(See below for what they do)
+1. fan to maximum,
+2. power limit to the top of the normal range, or of the XOC range with XOC on
+   (never lower than what is configured),
+3. voltage boost to 100 %,
+4. a [de-flattened curve](vf-curve.md#de-flatten),
+5. a hold on the highest usable voltage point, with headroom.
 
-If you undo here, it undoes the four changes but *not* the hold because the hold is a
-driver state, not a profile value, so `Undo last write` still leaves the card pinned. 
+Hover over the button to see the targets for your card. If the voltage limit is
+below the chosen point, Druta uses the highest point under the limit and says so
+in the log. What remains is finding a stable clock offset.
 
-While that hold lasts, Druta also raises the voltage limits to the held
-point plus 25 mV, so the point does not sit on the voltage ceiling (see
-"Voltage-limit headroom" below). The limits go back when the hold ends.
+Undo puts back the settings; the hold is released separately with **Release
+hold** or Ctrl+H.
 
-Core and memory clock offsets, power limit, voltage boost, fan duty (with an
-Auto button that restores the curve), and the GPU clock lock. All writes sit
-behind the **Unlock controls** checkbox — untick it to make the app read-only.
+On Kepler and Maxwell the button is **Lock P0 and max fan**. It holds the top
+memory state, not the highest core clock. **Release P0** ends it; the fan stays
+as set until you press **Auto** or undo.
 
-Core offsets snap **down** onto the card's own grid before being sent, because
-they land in the same per-point V/F delta table the curve editor uses.
+## Clock locks
 
-## Voltage-limit headroom for V/F holds
+**Hold selected point** (Ctrl+H) pins the card to one point of the V/F curve.
+**Clocks > Frequency locks / legacy P0...** pins a clock range instead, on cards
+whose driver offers it. The offered steps come from the card's clock table; its
+top entry is not the boost ceiling.
 
-A V/F point held on the effective voltage ceiling runs below the clock it
-shows, and GPU-Z and Druta's header both show the programmed clock, so nobody
-sees it. One TITAN RTX lost 15-28 MHz depending on the held point, and one RTX
-3070 Ti lost one 15 MHz step. 25 mV of headroom removed the loss on both.
-
-**Clocks > Keep headroom above a held point (strongly recommended)** is on by
-default. While a hold (Ctrl+H or Max it) is in force, Druta raises
-reliability, alt-reliability and overvoltage to the held voltage + margin and
-puts them back when the hold ends.
-
-- 25 mV is a fixed safe margin for every card, not tuned per card or
-  generation. You can change it (6.25-100 mV).
-- This is the one rail-limit write that does not need the **Rail limits**
-  box: it only ever raises those three terms, to exactly the held point +
-  margin, for as long as the hold lasts. Untick Keep headroom to stop it.
-- The 1200 mV normal limit (1500 mV with XOC) applies to the held voltage;
-  temporary headroom can exceed it by the selected margin. With the default
-  25 mV margin and XOC off, a 1187.5 mV hold gets a 1212.5 mV ceiling and a
-  1200 mV hold gets a 1225 mV ceiling. Manual rail requests keep their existing
-  bounds. A hold above the current rail ceiling must still be enabled by
-  raising the limits yourself before automatic headroom can apply.
-- The held point's voltage stays the same, but the rail may run up to the
-  margin higher. The TITAN RTX ran up to 18.75 mV higher; the 3070 Ti ran the
-  full 25 mV higher.
-- If the live rail reads above the raised ceiling, the raise comes off. It
-  also comes off if another tool replaces the V/F lock.
-- If Druta dies during a raise, the next session says so and offers a GPU
-  device restart (PnP).
-
-## Power policies
-
-The Control tab's **Power policies** section lists every policy in the
-driver's power-policy table as a slider, bounded by the card's own range.
-
-- On the two cards measured, every board-limit write made the driver recompute
-  several of them from the board limit. A value you set here is applied
-  again after every board-limit write Druta makes, and marked `*` while the
-  card holds it.
-- **Stock** hands a policy back to the driver; **Max all** raises the board
-  limit and every writable policy to its maximum.
-- You can note each channel with its connector. Current rows on a noted cable
-  are coloured by the current per 12 V wire, and the PCIe slot as a whole.
-- Beware of your PSU's rating as you change power limit.
-
-## Voltage and why it won't fry your GPU
-
-> The NVVDD voltage offsets are *requests* and never write directly into anything low level. 
-
-| request | vcore @ boost 0% | moved | vcore @ boost 100% | moved | |
-|--------:|-----------------:|------:|-------------------:|------:|---|
-|    `+0` |           781.25 | +0.00 |             781.25 | +0.00 | |
-|  `+275` |          1056.25 | +275.00 |           1056.25 | +275.00 | 1:1, exact |
-|  `+300` |          1068.75 | +287.50 |           1081.25 | +300.00 | 0% clips here |
-|  `+325` |          1068.75 | +287.50 |           1093.75 | +312.50 | 100% clips here |
-|  `+400` |          1068.75 | +287.50 |           1093.75 | +312.50 | |
-
-Yes, I applied +400mv, and as expected, absolutely nothing bad happened. All values in mV. Clock pinned at 1500 MHz; the driver returned `ok` for every request, including `+400` (which would have been 1181.25 mV).
-
-This offset requests a change through the driver; it does not write I2C.
-The table above describes the original voltage limits. Its 1093.75 mV cap
-is a default, not an immutable ceiling: on 2026-09-06, the separate per-rail
-limit interface allowed both the TITAN RTX and TITAN Xp to report 1112.5 mV
-with a suitable V/F request. Restoring the original limits restored the lower
-live voltage in two repeated cycles on each card. The former claim here that
-this cap could not be raised was disproved by that measurement. See
-[the per-rail findings](../reference/VOLTAGE-RAILS-TITAN.md) for exact conditions and scope.
-
-The Controls page also provides **Live voltage rail requests** for REL, ALT/OP,
-OV, VMIN, VCRIT low and VCRIT high. Read the current requests, choose the rail
-and field, and enter its offset in mV. Apply changes only that request and checks
-the stored result without restarting the GPU. VCRIT readback confirms the stored
-request; its effective threshold remains unverified. A driver that returns
-success without applying a changed request is reported as a readback failure.
-Availability is checked on the selected adapter, without a driver-version list.
+While Druta holds a point you can still change board power, power policies, fan
+and memory offset. Voltage boost, core and domain offsets, voltage offsets, rail
+limits and the curve could move the held point, so they wait until you release
+it. Closing Druta releases its holds.

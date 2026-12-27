@@ -610,7 +610,7 @@ DC_API dc_status DC_CALL dc_rails_write_records(dc_gpu* handle, const dc_rails_r
     druta::backend::RailRecords in;
     if (!get_records(records, in, false)) return DC_E_ARGUMENT;
     return guarded([&]() -> dc_status {
-        // Lock order (DESIGN-TRANSPORT 3.8): the handle lock here, the hook mutex in write_records.
+        // Lock order (docs/building.md): the handle lock here, the hook mutex in write_records.
         druta::LockGuard guard(handle->gpu.lock());
         const druta::backend::RailWriteOutcome r = handle->rails.write_records(in);
         clear(out);

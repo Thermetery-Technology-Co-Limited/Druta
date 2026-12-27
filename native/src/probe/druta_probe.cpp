@@ -293,7 +293,7 @@ void report_driver_model(Report& out) {
 // The native core will patch the first bytes of whatever address GetProcAddress returns for
 // D3DKMTEscape (x64: 14-byte FF 25 absolute jump; x86: 5-byte E9 rel32). This section records, read
 // only, which module that address lives in and what the first 16 bytes are, so a report from an image
-// can show whether such an overwrite stays inside one stub (DESIGN-TRANSPORT.md section 5, 5 and 6).
+// can show whether such an overwrite stays inside one stub (docs/reference/technical.md, "Capture").
 
 // The module containing an address, or "" when it cannot be named. GetModuleHandleExW does not exist
 // on XP RTM, so it is resolved at run time; the refcount is not changed.

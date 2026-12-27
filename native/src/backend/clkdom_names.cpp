@@ -39,13 +39,13 @@ struct ScaledName {  // KEPLER_NAMES / MAXWELL_NAMES: (name, scale), always LIKE
     std::uint32_t scale;
 };
 
-// GK104/GK110 ROM and live-state correlations (experiments/kepler-gtx770-clock-crosscheck.md).
+// GK104/GK110 ROM and live-state correlations (experiments/kepler-gtx770-clock-crosscheck.md at e0531d7).
 constexpr ScaledName kKeplerNames[] = {
     {6, "DISP", 1}, {16, "XBAR2CLK", 2}, {17, "SYS2CLK", 2}, {18, "HUB", 1},
     {20, "PWR", 1}, {21, "MSD", 1},      {25, "L2C2CLK", 2},
 };
 
-// GM107's distinct P0 ROM values (experiments/maxwell-gtx745-clock-domains.md).
+// GM107's distinct P0 ROM values (experiments/maxwell-gtx745-clock-domains.md at e0531d7).
 constexpr ScaledName kMaxwellNames[] = {
     {6, "DISP", 1}, {16, "XBAR2CLK", 2}, {17, "SYS2CLK", 2}, {18, "HUB", 1}, {20, "PWR", 1},
 };

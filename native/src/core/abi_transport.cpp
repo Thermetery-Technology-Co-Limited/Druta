@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The C ABI of the RM escape transport (DESIGN-TRANSPORT.md 3.7): the gdi32
+// The C ABI of the RM escape transport (docs/reference/technical.md): the gdi32
 // capability record and the raw escape (layer 0), the hook captures and the
 // per-GPU transport cache (layers 1 and 2), and the hook's test seams.
 #include <cstring>

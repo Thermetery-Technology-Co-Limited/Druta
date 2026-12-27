@@ -28,7 +28,7 @@
 // each 100 ms wait, so a concurrent telemetry tick is not blocked for the two seconds the
 // verification may take. A caller that holds the lock around hold() (dc_gpu_lock, or the binding's
 // `with gpu._lock`) keeps it across the waits: the lock is recursive and hold() gives back only its
-// own level. That is allowed, and it is how a caller gets Python's behaviour (native/README.md).
+// own level. That is allowed, and it is how a caller gets Python's behaviour.
 #pragma once
 
 #include <cstdint>

@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The error model of the RM escape transport (DESIGN-TRANSPORT.md 3.6): what
+// The error model of the RM escape transport (docs/reference/technical.md, "Errors"): what
 // Python raises as ValueError (transient, or invalid before the driver was
 // touched) or CurrentLimitUnsupported (a fixed property of this image).
 #pragma once

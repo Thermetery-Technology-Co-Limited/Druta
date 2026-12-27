@@ -221,7 +221,7 @@ public:
 
     // Turing and Ampere are excluded from repair_derived_currents as whole generations: an extended
     // request's derived current above its maximum is documented operative headroom there
-    // (MANUAL.md, "Turing adapters can expose several understood packet layouts"), and nothing was
+    // (docs/reference/technical.md, "Client power request"), and nothing was
     // measured there for issue 103.
     bool repair_excluded_generation();
     // Run after every verified coupled (v30) live board SET, after the pin re-application, and on

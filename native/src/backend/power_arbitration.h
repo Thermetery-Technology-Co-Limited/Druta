@@ -9,7 +9,7 @@
 // packet geometry affects these extra diagnostics only; it must not remove an otherwise working
 // power control.
 //
-// Evidence: experiments/registry-overrides/vbios-fields/policy-layers-contract.json.
+// Evidence: experiments/registry-overrides/vbios-fields/policy-layers-contract.json at e0531d7.
 // Host CAB180 / GSP 1623D04 produce the common status prefix. Host 907630 / GSP 16590B4 define
 // the 0x50-byte arbitration structure. Addresses document one traced binary, never locate data or
 // select compatibility at runtime.
@@ -28,7 +28,7 @@ namespace druta::backend {
 // BIOS power-policy table versions recorded in the first INFO row byte. The RM row layout does
 // not change with them. V4 was traced; on a V3 board every arbitration vector was self-consistent
 // and integral rows' effective limits followed request x upper word
-// (ampere-ga102-kingpin-v30-policy-rows-61742-20261105.md).
+// (experiments/ampere-ga102-kingpin-v30-policy-rows-61742-20261105.md at e0531d7).
 // Scope: the V3 acceptance rests on one board's evidence. These rows are diagnostics only and are
 // never a control gate.
 inline constexpr std::uint8_t kArbitrationRowFormats[] = {0x30, 0x40};

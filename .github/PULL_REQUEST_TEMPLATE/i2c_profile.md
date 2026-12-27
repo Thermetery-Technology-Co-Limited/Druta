@@ -1,73 +1,45 @@
-<!-- For I2C evidence, discovery adapters or register recipes.
-Read i2c/CONTRIBUTING.md and i2c/PROFILES.md. Existing MP2888A/NCP4206 boards
-usually need evidence, not another board-ID entry or duplicate TOML. -->
+<!-- For I2C controllers: evidence from a board, or code for a new part.
+Read docs/reference/i2c-controllers.md first. A board with a controller that is
+already supported normally needs only the evidence sections. -->
 
 ## Contribution
 
-- [ ] Existing controller: new board/location evidence
-- [ ] New read-only recipe or discovery adapter
-- [ ] New or changed writable recipe/adapter
-- Changed files / capability:
+- [ ] Evidence for a supported controller on another board
+- [ ] New controller, telemetry only
+- [ ] New or changed controller writes
 
-## Hardware and scope
+## Hardware
 
-- Card and PCI slot:
-- Driver / VBIOS:
-- PCI device / subsystem IDs (evidence, not automatic scanner gates):
-- Controller marking / rail and how the rail was established:
-- Stock or modified; exact SMBus links or other modifications:
-- Live-tested boards versus mocked/untested configurations:
+- Card, PCI device and subsystem IDs:
+- Driver, VBIOS:
+- Controller marking, and how the rail was established:
+- Stock or modified; bus links fitted by hand:
 
-## Read-only discovery
+## Discovery
 
-- Ports / addresses surveyed:
-- Candidates shown by Druta; selection if multiple responded:
-- Identity or compatibility-fingerprint registers, raw bytes and expected fields:
-- Datasheet URL, exact part/revision/pages; other public code sources and licence:
-- Unrelated responders rejected; live or mocked evidence:
+- Port and address; other candidates and the selection made:
+- Identity registers with raw bytes:
+- Source for each register: document, revision, page:
 
-<details><summary>Survey output: python -m druta.tools.i2c_discover --slot YOUR_SLOT</summary>
+## Readings
 
-```text
-paste here
-```
-
-</details>
-
-<!-- Address acknowledgement and MP 0xBE alone are not unique model identities.
-An empty scan is a useful negative result. Discovery performs no writes. -->
-
-## Telemetry
-
-| Operating point / load | Raw register bytes | Decoded rail voltage | GPU VID / independent measurement |
-|---|---|---|---|
+| Operating point | Raw bytes | Decoded voltage | GPU reading or meter |
+| --- | --- | --- | --- |
 | | | | |
 
-- Per-command widths, encodings and scale/configuration:
-- Explanation of expected sensed-voltage versus VID differences:
+## Writes (leave out for telemetry only)
 
-## Write and restoration evidence (omit for read-only work)
+- Registers and bits written, supported range:
+- Entry bytes, complete Verify log, bytes after restoration:
+- Apply and Restore after Verify:
 
-- Documented command/field, transaction width, supported raw range:
-- Generic signed offset or adapter sequence; preservation of neighboring fields:
-- Original control bytes / entry offset or mode:
-- Full Verify log: baseline/noise, every requested step, response and threshold:
-- Restoration result and exact readback:
-- Bounded Apply and Stock/Auto results after Verify:
-- Failure/recovery tests (wrong readback, partial sequence, load failure):
-- Final hardware state:
+<!-- Verify writes to the controller. Report a failed or inconclusive result as it
+is; do not enlarge the steps to get a pass. -->
 
-<!-- Verify itself writes. Do not infer a calibrated gain/deadband from its
-first detecting step. A failed or inconclusive result stays in the report;
-do not enlarge the trial ladder solely to obtain a pass. -->
+## Checks
 
-## Software checks
-
-- [ ] Recipe changes pass `python -m unittest tests.test_profiles` (or not applicable)
-- [ ] Adapter/discovery/UI changes pass `python -m unittest discover -q` (or not applicable)
-- [ ] Discovery tests issue no writes; ordinary tests do not access real GPUs
-- [ ] Ambiguity, wrong-controller rejection and connection-bound Verify tested
-- [ ] Restore failure cannot authorize Apply; untouched MP candidates cannot reset
-- [ ] Saved-profile identity compatibility or migration documented
-- [ ] Provenance is complete; no unexplained copied measurements or TODOs
-- [ ] Hardware and mocked results are clearly distinguished
+- [ ] `ctest` passes; new code has a simulated-bus test
+- [ ] Discovery only reads; no test opens a real GPU
+- [ ] Wrong identity, failed read, wrong readback and failed restoration are tested
+- [ ] No allowlist of boards, drivers or VBIOS versions
+- [ ] Measured and simulated results are told apart

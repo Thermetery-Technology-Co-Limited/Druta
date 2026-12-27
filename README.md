@@ -26,64 +26,67 @@ Druta is an independent, unofficial tool; see
 **[Download the latest release](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases/latest)** ·
 [all versions and release notes](https://github.com/Thermetery-Technology-Co-Limited/Druta/releases)
 
-Choose **Skin → Focused** for a responsive dashboard with live readings
-and a voltage/frequency curve beside the tuning controls. The panels stack
-in smaller windows.
+Druta is one program file, `druta-ui.exe`. There is nothing to install: start it and pick
+your card. Choose **Skin → Focused** for a responsive dashboard with live readings and a
+voltage/frequency curve beside the tuning controls.
 
-Future releases use the C++ frontend. The Python frontend is deprecated.
-Python remains supported for plug-in experiment scripts.
+## System requirements
+
+- An NVIDIA card from Kepler (GTX 600) to Blackwell (RTX 50), with NVIDIA's driver
+  installed.
+- 64-bit Windows. Druta is tested on Windows 10 and 11. The build also targets Windows 7
+  SP1, Vista SP2 and XP Professional x64 SP2; for those only its imports are checked.
+- Administrator rights to change anything. Monitoring works without them.
+- For memory timings, except on Pascal, the separate program
+  [nvtune](docs/guide/timings.md#nvtune).
 
 ## Documentation
 
 | I want to… | Read |
 |---|---|
-| Install, launch and pick a card | [Running Druta](docs/guide/getting-started.md) |
+| Start Druta, pick a card, undo, report a bug | [Getting started](docs/guide/getting-started.md) |
 | Understand the readings | [Monitor](docs/guide/monitor.md) |
-| Change offsets, power, voltage and fan, or use **Max it** | [Control](docs/guide/controls.md) |
+| Change offsets, power, voltage and fan, or use **Max it** | [Controls](docs/guide/controls.md) |
 | Move XBAR, SYS or VIDEO clocks | [Per-domain clocks](docs/guide/per-domain-clocks.md) |
 | Edit the voltage/frequency curve | [V/F curve editor](docs/guide/vf-curve.md) |
-| Edit memory timings with nvtune | [Timings](docs/guide/timings.md) |
+| Edit memory timings | [Memory timings](docs/guide/timings.md) |
 | Control a voltage regulator over I2C | [I2C controllers](docs/guide/i2c.md) |
-| Save, undo or load a tune at sign-in | [Profiles and undo points](docs/guide/profiles.md) |
+| Save a tune or load it at sign-in | [Profiles](docs/guide/profiles.md) |
 | Use or share an expert tune | [Using a tune](native/ui/README.md#expert-profiles) · [Sharing yours](expert-profiles/README.md) |
-| See every feature in detail | [Manual](docs/guide/MANUAL.md) |
-| See which cards were tested | [Tested hardware](docs/validation/tested-hardware.md) |
-| Build or develop Druta | [Building and developing](docs/development/building.md) · [Windows build and validation](docs/development/HANDOFF.md) |
-
-The [documentation index](docs/README.md) also lists the technical reference,
-driver compatibility and validation reports.
+| Override firmware and driver settings, or undo that when Windows does not start | [Registry and BIOS overrides](docs/guide/registry-overrides.md) |
+| Use power feedback, power saving and diagnostics | [Advanced controls](docs/guide/advanced.md) |
+| Make a skin or a translation | [Skins](native/ui/THEMES.md) · [Translations](native/ui/TRANSLATIONS.md) |
+| See which cards and drivers were tested | [Tested hardware](docs/reference/tested-hardware.md) · [Drivers and adapters](docs/reference/driver-compatibility.md) |
+| Know how it works | [Technical reference](docs/reference/technical.md) · [I2C controllers](docs/reference/i2c-controllers.md) |
+| Build or change Druta | [Building and testing](docs/building.md) |
 
 ## Safety First: What can go wrong?
 
 On increasing order of severity:
 
 - **Benign, read-only:** all Monitor telemetry, and *reading* on the Timings
-tab. Its driver needs admin to *start*, not to read through once running. The
-induce load is an ordinary CUDA bandwidth workload — it makes the card busy for
-a few seconds and writes no register.
+tab. To bring the card to its full memory clock, Druta may run an ordinary CUDA
+bandwidth workload; it makes the card busy for a few seconds and writes no register.
 
 - **Reversible, needs admin, cleared by a reboot:** clock offsets, power limit,
 voltage boost, fan, both lock mechanisms, and every V/F curve edit. A V/F edit
 can crash the display driver and hang the machine; a reboot clears the settings
-either way. The native Pascal clock editor also lasts one driver session.
-Druta uses temporary registry records to load the edited clock table and then
-clears them.
+either way. Firmware clock tables and Pascal BIOS timings also last one driver session.
+Druta uses temporary registry records to load the edited image and then clears them.
 
 - **Persistent registry overrides, needs admin:** selected VBIOS-field and driver-policy
 changes activate after restarting the selected GPU and survive driver/Windows
 restarts. Use **Restore previous registry settings** to undo them; restarting
 Windows alone does not remove them. These overrides do not flash the physical VBIOS.
-The development branch supports qualified GR power-gating entry disables,
-including removal of all enabled entries, with exact configuration readback and
-Restore. Additional dependency transitions and broader hardware qualification retain
-their documented limits; configuration readback does not measure physical residency. See the [manual](docs/guide/MANUAL.md).
+See [Registry and BIOS overrides](docs/guide/registry-overrides.md), also for the
+recovery command.
 
 - **Can hang the machine and corrupt data held in VRAM, also cleared by a reboot:** memory timing writes.
 They are volatile — the driver reprograms these registers per clock band, so an
 edit is not expected to survive a band transition, let alone a reboot. Use
-`Restore stock` when you want a deterministic revert rather than relying on
-that. Four guards sit in front of every write; the fourth is a per-card stock
-backup keyed by the card's UUID.
+**Restore captured initial** when you want a deterministic revert rather than relying on
+that. Several checks sit in front of every write, and a backup of the card's first
+registers is kept, keyed by its UUID.
 
 - **Can hang the machine and CANNOT be cleared by a reboot**: I2C voltage misapplications. However, this can be cleared by a full and clean power cycle, as in completely discharging the GPU of power. We recommend unplugging the PSU and powering on the machine to bleed the capacitors. This clears all I2C writes. 
 
@@ -107,9 +110,8 @@ Copyright (C) 2026 Thermetery Technology Co Limited.
 
 `SPDX-License-Identifier: GPL-3.0-or-later`
 
-Third-party software, provenance and the source for binary releases are covered in
-[Licensing and provenance](docs/reference/licensing-and-provenance.md).
-Bundled licenses are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+Third-party software with its licences, provenance and the source for binary releases are
+covered in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Trademarks and affiliation
 
