@@ -2,10 +2,10 @@
 // Copyright (C) 2026 Thermetery Technology Co Limited
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Generation roles mirror GPU.CURRENT_LIMIT_GENERATION_POLICIES. Measured
-// transport layouts are generated from the shared Python catalog.
+// Generation roles mirror GPU.CURRENT_LIMIT_GENERATION_POLICIES. The measured
+// transport layouts are in power_layout_catalog.h.
 #include "backend/power_layouts.h"
-#include "backend/power_layout_catalog_generated.h"
+#include "backend/power_layout_catalog.h"
 
 namespace druta::backend {
 namespace {

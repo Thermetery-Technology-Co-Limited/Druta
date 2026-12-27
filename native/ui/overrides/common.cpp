@@ -82,7 +82,11 @@ bool is_number(const Json& value) {
 }
 
 bool same(const Json& a, const Json& b) {
-    if (a.is_number_integer() && b.is_number_integer()) return a == b;
+    if (a.is_number_integer() && b.is_number_integer()) {
+        // The library compares mixed signs by wrapping: -1 would equal 2^64 - 1.
+        const auto wide = [](const Json& n) { return n.is_number_unsigned() && n.get<std::uint64_t>() > INT64_MAX; };
+        return wide(a) == wide(b) && a == b;
+    }
     if (a.type() != b.type()) return false;
     if (a.is_array())
         return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), same);
@@ -220,7 +224,7 @@ int nvapi_call(dc_gpu* gpu, std::uint32_t interface_id, Bytes& packet) {
     dc_target target{};
     target.size = sizeof(target);
     dc_error error = new_error();
-    if (dc_gpu_target_bind(gpu, 1, &target, &error) != DC_OK) fail(error.message, fault_of(error));
+    if (dc_gpu_vbios_target_bind(gpu, &target, &error) != DC_OK) fail(error.message, fault_of(error));
     if (dc_export_address("nvapi", "nvapi_QueryInterface", &address) == DC_OK && address)
         address = reinterpret_cast<void*(DC_CALL*)(unsigned)>(address)(interface_id);
     require(address != nullptr, "A required NVAPI interface is unavailable", Fault::unsupported);
@@ -231,6 +235,24 @@ int nvapi_call(dc_gpu* gpu, std::uint32_t interface_id, Bytes& packet) {
     require(storage.intact(), "An NVAPI call exceeded its guarded allocation", Fault::malformed);
     packet.assign(storage.data(), storage.data() + packet.size());
     return status;
+}
+
+Bytes read_image(dc_gpu* gpu) {
+    GpuLock lock(gpu);
+    const auto once = [gpu] {
+        Bytes image(DC_VBIOS_IMAGE_CAPACITY);
+        std::uint32_t size = 0;
+        dc_error error = new_error();
+        if (dc_gpu_vbios_image_get(gpu, image.data(), static_cast<std::uint32_t>(image.size()), &size, &error) != DC_OK)
+            fail(error.message, fault_of(error));
+        image.resize(size);
+        return image;
+    };
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        Bytes image = once();
+        if (image == once()) return image;
+    }
+    fail("The VBIOS image changed between reads; retry when the GPU is stable", Fault::unstable);
 }
 
 void* nvml_export(const char* name) {

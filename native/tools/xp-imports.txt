@@ -1,8 +1,8 @@
 # What the Windows binaries of the native core may import, and the highest
-# Windows version their PE headers may ask for. native/tools/check_imports.py
+# Windows version their PE headers may ask for. native/tools/check_imports.cpp
 # reads every MinGW-built binary and fails the build (native/build.sh and the
 # CMake build) on any other DLL, any other function, or a higher version; see
-# its docstring for the structural checks. tests/test_native_dll_imports.py
+# its comments for the structural checks. native/tests/check_imports_test.cpp
 # runs it too.
 #
 # The basis, precisely. Microsoft publishes requirement tables for kernel32

@@ -15,7 +15,7 @@ project(drutacore LANGUAGES C CXX)
 #   * Only KERNEL32 and the system C runtime are imported. Every other Windows
 #     DLL (gdi32 D3DKMT*, setupapi, shell32, nvapi64, nvml, ...) is loaded with
 #     LoadLibrary/GetProcAddress at run time and each export is a capability.
-#   * MinGW: after every link, tools/check_imports.py limits each Windows
+#   * MinGW: after every link, tools/check_imports.cpp limits each Windows
 #     binary's imports to the allowlist in tools/xp-imports.txt (kernel32
 #     functions documented for XP by Microsoft and an export history, msvcrt
 #     functions from two secondary sources) and its PE header versions to XP's.
@@ -108,17 +108,16 @@ endif()
 # audit is a stamp-producing step of the default build, not a POST_BUILD
 # command: a failed POST_BUILD would leave the binary looking up to date, while
 # a missing stamp makes every later build run the audit again until it passes
-# (and a changed allowlist or script reruns it too).
+# (and a changed allowlist or audit reruns it too).
 function(druta_import_audit target)
   if(MINGW AND DRUTA_IMPORT_AUDIT)
     set(stamp ${CMAKE_CURRENT_BINARY_DIR}/${target}.imports-ok)
     add_custom_command(OUTPUT ${stamp}
       COMMAND ${CMAKE_COMMAND} -E remove -f ${stamp}
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_imports.py --quiet
+      COMMAND druta-check-imports --allowlist ${CMAKE_CURRENT_SOURCE_DIR}/tools/xp-imports.txt --quiet
               $<TARGET_FILE:${target}>
       COMMAND ${CMAKE_COMMAND} -E touch ${stamp}
-      DEPENDS ${target} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_imports.py
-              ${CMAKE_CURRENT_SOURCE_DIR}/tools/xp-imports.txt
+      DEPENDS ${target} druta-check-imports ${CMAKE_CURRENT_SOURCE_DIR}/tools/xp-imports.txt
       COMMENT "Auditing the imports of ${target} against tools/xp-imports.txt"
       VERBATIM)
     add_custom_target(${target}-import-audit ALL DEPENDS ${stamp})
@@ -131,12 +130,10 @@ function(druta_windows_binary target)
     druta_import_audit(${target})
   endif()
 endfunction()
-if(MINGW AND DRUTA_IMPORT_AUDIT)
-  find_package(Python3 COMPONENTS Interpreter)
-  if(NOT Python3_Interpreter_FOUND)
-    message(FATAL_ERROR "The XP import audit needs Python 3; "
-                        "install it or configure with -DDRUTA_IMPORT_AUDIT=OFF")
-  endif()
+include(cmake/host-tools.cmake)
+if(MINGW AND DRUTA_IMPORT_AUDIT AND NOT TARGET druta-check-imports)
+  message(FATAL_ERROR "The XP import audit needs a native C++17 compiler for its tool; install one, "
+                      "set DRUTA_HOST_CXX, or configure with -DDRUTA_IMPORT_AUDIT=OFF")
 endif()
 
 # ---- core (implementation, static) -------------------------------------------------------------
@@ -230,13 +227,6 @@ endif()
 
 # ---- tests (Linux and Windows hosts) -----------------------------------------------------------
 enable_testing()
-if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../src/druta/power_layout_catalog.py")
-  find_package(Python3 QUIET COMPONENTS Interpreter)
-  if(Python3_Interpreter_FOUND)
-    add_test(NAME drutacore-power-layout-catalog
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/generate_power_layouts.py --check)
-  endif()
-endif()
 add_executable(drutacore-selftest src/core/selftest.cpp)
 target_link_libraries(drutacore-selftest PRIVATE drutacore_impl)
 druta_windows_binary(drutacore-selftest)
@@ -268,6 +258,33 @@ if(DRUTA_FUZZ)
   target_compile_options(perf_decode_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
   target_link_options(perf_decode_fuzz PRIVATE -fsanitize=fuzzer,address,undefined)
 endif()
+# The tests of the core over tests/fake_driver.cpp share one executable. The
+# cases of <area>_test.cpp start with the area's first word, which selects them.
+# A cross build cannot run them, and its audit covers every binary beside them.
+if(NOT CMAKE_CROSSCOMPILING)
+  set(core_test_areas
+    client_power clkdom clocks current_limits fan hold_headroom identity power_limit rail_transport rails session transport vf)
+  add_executable(drutacore-tests tests/main.cpp tests/fake_driver.cpp)
+  target_include_directories(drutacore-tests PRIVATE tests)
+  target_link_libraries(drutacore-tests PRIVATE drutacore drutacore_impl druta_options)
+  foreach(area IN LISTS core_test_areas)
+    target_sources(drutacore-tests PRIVATE tests/${area}_test.cpp)
+    string(REPLACE "_" "-" test_name ${area})
+    string(REGEX REPLACE "_.*" "" prefix ${area})
+    add_test(NAME drutacore-${test_name} COMMAND drutacore-tests ${prefix}_)
+  endforeach()
+
+  add_executable(druta-tools-test tests/main.cpp tests/check_imports_test.cpp tests/pack_translations_test.cpp
+                 src/core/sha256.cpp)
+  target_include_directories(druta-tools-test PRIVATE tests src)
+  target_include_directories(druta-tools-test SYSTEM PRIVATE ui/vendor/json)
+  target_compile_definitions(druta-tools-test PRIVATE DRUTA_NATIVE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
+  target_link_libraries(druta-tools-test PRIVATE druta_options)
+  foreach(area imports translations)
+    add_test(NAME druta-tools-${area} COMMAND druta-tools-test ${area}_)
+  endforeach()
+endif()
+
 # Injected NVAPI packet and target checks; no driver or GPU access.
 add_executable(drutacore-clock-discovery-test tests/clock_discovery_test.cpp)
 target_include_directories(drutacore-clock-discovery-test PRIVATE include src)

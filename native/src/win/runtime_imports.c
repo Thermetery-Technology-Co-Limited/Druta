@@ -80,9 +80,9 @@
  * WHEN IT CAN BE DELETED
  * When no Windows binary built without this file imports any of the five
  * names: delete the file and its line in CMakeLists.txt, rebuild, and run
- * native/tools/check_imports.py (build.sh runs it after every MinGW build).
+ * native/tools/check_imports.cpp (build.sh runs it after every MinGW build).
  * That is the case if the toolchain's libgcc no longer uses these functions
- * or the XP requirement is dropped. If check_imports.py reports another
+ * or the XP requirement is dropped. If check_imports.cpp reports another
  * name, add it here the same way, only with a fallback that is correct.
  */
 

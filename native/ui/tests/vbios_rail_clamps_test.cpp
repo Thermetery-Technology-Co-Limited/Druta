@@ -5,10 +5,10 @@
 #undef main
 #include "pascal_clock_fixture.h"
 #include "vbios_rail_clamps.h"
-#include <fstream>
-#include <iomanip>
-#include <iostream>
+#include <cmath>
+#include <iterator>
 #include <limits>
+#include <string>
 
 namespace {
 void test_clamps() {
@@ -60,37 +60,102 @@ void test_clamps() {
     check(read(b).empty(), "a different object's bytes cannot qualify as VFE");
 }
 
-int inspect(const char* path, const char* device) {
-    std::ifstream file(path, std::ios::binary | std::ios::ate);
-    const std::streamoff size = file.tellg();
-    if (size < 0 || size > vbios_voltage_max_image_bytes) return 2;
-    std::vector<uint8_t> bytes(static_cast<size_t>(size));
-    file.seekg(0);
-    if (!file.read(reinterpret_cast<char*>(bytes.data()), size)) return 2;
-    const auto rows = inspect_vbios_rail_clamps(bytes, static_cast<uint32_t>(std::stoul(device)));
-    std::cout << '[' << std::setprecision(std::numeric_limits<float>::max_digits10);
-    auto value = [](const std::optional<float>& uv) {
-        if (uv) std::cout << *uv;
-        else std::cout << "null";
-    };
-    for (size_t i = 0; i < rows.size(); ++i) {
-        const auto& row = rows[i];
-        if (i) std::cout << ',';
-        std::cout << "{\"domain\":\"" << (row.sram ? "sram" : "logic") << "\",\"REL\":";
-        value(row.rel_uv);
-        std::cout << ",\"ALT\":";
-        value(row.alt_uv);
-        std::cout << '}';
+// GP10x tables with 11-byte rail rows. The fixture carries a VFE object of the
+// archive; without `owned`, no archive is present and the pointer alone locates it.
+struct Gp10x {
+    static constexpr size_t vfe = object_vfe, equations = vfe + 7 + 25 * 2, selectors = rail + 5 + 4;
+    static constexpr uint16_t device = 0xabcd;
+    std::vector<uint8_t> bytes = fixture(true, device);
+    explicit Gp10x(bool owned = false) {
+        if (!owned) bytes[0x2000] = bytes[0x2001] = 0;
+        const uint8_t rail_table[] = {0x10, 5, 11, 1, 0, 0, 0x35, 0x0c, 0, 0, 1, 3, 0, 2, 4, 0xff};
+        const uint8_t vfe_header[] = {0x30, 7, 25, 2, 24, 5, 200, 4};
+        std::copy(std::begin(rail_table), std::end(rail_table), bytes.begin() + rail);
+        std::fill_n(bytes.begin() + vfe, 7 + 25 * 2, uint8_t{0});
+        std::copy(std::begin(vfe_header), std::end(vfe_header), bytes.begin() + vfe);
+        bytes[vfe + 7 + 25] = 3;
+        const float rows[][4] = {{1025000, 1068750, 1100000, -781.25f}, {1075000, 1093750, 1182000, -781.25f},
+                                 {950000, 950000, 950000, 0}, {1200000, 1200000, 1200000, 0},
+                                 {650000, 650000, 650000, 0}};
+        for (size_t i = 0; i < 5; ++i) {
+            const size_t row = equations + 24 * i;
+            bytes[row] = bytes[row + 1] = 1;
+            bytes[row + 2] = 0xff;
+            for (size_t j = 0; j < 4; ++j) number(bytes, row + 3 + 4 * j, rows[i][j]);
+            number(bytes, row + 19, 0);
+            bytes[row + 23] = 0xa2;
+        }
     }
-    std::cout << "]\n";
-    return 0;
+};
+std::string bounds(const std::vector<uint8_t>& bytes, uint32_t device = Gp10x::device) {
+    std::string out;
+    const auto value = [](const std::optional<float>& uv) { return uv ? std::to_string(std::lround(*uv)) : "-"; };
+    for (const auto& row : inspect_vbios_rail_clamps(bytes, device))
+        out += (row.sram ? "sram " : "logic ") + value(row.rel_uv) + ' ' + value(row.alt_uv) + ';';
+    return out;
+}
+void test_stored_bounds() {
+    const auto expect = [](const char* name, const std::vector<uint8_t>& bytes, const char* expected) {
+        const std::string actual = bounds(bytes);
+        check(actual == expected, (std::string(name) + ": " + actual).c_str());
+    };
+    using G = Gp10x;
+    expect("one rail", G().bytes, "logic 1068750 1093750;");
+    expect("owned by the archive's VFE object", G(true).bytes, "logic 1068750 1093750;");
+    check(bounds(G().bytes, 0xabce).empty(), "tables of another device omitted");
+
+    G two;
+    two.bytes[rail + 3] = 2;
+    two.bytes[rail + 4] = 1;
+    std::copy_n(two.bytes.begin() + rail + 5, 11, two.bytes.begin() + rail + 16);
+    two.bytes[G::selectors + 11] = 1;
+    two.bytes[G::selectors + 12] = 0;
+    expect("two rails with opposite selectors", two.bytes, "logic 1068750 1093750;sram 1093750 1068750;");
+
+    G relocated;
+    relocated.bytes[G::selectors] = 4;
+    relocated.bytes[G::selectors + 1] = 3;
+    number(relocated.bytes, G::equations + 24 * 4 + 3, 950000);
+    number(relocated.bytes, G::equations + 24 * 4 + 7, 1056250);
+    number(relocated.bytes, G::equations + 24 * 3 + 3, 950000);
+    number(relocated.bytes, G::equations + 24 * 3 + 7, 1118750);
+    expect("selectors of later equations", relocated.bytes, "logic 1056250 1118750;");
+
+    const struct {
+        const char* name;
+        size_t at;
+        uint8_t value;
+        const char* expected;
+    } edits[] = {
+        {"REL output is a voltage delta", G::equations + 23, 4, "logic - 1093750;"},
+        {"REL input variable unknown", G::equations + 1, 250, "logic - 1093750;"},
+        {"ALT is chained to another equation", G::equations + 24 + 2, 0, "logic 1068750 -;"},
+        {"no ALT selector", G::selectors + 1, 0xff, "logic 1068750 -;"},
+    };
+    for (const auto& edit : edits) {
+        G one;
+        one.bytes[edit.at] = edit.value;
+        expect(edit.name, one.bytes, edit.expected);
+    }
+    G infinite;
+    number(infinite.bytes, G::equations + 24 + 15, std::numeric_limits<float>::infinity());
+    expect("ALT coefficient is not finite", infinite.bytes, "logic 1068750 -;");
+    G absent;
+    absent.bytes[G::selectors] = absent.bytes[G::selectors + 1] = 0xff;
+    expect("no selectors", absent.bytes, "");
+    G foreign(true);
+    dword(foreign.bytes, 0x2210 + 120, 0x15);
+    expect("table inside another object", foreign.bytes, "");
+    G truncated;
+    truncated.bytes.resize(G::equations + 24 * 5 - 1);
+    expect("equation table one byte short", truncated.bytes, "");
+    expect("the modern writable layout is not this one", fixture(true, G::device), "");
 }
 }
 
-int main(int argc, char** argv) {
-    if (argc == 4 && std::string(argv[1]) == "--inspect") return inspect(argv[2], argv[3]);
-    if (argc != 1) return 2;
+int main() {
     test_clamps();
+    test_stored_bounds();
     std::printf("VBIOS rail clamps: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

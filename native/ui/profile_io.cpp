@@ -137,8 +137,8 @@ ProfileJson read_profile(const std::wstring& path, std::size_t maximum_bytes) {
         if (file.handle == INVALID_HANDLE_VALUE) failure("Open profile", full_path, GetLastError());
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file.handle, &size)) failure("Read profile size", full_path, GetLastError());
-        if (size.QuadPart < 0 || size.QuadPart > static_cast<LONGLONG>(std::min(maximum_bytes, profile_max_bytes)))
-            throw std::runtime_error("Profile exceeds the " + (maximum_bytes>=profile_max_bytes?std::string("1 MiB"):std::to_string(maximum_bytes)+" byte") + " limit: '" + utf8(full_path) + "'");
+        if (size.QuadPart < 0 || size.QuadPart > static_cast<LONGLONG>(maximum_bytes))
+            throw std::runtime_error("Profile exceeds the " + (maximum_bytes==profile_max_bytes?std::string("1 MiB"):std::to_string(maximum_bytes)+" byte") + " limit: '" + utf8(full_path) + "'");
         bytes.resize(static_cast<size_t>(size.QuadPart));
         size_t offset = 0;
         while (offset < bytes.size()) {
@@ -172,7 +172,7 @@ ProfileJson read_profile(const std::wstring& path, std::size_t maximum_bytes) {
 }
 
 void write_profile(const std::wstring& path, const ProfileJson& document, ProfileWriteMode mode,
-                   const ProfileJson* expected_document) {
+                   const ProfileJson* expected_document, std::size_t maximum_bytes) {
     const auto full_path = absolute_path(path);
     std::string bytes;
     try {
@@ -180,7 +180,8 @@ void write_profile(const std::wstring& path, const ProfileJson& document, Profil
         require_finite(document);
         bytes = document.dump(2);
         bytes += '\n';
-        if (bytes.size() > profile_max_bytes) throw std::runtime_error("Profile exceeds the 1 MiB limit");
+        if (bytes.size() > maximum_bytes)
+            throw std::runtime_error("Profile exceeds the " + std::to_string(maximum_bytes / (1024 * 1024)) + " MiB limit");
     } catch (const std::exception& error) {
         throw std::runtime_error("Serialize profile '" + utf8(full_path) + "': " + error.what());
     }

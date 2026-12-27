@@ -12,7 +12,6 @@ if(NOT WIN32)
 endif()
 
 # UI requirements are deliberately separate from druta_options/core's XP audit.
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_library(druta_ui_options INTERFACE)
 target_compile_features(druta_ui_options INTERFACE cxx_std_17)
 target_include_directories(druta_ui_options INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/../include)
@@ -23,12 +22,15 @@ if(MSVC)
   set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
   target_compile_options(druta_ui_options INTERFACE /utf-8 /permissive-)
 endif()
+include(../cmake/host-tools.cmake)
+if(NOT TARGET druta-pack-translations)
+  message(FATAL_ERROR "The native UI needs a native C++17 compiler for its build tools; install one or set DRUTA_HOST_CXX")
+endif()
 
 file(GLOB translation_tables CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/translations/*.tsv")
 add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/translations.inc"
-  COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_translations.py"
-          "${CMAKE_CURRENT_BINARY_DIR}/translations.inc" ${translation_tables}
-  DEPENDS tools/build_translations.py ${translation_tables} VERBATIM)
+  COMMAND druta-pack-translations "${CMAKE_CURRENT_BINARY_DIR}/translations.inc" ${translation_tables}
+  DEPENDS druta-pack-translations ${translation_tables} VERBATIM)
 add_library(druta_ui_translations STATIC translations.cpp "${CMAKE_CURRENT_BINARY_DIR}/translations.inc")
 target_include_directories(druta_ui_translations PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(druta_ui_translations PUBLIC druta_ui_options)
@@ -124,8 +126,6 @@ add_test(NAME druta-ui-custom-skin COMMAND druta-ui-custom-skin-test "${CMAKE_CU
 add_executable(druta-ui-appearance-test tests/appearance_test.cpp)
 target_link_libraries(druta-ui-appearance-test PRIVATE druta_ui_app_actions)
 add_test(NAME druta-ui-appearance COMMAND druta-ui-appearance-test "${CMAKE_CURRENT_SOURCE_DIR}/example.druta-theme")
-add_test(NAME druta-ui-translations COMMAND ${Python3_EXECUTABLE} -m pytest -q ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_translations.py)
-set_tests_properties(druta-ui-translations PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 add_executable(druta-ui-bug-report-test tests/bug_report_test.cpp)
 target_link_libraries(druta-ui-bug-report-test PRIVATE druta_ui_app_actions)
 add_test(NAME druta-ui-bug-report COMMAND druta-ui-bug-report-test)
@@ -184,6 +184,22 @@ if(MSVC)
   else()
     target_link_options(druta-ui PRIVATE /SUBSYSTEM:WINDOWS,6.00)
   endif()
+endif()
+
+# The persistent registry and BIOS override editor.
+file(GLOB override_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/overrides/*.cpp")
+add_library(druta_ui_overrides STATIC ${override_sources})
+target_link_libraries(druta_ui_overrides PUBLIC druta_ui_options PRIVATE advapi32)
+target_include_directories(druta_ui_overrides PUBLIC ${CMAKE_CURRENT_SOURCE_DIR} PRIVATE ../src)
+if(MSVC)
+  target_compile_options(druta_ui_overrides PRIVATE /W4 /WX)
+endif()
+file(GLOB override_tests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/overrides/tests/*_test.cpp")
+if(override_tests AND TARGET drutacore)
+  add_executable(druta-ui-overrides-test ${override_tests} ../tests/main.cpp ../tests/fake_driver.cpp)
+  target_include_directories(druta-ui-overrides-test PRIVATE ../tests)
+  target_link_libraries(druta-ui-overrides-test PRIVATE druta_ui_overrides drutacore drutacore_impl)
+  add_test(NAME druta-ui-overrides COMMAND druta-ui-overrides-test)
 endif()
 
 # The shared C ABI stays the same boundary used by Python experiments.
@@ -499,10 +515,9 @@ function(druta_ui_audit binary audit report subsystem)
   endif()
   add_custom_command(OUTPUT "${stamp}" "${package_dir}/${report}.json"
     COMMAND ${CMAKE_COMMAND} -E rm -f "${stamp}"
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/audit_imports.py
-      $<TARGET_FILE:${binary}> --subsystem ${subsystem} ${profile} --report "${package_dir}/${report}.json"
+    COMMAND druta-check-imports $<TARGET_FILE:${binary}> --subsystem ${subsystem} ${profile} --report "${package_dir}/${report}.json"
     COMMAND ${CMAKE_COMMAND} -E touch "${stamp}"
-    DEPENDS ${binary} tools/audit_imports.py ../tools/check_imports.py ${maps} VERBATIM)
+    DEPENDS ${binary} druta-check-imports ${maps} VERBATIM)
   add_custom_target(${audit} ALL DEPENDS "${stamp}" "${package_dir}/${report}.json")
 endfunction()
 druta_ui_audit(druta-ui druta-ui-import-audit imports gui)
@@ -520,14 +535,5 @@ if(DRUTA_LEGACY_X64)
     DEPENDS druta-ui-import-audit druta-ui-cuda-import-audit druta-core-legacy-import-audit druta-probe-legacy-import-audit
     WORKING_DIRECTORY "${package_dir}" VERBATIM)
 endif()
-add_test(NAME druta-ui-import-policy
-  COMMAND ${Python3_EXECUTABLE} -m pytest -q ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_audit_imports.py)
-set_tests_properties(druta-ui-import-policy PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-
-add_test(NAME druta-ui-vbios-clamp-parity
-  COMMAND ${CMAKE_COMMAND} -E env "DRUTA_TEST_CLAMP_READER=$<TARGET_FILE:druta-ui-vbios_rail_clamps-test>"
-    ${Python3_EXECUTABLE} -m pytest -q tests/test_pascal_voltage_inventory.py -k stored_bound_replay)
-set_tests_properties(druta-ui-vbios-clamp-parity PROPERTIES WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/../..)
-
 add_executable(druta-ui-saving-read-check tools/saving_read_check.cpp)
 target_link_libraries(druta-ui-saving-read-check PRIVATE druta_ui_session)

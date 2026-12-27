@@ -11,6 +11,7 @@
 #pragma once
 
 #include <drutacore/drutacore.h>
+#include <drutacore/vbios_image.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +82,7 @@ private:
     dc_gpu* gpu_;
 };
 
+// Of Pascal and newer, the generations the RM readers understand:
 // {"slot", "architecture", "device_id", "subsystem_id"} of the freshly bound NVAPI/NVML pair.
 Json binding(dc_gpu* gpu);
 
@@ -92,8 +94,11 @@ Bytes rm_get(dc_gpu* gpu, const Json& identity, std::uint32_t command, std::size
              const Bytes* request = nullptr);
 
 // One NVAPI call status(handle, packet) on a guarded copy of packet, updated in
-// place. Throws unsupported when the interface is absent; returns its status.
+// place, for any generation. Throws unsupported when the interface is absent; returns its status.
 int nvapi_call(dc_gpu* gpu, std::uint32_t interface_id, Bytes& packet);
+
+// The running VBIOS image: two equal reads, tried three times. Throws Error.
+Bytes read_image(dc_gpu* gpu);
 
 // An NVML export of the loaded library, or null.
 void* nvml_export(const char* name);

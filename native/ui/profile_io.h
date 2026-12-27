@@ -10,7 +10,7 @@ using ProfileJson = nlohmann::json;
 inline constexpr std::size_t profile_max_bytes = 1024 * 1024;
 
 // Explicit paths only; these functions never select or apply a profile.
-// Read/write UTF-8 JSON objects, limited to 1 MiB. Read rejects duplicate keys.
+// Read/write UTF-8 JSON objects, limited to 1 MiB unless the caller says otherwise. Read rejects duplicate keys.
 // Schema, adapter identity and tuning validation belong to the caller.
 // Failures throw std::runtime_error with operation/path information.
 ProfileJson read_profile(const std::wstring& path, std::size_t maximum_bytes = profile_max_bytes);
@@ -20,5 +20,5 @@ ProfileJson read_profile(const std::wstring& path, std::size_t maximum_bytes = p
 enum class ProfileWriteMode { replace_or_create, create_only, update_only };
 void write_profile(const std::wstring& path, const ProfileJson& document,
                    ProfileWriteMode mode = ProfileWriteMode::replace_or_create,
-                   const ProfileJson* expected_document = nullptr);
+                   const ProfileJson* expected_document = nullptr, std::size_t maximum_bytes = profile_max_bytes);
 }

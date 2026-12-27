@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Build the native core for every configuration a Linux host can produce:
-#   linux         the Linux library the Python test suite loads through ctypes
+#   linux         the Linux library and its tests
 #   linux-asan    the same with AddressSanitizer/UBSan for the C++ self-test
 #   mingw-x86_64  drutacore.dll + druta-probe.exe for 64-bit Windows, targeting XP x64 SP2 .. 11
 #   mingw-i686    the same for 32-bit Windows, targeting XP SP3 .. 11 (and WOW64 on 64-bit)
-# After each MinGW build, tools/check_imports.py reads every Windows binary
+# After each MinGW build, tools/check_imports.cpp, compiled for this host by the
+# CMake build (it needs a native C++17 compiler), reads every Windows binary
 # (the PE headers and import directory, without external tools) and fails the
 # build on any DLL or function not in tools/xp-imports.txt for that machine
 # (kernel32.dll and msvcrt.dll alike), on header versions above XP's (5.1 for
@@ -35,7 +36,7 @@ for config in "${configs[@]}"; do
     (cd "$build" && ctest --output-on-failure)
     continue
   fi
-  python3 "$here/tools/check_imports.py" --quiet "$build"
+  "$build/host-tools/check-imports" --allowlist "$here/tools/xp-imports.txt" --quiet "$build"
   if command -v wine >/dev/null 2>&1; then
     # Wine has no NVIDIA driver: this only proves the binaries start and report.
     WINEDEBUG=-all timeout 300 wine "$build/drutacore-selftest.exe"

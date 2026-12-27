@@ -4,7 +4,7 @@
 // port. ROM format research adapted there from Vix Editor (panchovix, GPL-3.0-or-later).
 #include "power_relationships.h"
 #include "vbios_rom_reader.h"
-#include "backend/power_layout_catalog_generated.h"
+#include "backend/power_layout_catalog.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
