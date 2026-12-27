@@ -81,6 +81,7 @@ std::array<RailRow, DC_RAILS_COUNT> RailControls::read(std::optional<double>* nv
         auto& dest = last_[rail];
         if (dest.type && *dest.type != row.type) dest = {};
         dest.type = row.type;
+        dest.boost_mv = std::isfinite(row.boost_mv) ? row.boost_mv : 0;
         std::int32_t first[4]{};
         bool has_initial = initial(api_, gpu_, rail, first);
         if (has_initial && !initial_type_[rail]) initial_type_[rail] = row.type;

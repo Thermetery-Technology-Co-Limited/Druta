@@ -94,6 +94,14 @@ TEST(clocks_curve_reads_that_fail_do_not_cost_the_shape) {
         CHECK(out.ok && bench.curve.deltas[100] == 105000 && bench.curve.deltas[99] == 60000);
     }
     CHECK(reads >= 3);
+    // Maxwell exports the curve interfaces but has no curve, so nothing is said about one.
+    {
+        Bench bench;
+        bench.card.set_nvml_architecture(3);
+        bench.curve.get_status = -1;
+        const dc_outcome out = offset(bench.card.open(), 2, 100);
+        CHECK(out.ok && words(out).find("curve") == std::string::npos);
+    }
     // A curve that never answers is not passed over in silence.
     Bench bench;
     bench.curve.get_status = -1;

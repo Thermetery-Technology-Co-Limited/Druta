@@ -661,6 +661,21 @@ TEST_NOINLINE void scoped_client_tests(const CoreApi& rail_api, const wchar_t* d
     CHECK(initial_low_rail.value==700 && initial_low_rail.low==-320000 && initial_low_rail.high==300000 && initial_low_rail.fresh);
     CHECK(rail_set_calls==bounds_writes);
     override_rail_initial=false; rail_initial_override=0; raw_limits[1][2]=700;
+    // The ceiling the user's own NVVDD requests allow: the lowest of the three limits, the boost added to
+    // reliability, and without what a hold raised.
+    {
+        const auto saved=std::array<int,3>{raw_limits[0][0],raw_limits[0][1],raw_limits[0][2]};
+        auto ceiling_api=rail_api;
+        ceiling_api.rails.limits=[](dc_gpu* gpu,dc_rails_limit_set* out)->dc_status { const auto status=rail_limits(gpu,out); out->rails[0].boost_mv=8; return status; };
+        ceiling_api.rails.hold=[](dc_gpu* gpu,dc_rails_hold_record* out)->dc_status { const auto status=rail_hold(gpu,out);
+            if (out->present) { out->has_written[1]=out->has_prior[1]=1; out->written_uv[1]=90000; out->prior_uv[1]=50000; } return status; };
+        auto client=create_core_backend_for_test(ceiling_api); CHECK(client->open("0000:02:00.0",error));
+        const auto ceiling=[&]{ const auto live=client->read(true); CHECK(live.nvvdd_ceiling.has_value()); return live.nvvdd_ceiling.value_or(VoltageCeiling{}).mv; };
+        raw_limits[0][0]=100000; raw_limits[0][1]=120000; raw_limits[0][2]=150000; CHECK(std::abs(ceiling()-(rail_base+108))<1e-6);
+        raw_limits[0][1]=90000; CHECK(std::abs(ceiling()-(rail_base+90))<1e-6);
+        rail_held=0; CHECK(std::abs(ceiling()-(rail_base+50))<1e-6); rail_held=-1;
+        for (int i=0;i<3;++i) raw_limits[0][i]=saved[i];
+    }
 }
 void adaptive_max_tests(CoreApi actions, Command max_cmd, const Command& undo);
 namespace hold_gate_suite {

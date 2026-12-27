@@ -109,6 +109,7 @@ Voltage	Tensão	电压	電壓
 Temperature	Temperatura	温度	溫度
 Board power	Potência da placa	整卡功耗	整卡功耗
 Fan	Ventoinha	风扇	風扇
+V/F voltage cap raised %.2f -> %.2f mV, following the NVVDD ceiling at %.0f mV	Limite de tensão V/F aumentado %.2f -> %.2f mV, seguindo o teto NVVDD de %.0f mV	V/F 电压上限已提高 %.2f -> %.2f mV，跟随 NVVDD 上限 %.0f mV	V/F 電壓上限已提高 %.2f -> %.2f mV，跟隨 NVVDD 上限 %.0f mV
 Curve read unavailable	Leitura da curva indisponível	无法读取曲线	無法讀取曲線
 Current configured power request is unverified: readback unavailable.	Não foi possível confirmar o pedido atual de potência. Leitura indisponível.	无法回读，当前功耗请求未经验证。	無法讀回，目前功耗請求未經驗證。
  Slider shows last verified\s	 O controle mostra o último valor verificado de\s	 滑块显示上次验证值\s	 滑桿顯示上次驗證值\s

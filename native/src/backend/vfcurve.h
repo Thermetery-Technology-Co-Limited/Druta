@@ -75,7 +75,7 @@ public:
     Outcome apply_vf_deltas(const std::vector<std::pair<std::int64_t, std::int64_t>>& deltas);
     Outcome reset_vf_curve();
     std::optional<DeltaSnapshot> vf_delta_snapshot();
-    bool vf_curve_offered();  // applicable here, and the driver has both read interfaces
+    bool vf_curve_offered();  // a generation with a curve, and the driver has both read interfaces
     // rephase_deltas: every delta onto ONE phase of this card's grid (physical step x freq_div),
     // off-phase deltas rounded DOWN to the common phase and written in one apply_vf_deltas.
     // clock_step_khz is the card's physical grid (Clocks::clock_step_khz); it is asked once,

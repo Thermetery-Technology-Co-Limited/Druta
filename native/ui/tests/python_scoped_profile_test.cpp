@@ -15,7 +15,9 @@ int main(){
  rejects([&]{import_python_rail_profile(rails,live,{r.key},true);}); // preview and capture allowed with gate off
  rejects([&]{import_python_rail_profile(rails,live);}); // selected missing VMIN, not unrelated rail 0
  live.entries[0].writable=true;CHECK(plan_scoped_profile(native,live).steps.size()==1);
- auto changed=live;changed.entries[0].binding+="changed";rejects([&]{plan_scoped_profile(native,changed);});
+ auto changed=live;changed.entries[0].binding="rail:1:0:type:other:base:843.25";rejects([&]{plan_scoped_profile(native,changed);});
+ // The base is estimated anew in each session; the request is a difference from it.
+ changed.entries[0].binding="rail:1:0:type:alternate:base:841.5";CHECK(plan_scoped_profile(native,changed).steps.at(0).command.expected_binding==changed.entries[0].binding);
  auto bad=rails;bad["rail_limits"]["1"]["reliability"]=1.5;rejects([&]{parse_python_rail_profile(bad);});bad=rails;bad["rail_limits"]["1"]["reliability"]=true;rejects([&]{parse_python_rail_profile(bad);});
  bad=rails;bad["rail_limits"]["01"]=bad["rail_limits"]["1"];rejects([&]{parse_python_rail_profile(bad);});bad=rails;bad["device"]["uuid"]="GPU-foreign";rejects([&]{import_python_rail_profile(bad,live,{r.key});});
  bad=rails;bad["device"]["driver"]="unlisted driver";CHECK(import_python_rail_profile(bad,live,{r.key})["entries"][0]["value"]==-12000);

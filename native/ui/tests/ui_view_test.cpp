@@ -2699,6 +2699,20 @@ dc_status DC_CALL classic_hard(const dc_vf_point* p, size_t count, const dc_vfp_
     out->has_band=1; out->n_flat=1; out->floor_mv=900; out->target_mhz=1905; out->park_idx=1; out->park_mv=900; out->park_mhz=1905;
     out->parks_at_floor=1; return status;
 }
+void cap_follows_raised_limits() {
+    for (const auto presentation : {Presentation::classic, Presentation::focused}) {
+        ViewState state; state.preview=false; state.page=Page::curve; state.presentation=presentation;
+        const auto show=[&](double mv,std::int64_t request,uint64_t generation=1) {
+            auto live=snapshot(); live->generation=generation; live->data.nvvdd_ceiling=VoltageCeiling{mv,{request,request,0}}; state.live=live; frame(state,1600,1200,false); };
+        show(1081,0); const double start=state.curve_cap_mv;
+        check(start>=1093.75,"A ceiling below the cap leaves it alone");
+        show(1152,60000); check(near(state.curve_cap_mv,1150),"The cap follows a raised limit, down to the voltage grid");
+        check(!state.classic_log_lines.empty() && state.classic_log_lines.back().text.find("1150.00")!=std::string::npos,"The change is logged");
+        state.curve_cap_mv=900; show(1158,60000); check(near(state.curve_cap_mv,900),"A cap lowered on purpose stays while the requests do");
+        show(1081,0); check(near(state.curve_cap_mv,900),"Lowered limits do not move the cap");
+        show(1200,120000); check(near(state.curve_cap_mv,1200),"The next raise moves it again");
+    }
+}
 void classic_plan_buttons() {
     ViewState state; state.preview=false; state.page=Page::curve; state.presentation=Presentation::classic;
     auto live=snapshot(); live->data.curve_model_max_rise_khz=45000; live->data.curve_writable=true; state.live=live;
@@ -3281,6 +3295,7 @@ int main() {
     i2c_panel_wiring(Presentation::classic);
     curve_profile_menu();
     hard_de_flatten_ui();
+    cap_follows_raised_limits();
     classic_plan_buttons();
     hold_shortcut();
     editor_headroom_margin_entry(Presentation::focused);

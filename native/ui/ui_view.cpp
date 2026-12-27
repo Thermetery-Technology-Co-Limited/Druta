@@ -674,6 +674,25 @@ bool profile_rereads_curve(const ProfileJson& document) {
     return false;
 }
 
+// Python sync_vcap_to_ceiling: De-flatten and Max it plan up to the cap, so it follows NVVDD limits
+// the user raised. It only ever rises, and only when those requests raise the ceiling: a cap lowered on purpose stays.
+void follow_voltage_ceiling(ViewState& state) {
+    const auto& snapshot = *state.live;
+    const auto& ceiling = snapshot.data.nvvdd_ceiling;
+    if (!ceiling || !snapshot.data.connected || snapshot.opening) return;
+    const bool known = state.ceiling_generation == snapshot.generation;
+    if (known && state.ceiling_requested_uv == ceiling->requested_uv) return;
+    const bool lower = known && ceiling->mv <= state.ceiling_mv;
+    state.ceiling_generation = snapshot.generation; state.ceiling_requested_uv = ceiling->requested_uv; state.ceiling_mv = ceiling->mv;
+    if (lower) return;
+    const double raised = curve_snap_mv(ceiling->mv, curve_cap_min_mv, curve_cap_max_mv);
+    if (raised <= state.curve_cap_mv + 1e-6) return;
+    char text[256]{};
+    std::snprintf(text, sizeof(text), tr("V/F voltage cap raised %.2f -> %.2f mV, following the NVVDD ceiling at %.0f mV"), state.curve_cap_mv, raised, ceiling->mv);
+    state.curve_cap_mv = raised;
+    classic_log_line(state, text, true);
+}
+
 void observe_curve(ViewState& state) {
     if (!state.live) return;
     const auto& snapshot = *state.live;
@@ -684,6 +703,7 @@ void observe_curve(ViewState& state) {
         state.curve_cap_mv = curve_cap_default_mv; state.curve_floor_mv = curve_ramp_floor_default_mv;
         state.hard_floor_mv = curve_hard_floor_default_mv; state.classic_curve_presets_applied = true;
     }
+    follow_voltage_ceiling(state);
     // 1.9.1 logs the backend status once the adapter is open, before its first curve read.
     const auto& identity = snapshot.data.identity;
     if (snapshot.generation && state.classic_backend_logged_generation != snapshot.generation && !snapshot.opening

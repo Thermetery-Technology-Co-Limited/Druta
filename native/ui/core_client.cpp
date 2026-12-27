@@ -1817,6 +1817,22 @@ class Client final : public IBackend {
             updated.push_back(std::move(c));
         }
         last_.rail_controls = std::move(updated);
+        last_.nvvdd_ceiling.reset();
+        if (hold_known && rows[0].type) {
+            const auto own = hold.present ? std::optional<HeadroomRaise>(headroom_raise(hold)) : std::nullopt;
+            const auto marker = tuning_ ? tuning_->state().marker : HeadroomMarkerStatus{};
+            VoltageCeiling ceiling; ceiling.mv = DC_RAILS_LIMIT_XOC_MAX_MV; bool complete = true;
+            for (uint32_t field = 0; field < 3; ++field) {
+                const auto& f = rows[0].fields[field];
+                if (!f.established || f.stale || !f.requested_uv || !f.estimated_base_mv) { complete = false; break; }
+                auto uv = std::int64_t{*f.requested_uv};
+                if (own) uv = own->without(0, field, uv);
+                if (const auto* raise = marker.outside()) uv = raise->without(0, field, uv);
+                ceiling.requested_uv[field] = uv;
+                ceiling.mv = std::min(ceiling.mv, *f.estimated_base_mv + uv / 1000.0 + (field == 0 ? rows[0].boost_mv : 0.0));
+            }
+            if (complete) last_.nvvdd_ceiling = ceiling;
+        }
         dc_rails_caches cache{};
         cache.size = sizeof(cache);
         if (api_.voltage_evidence.caches && api_.voltage_evidence.caches(gpu_, &cache) == DC_OK)

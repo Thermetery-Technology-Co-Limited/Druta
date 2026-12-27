@@ -98,6 +98,8 @@ ProfileJson capture_scoped_profile(const ScopedSnapshot& current,const std::vect
     }
     return {{"format","druta-native-scoped"},{"version",1},{"target",{{"uuid",current.target.uuid},{"slot",current.target.slot}}},{"entries",std::move(entries)}};
 }
+// "rail:<rail>:<field>:<type>:<base bits>" without the base.
+static std::string rail_control(const std::string& binding){const auto end=binding.rfind(':');return end==std::string::npos?binding:binding.substr(0,end);}
 ScopedPlan plan_scoped_profile(const ProfileJson& doc,const ScopedSnapshot& current,bool require_writable){
     target(current.target);
     if(!keys(doc,{"format","version","target","entries"})||doc["format"]!="druta-native-scoped"||
@@ -114,15 +116,18 @@ ScopedPlan plan_scoped_profile(const ProfileJson& doc,const ScopedSnapshot& curr
         const auto binding=e["binding"].get<std::string>(),unit=e["unit"].get<std::string>();
         string_value(binding,4096,"saved binding");const auto value=integer(e["value"]);unit_value(key,unit,value);
         const auto& live=selected(current,key,require_writable);
-        if(binding!=live.binding||unit!=live.unit)refuse(name(key)+": binding/reference/geometry or units changed");
+        // A rail binding ends with the base voltage estimated in the session that saved it. The saved
+        // request is a difference and the bounds above come from the base of this session.
+        const bool same_control=key.kind==ScopedKey::Kind::rail?rail_control(binding)==rail_control(live.binding):binding==live.binding;
+        if(!same_control||unit!=live.unit)refuse(name(key)+": binding/reference/geometry or units changed");
         const bool board_noop=key.kind==ScopedKey::Kind::board&&value==live.value;
         if(!board_noop&&(value<live.low||value>live.high))refuse(name(key)+": saved request outside current bounds");
         if(key.kind==ScopedKey::Kind::board&&!board_noop&&(live.value<live.low||live.value>live.high))
             refuse(name(key)+": current request is outside restorable bounds");
-        ScopedStep step;step.key=key;step.before=live.value;step.value=value;step.unit=unit;step.binding=binding;
+        ScopedStep step;step.key=key;step.before=live.value;step.value=value;step.unit=unit;step.binding=live.binding;
         step.writable=live.writable;
         step.changed=live.value!=value||(key.kind==ScopedKey::Kind::policy&&live.pin_value!=value);
-        step.command.operation=Command::Operation::apply;step.command.value=static_cast<double>(value)/1000.0;step.command.expected_binding=binding;
+        step.command.operation=Command::Operation::apply;step.command.value=static_cast<double>(value)/1000.0;step.command.expected_binding=live.binding;
         if(key.kind==ScopedKey::Kind::rail)step.command.rail=RailId{key.rail,key.field};
         else if(key.kind==ScopedKey::Kind::policy)step.command.power_policy=key.policy;
         else {step.command.control=ControlId::power;board_selected=true;}

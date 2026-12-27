@@ -40,6 +40,7 @@ struct RailReadout {
 };
 struct RailRow {
     std::optional<std::int32_t> type;
+    double boost_mv = 0; // the limits read's boost contribution; 0 when the driver did not report it
     std::array<RailField, DC_RAILS_LIMIT_FIELDS> fields{};
 };
 struct RailUndo {

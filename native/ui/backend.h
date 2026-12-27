@@ -87,6 +87,12 @@ struct RailPartnerRequest {
     std::string expected_binding;
     std::optional<int64_t> expected_request_raw;
 };
+// The estimated NVVDD ceiling the user's own requests allow (Python rail_ceiling_mv of
+// user_rail_limits): a limit raised for a hold, here or in another window, is taken out.
+struct VoltageCeiling {
+    double mv = 0;
+    std::array<std::int64_t, 3> requested_uv{}; // reliability, alt reliability, overvoltage
+};
 struct PowerPolicy { uint32_t id = 0; std::string label; bool named_current = false; bool core_current = false; ControlState state; std::string binding; std::optional<uint32_t> channel,policy_type; std::optional<double> observed_amps; std::optional<double> limit_amps; /* effective policy limit (Python limit_ma) */
     std::optional<double> observed_watts, limit_watts; /* the same reading and effective limit of a milliwatt row */
     std::optional<double> pinned; /* this session's pin of the request (Python row["pinned"]), in the row's unit */ };
@@ -184,6 +190,7 @@ struct LiveData {
     std::vector<AdvancedControl> advanced_controls;
     std::vector<PowerPolicy> power_policies;
     std::vector<RailControl> rail_controls;
+    std::optional<VoltageCeiling> nvvdd_ceiling;
     std::optional<dc_rails_caches> rail_getter_cache;
     std::array<uint32_t, DC_RAILS_COUNT> rail_writer_evidence{};
     bool rail_mode_known = false, rail_mode_enabled = false;

@@ -70,8 +70,11 @@ bool VfCurve::vf_curve_applicable() {
 }
 
 bool VfCurve::vf_curve_offered() {
+    // Maxwell exports the interfaces for the newer cards in the PC but has no curve of its own.
+    constexpr std::uint32_t kArchMaxwell = 3;
+    const auto arch = telemetry_.arch();
     Nvapi& a = gpu_.nvapi;
-    return vf_curve_applicable() && a.ok && a.interface(VfpCurveGet) && a.interface(BoostTableGet);
+    return !(arch && *arch <= kArchMaxwell) && a.ok && a.interface(VfpCurveGet) && a.interface(BoostTableGet);
 }
 
 std::string VfCurve::curve_error(const VfpCurve& cv, std::uint32_t n) {

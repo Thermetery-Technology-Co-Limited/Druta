@@ -212,6 +212,9 @@ struct ViewState {
     uint64_t observed_curve_revision = 0;
     uint64_t acknowledged_curve_action = 0;
     uint64_t observed_curve_generation = 0;
+    uint64_t ceiling_generation = 0;
+    double ceiling_mv = 0;
+    std::array<std::int64_t, 3> ceiling_requested_uv{};
     bool curve_observation_initialized = false;
     bool observed_curve_stale = true;
     uint32_t selected_curve_point = 0;
