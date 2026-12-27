@@ -261,7 +261,8 @@ bool comparable(const ClockEffectResult& r, const std::string& key) {
 struct Signature {
     std::set<std::string> groups, independent_groups, programmed_groups;
     std::map<std::string,double> moving;
-    bool coherent=true, anchors=true;
+    std::map<std::string,std::string> group_of;  // moving counter -> group
+    bool coherent=true, anchors=true, fell=false, rose=false;
 };
 Signature interpret(ClockEffectResult& r) {
     Signature sig;
@@ -284,9 +285,11 @@ Signature interpret(ClockEffectResult& r) {
             auto group = aliases.find(key);
             const auto id = group == aliases.end() ? key : group->second;
             sig.moving[key]=change.delta_khz;
+            sig.group_of[key]=id;
             if (change.independent || (starts(key,"private.") && key.back()=='A')) {
                 sig.groups.insert(id);
-                if (change.delta_khz>=-2000.0) sig.coherent=false;
+                (change.delta_khz<0 ? sig.fell : sig.rose)=true;
+                if (std::abs(change.delta_khz)<=2000.0) sig.coherent=false;
             }
             if (starts(key,"private.") && key.back()=='A') sig.programmed_groups.insert(id);
             if (change.independent) {
@@ -302,6 +305,9 @@ Signature interpret(ClockEffectResult& r) {
         }
         r.changes.push_back(std::move(change));
     }
+    // A lower request can raise clocks: on an RTX 5090 the XBAR request left XBAR at its ratio to the core clock and
+    // SYS, VIDEO and one more clock rose together. Clocks moving both ways at once stay unexplained.
+    if (sig.fell && sig.rose) sig.coherent=false;
     for (const auto* key:{"nvml.graphics","nvml.memory"}) {
         Range x{}, y{}, z{};
         if (!range(r.phases[0],key,x) || !range(r.phases[1],key,y) || !range(r.phases[2],key,z)) {
@@ -324,6 +330,8 @@ Signature interpret(ClockEffectResult& r) {
         r.message = "No independently reported clock moved reproducibly and returned at P0";
     } else if (!sig.coherent) {
         r.message = "Independent clock response disagrees with the requested direction or programmed movement";
+    } else if (sig.rose) {
+        r.message = "Clocks rose while the request was lowered; the response needs a second trial";
     } else if (sig.groups.size()>1) {
         r.message = "Multiple clock groups moved; unique attribution is ambiguous";
     } else {
@@ -419,7 +427,7 @@ ClockEffectResult verify_clock_effect(const ClockEffectApi& a, dc_gpu* gpu, cons
             return interpret(cycle_result);
         };
         const auto first = cycle(r);
-        if (first.groups.size()>1 && !first.independent_groups.empty() && first.coherent && first.anchors) {
+        if ((first.groups.size()>1 || first.rose) && !first.independent_groups.empty() && first.coherent && first.anchors) {
             ClockEffectResult second;
             Signature repeat;
             std::exception_ptr failure;
@@ -430,20 +438,27 @@ ClockEffectResult verify_clock_effect(const ClockEffectApi& a, dc_gpu* gpu, cons
             if (failure) std::rethrow_exception(failure);
             // Compare raw B responses too. B may closely track the programmed
             // value in one trial and demonstrate independence in the other.
+            // A noisy B can miss its window in one trial; its group must then
+            // still show another counter that moved alike in both.
             bool same = repeat.coherent && repeat.anchors && repeat.groups==first.groups &&
-                !repeat.independent_groups.empty();
+                !repeat.independent_groups.empty() && repeat.rose==first.rose;
+            std::set<std::string> matched;
             for (const auto& [key, delta] : first.moving) {
                 const auto it = repeat.moving.find(key);
-                same = same && it!=repeat.moving.end() &&
-                    std::abs(it->second-delta)<=std::max(4000.0,0.25*std::abs(delta));
+                if (it==repeat.moving.end()) continue;
+                same = same && std::abs(it->second-delta)<=std::max(4000.0,0.25*std::abs(delta));
+                matched.insert(first.group_of.at(key));
             }
-            same = same && first.moving.size()==repeat.moving.size();
+            same = same && std::includes(matched.begin(),matched.end(),first.groups.begin(),first.groups.end());
             if (same) {
-                r.verified=r.coupled=true;
+                r.verified=true;
+                r.coupled=first.groups.size()>1;
+                r.opposite=first.rose;
                 auto physical=first.independent_groups;
                 physical.insert(repeat.independent_groups.begin(),repeat.independent_groups.end());
                 r.physical_groups.assign(physical.begin(),physical.end());
-                r.message="Two restored P0 trials verified a coupled response. Independent clock readings:";
+                r.message=first.rose ? "Two restored P0 trials agree: a lower request raised these clocks. Independent clock readings:" :
+                    "Two restored P0 trials verified a coupled response. Independent clock readings:";
                 for (const auto& group:r.physical_groups) r.message+=" "+group;
                 if (!r.programmed_groups.empty()) {
                     r.message+=". Programmed clocks:";

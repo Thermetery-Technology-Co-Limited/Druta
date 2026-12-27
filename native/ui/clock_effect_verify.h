@@ -51,6 +51,7 @@ struct ClockEffectResult {
     std::array<std::vector<ClockEffectSample>, 3> phases; // baseline, test, restored
     std::vector<ClockEffectChange> changes;
     bool coupled{};
+    bool opposite{};  // the clocks rose while the request was lowered
     std::vector<std::string> affected_groups;
     std::vector<std::string> physical_groups, programmed_groups;
     std::array<std::vector<ClockEffectSample>, 2> transitions, confirmation_transitions;

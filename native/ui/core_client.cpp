@@ -1717,6 +1717,7 @@ class Client final : public IBackend {
                 record->second.observed += group;
             }
             if (record->second.verified && check.coupled) record->second.observed += " (coupled)";
+            if (record->second.verified && check.opposite) record->second.observed += " (opposite direction)";
             if (record->second.verified && !check.coupled) {
                 for (uint32_t domain = 0; domain < DC_PRIV_DOMAINS; ++domain) {
                     const auto key = "private." + std::to_string(domain) + ".B";

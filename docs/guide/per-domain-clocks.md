@@ -18,7 +18,8 @@ a row moves, and drivers and generations differ, so Druta checks:
   measured before. The slider is ready to use.
 - **Verify at P0**: the row is unknown. The check lowers it by 45 MHz for a
   moment, watches every clock and restores it. If a clock follows, the slider
-  appears and is marked **Observed**.
+  appears and is marked **Observed**. **Opposite direction** means the clocks named there
+  rose while the request was lowered.
 
 A check needs **Unlock controls** and a steady P0. If the card is not in P0,
 Druta takes a temporary hold at 950 mV or less. The extra memory offset also

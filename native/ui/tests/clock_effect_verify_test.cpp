@@ -19,6 +19,7 @@ struct Fake {
     bool accept = true, change_source = false, inconsistent = false;
     int ticks = 0, reads_since_set = 0;
     bool intermediate = false, lag_only = false, near_mirror = false;
+    bool rises = false, only_sibling = false, split = false, noisy_second = false;
 } f;
 dc_gpu* const gpu = reinterpret_cast<dc_gpu*>(&f);
 dc_status DC_CALL lock(dc_gpu*) { ++f.locks; return DC_OK; }
@@ -41,10 +42,11 @@ dc_status DC_CALL classify(const uint32_t*, size_t, int32_t, uint32_t, int32_t, 
         row.srcid = f.change_source && f.offset!=12000 ? 3 : 1;
         std::strcpy(row.kind,"freq"); std::strcpy(row.grade,"confirmed");
         if (i == 0 && f.public_mem) std::strcpy(row.name,"MEM");
-        const int delta = f.offset-12000;
-        row.prog_khz = 1800000 + ((i==0 || (f.co_move && !(f.inconsistent && f.sets>=3))) ? delta : 0);
+        const int delta = f.rises ? 12000-f.offset : f.split && i ? 12000-f.offset : f.offset-12000;
+        row.prog_khz = 1800000 + (((i==0 && !f.only_sibling) || f.split || (i && f.only_sibling) || (f.co_move && !(f.inconsistent && f.sets>=3))) ? delta : 0);
         row.meas_khz = f.stuck ? 1700000 : row.prog_khz - (f.mirror ? 0 : (f.ticks%2 ? 4000 : 2000));
         if (f.near_mirror) row.meas_khz=row.prog_khz-1;
+        if (f.noisy_second && i && f.sets>=2) row.meas_khz = 1700000 + 60000*(f.ticks%3);  // lost in noise in trial two
         if (f.sets && f.reads_since_set==1 && i==0 && (f.intermediate || f.lag_only))
             row.meas_khz = f.intermediate ? 1785000u : (f.offset!=12000 ? 1800000u : 1755000u);
     }
@@ -106,6 +108,15 @@ int main() {
     CHECK(r.verified && r.coupled && r.restored && r.confirmation_phases[2].size()==5 && f.sets==4);
     f=Fake{}; f.co_move=true; f.inconsistent=true; r=run(a,p);
     CHECK(r.completed && !r.verified && r.restored && !r.coupled && f.sets==4);
+    // RTX 5090, XBAR request: the named clock holds still, others rise and come back, twice.
+    f=Fake{}; f.rises=true; f.only_sibling=true; r=run(a,p);
+    CHECK(r.verified && r.opposite && !r.coupled && r.restored && f.sets==4 && f.offset==12000);
+    f=Fake{}; f.rises=true; f.co_move=true; r=run(a,p); CHECK(r.verified && r.opposite && r.coupled && f.sets==4);
+    f=Fake{}; f.rises=true; f.co_move=true; f.inconsistent=true; CHECK(!run(a,p).verified && f.sets==4);
+    f=Fake{}; f.split=true; r=run(a,p);  // one up, one down: no explanation, no second trial
+    CHECK(!r.verified && !r.opposite && r.restored && f.sets==2);
+    // RTX 5090, SYS request: a counter that is noisy in one trial does not hide the clock that moved in both.
+    f=Fake{}; f.co_move=true; f.noisy_second=true; r=run(a,p); CHECK(r.verified && r.coupled && !r.opposite && f.sets==4);
     f=Fake{}; f.change_source=true; CHECK(!run(a,p).verified);
     f=Fake{}; f.change_source=true; f.public_mem=true; CHECK(run(a,p).verified);
     f=Fake{}; f.accept=false; CHECK(!run(a,p).attempted && f.sets==0);

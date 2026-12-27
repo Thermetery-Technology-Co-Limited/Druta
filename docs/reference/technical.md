@@ -162,6 +162,18 @@ HUB (control 4 on Turing, 8 on Blackwell) runs at a fixed frequency in the TU104
 the RTX 5090 lists an offset range of 0 for it. Druta shows the row, but it stays locked
 until the check at P0 sees a clock follow it.
 
+On the same RTX 5090, held at 2880 MHz core in P0, a request of -45 MHz gave these
+programmed clocks. All returned when the request was restored:
+
+| Control | Result |
+| --- | --- |
+| 1 XBAR | XBAR unchanged at 2587 MHz; SYS +52, VIDEO +53, private domain 20 +22 |
+| 3 SYS | SYS -45, twice |
+| 4 VIDEO | VIDEO -45 |
+| 8 HUB | no change |
+
+Why the XBAR request raises the other clocks is not known.
+
 On the RTX 4080 SUPER only the programmed clocks showed the change. On the RTX 3070 Ti
 control 1 moved private domains 1, 2, 5 and 21 together. This is
 why the application checks a row on the card before it offers a slider: at P0 it
